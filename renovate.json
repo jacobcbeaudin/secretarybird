@@ -1,0 +1,50 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Weekly updates for pixi.lock, PyPI pins, and hook SHAs. Nothing automerges: a change that moves a package needs a live `pixi run check`.",
+  "extends": ["config:recommended", ":maintainLockFilesWeekly"],
+  "timezone": "America/Los_Angeles",
+  "schedule": ["* 0-5 * * 1"],
+  "dependencyDashboard": true,
+  "automerge": false,
+  "pixi": { "enabled": true },
+  "pre-commit": { "enabled": true },
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["security"],
+    "schedule": ["at any time"],
+    "minimumReleaseAge": null
+  },
+  "packageRules": [
+    {
+      "description": "Most bad releases are yanked within three days.",
+      "matchDatasources": ["pypi", "conda", "github-tags", "github-releases", "git-refs"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "minor and patch"
+    },
+    {
+      "description": "pixi solves pixi.lock again; the pep621 manager would solve it a second time.",
+      "matchManagers": ["pep621"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "enabled": false
+    },
+    {
+      "description": "The Python line is the interpreter the app bundles; it moves by hand.",
+      "matchManagers": ["pixi"],
+      "matchPackageNames": ["python"],
+      "enabled": false
+    },
+    {
+      "description": "MLX ships per-macOS wheels the bundle depends on.",
+      "matchPackageNames": ["mlx", "mlx-metal"],
+      "groupName": "mlx",
+      "labels": ["mlx-bundle-audit"],
+      "prBodyNotes": [
+        "**MLX moved.** Before merging: `pixi reinstall --locked`, `pixi run check`, then `SECRETARYBIRD_BUNDLE_TESTS=1 pixi run test -k smoke` (its build runs the bundle audit)."
+      ]
+    }
+  ]
+}

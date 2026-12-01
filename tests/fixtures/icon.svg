@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- A test icon for packaging/build_app.sh in dev mode: an 824 px rounded body on the macOS grid, one dot. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#2f5d50"/>
+  <circle cx="512" cy="512" r="200" fill="#f2e8cf"/>
+</svg>

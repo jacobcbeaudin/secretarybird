@@ -1,0 +1,99 @@
+{
+  "additionalProperties": false,
+  "description": "Secretarybird settings: ~/.config/secretarybird/settings.toml.",
+  "properties": {
+    "dictation_key": {
+      "default": "right_option",
+      "description": "the key held to dictate",
+      "enum": [
+        "fn",
+        "left_control",
+        "left_shift",
+        "right_shift",
+        "left_command",
+        "right_command",
+        "left_option",
+        "right_option",
+        "right_control"
+      ],
+      "title": "dictation_key",
+      "type": "string"
+    },
+    "release_tail_s": {
+      "default": 0.3,
+      "description": "seconds of audio kept after the release",
+      "maximum": 10,
+      "minimum": 0,
+      "title": "release_tail_s",
+      "type": "number"
+    },
+    "restore_delay_s": {
+      "default": 1.0,
+      "description": "seconds before the earlier clipboard is put back",
+      "maximum": 10,
+      "minimum": 0,
+      "title": "restore_delay_s",
+      "type": "number"
+    },
+    "mic_start_warning_s": {
+      "default": 0.2,
+      "description": "warn when the microphone takes longer to start",
+      "maximum": 10,
+      "minimum": 0,
+      "title": "mic_start_warning_s",
+      "type": "number"
+    },
+    "max_recording_s": {
+      "default": 300.0,
+      "description": "longest recording; a longer hold is ended and transcribed",
+      "maximum": 3600,
+      "minimum": 1,
+      "title": "max_recording_s",
+      "type": "number"
+    },
+    "precision": {
+      "default": "float32",
+      "description": "model weights; bfloat16 takes less memory",
+      "enum": [
+        "float32",
+        "bfloat16"
+      ],
+      "title": "precision",
+      "type": "string"
+    },
+    "pill": {
+      "default": true,
+      "description": "the pill at the bottom of the screen",
+      "title": "pill",
+      "type": "boolean"
+    },
+    "sounds": {
+      "default": false,
+      "description": "start and stop cues (app only)",
+      "title": "sounds",
+      "type": "boolean"
+    },
+    "menu_previews": {
+      "default": false,
+      "description": "text in Paste Recent (app only)",
+      "title": "menu_previews",
+      "type": "boolean"
+    },
+    "microphone": {
+      "default": "",
+      "description": "Core Audio UID; empty is the system default (app only)",
+      "title": "microphone",
+      "type": "string"
+    },
+    "typing_wpm": {
+      "default": 40.0,
+      "description": "typing speed for Home's time saved (app only)",
+      "maximum": 250,
+      "minimum": 5,
+      "title": "typing_wpm",
+      "type": "number"
+    }
+  },
+  "title": "Secretarybird settings",
+  "type": "object"
+}

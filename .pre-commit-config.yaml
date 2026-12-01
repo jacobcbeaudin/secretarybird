@@ -1,0 +1,45 @@
+# Install once: pixi run prek install --hook-type pre-commit --hook-type commit-msg
+# The hooks call `pixi`, so ~/.pixi/bin must be on PATH where git runs.
+# Revs are commit SHAs because a tag can move; bump with `prek update --freeze`.
+# `# frozen: <tag>` is the one SHA form Renovate reads and moves.
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: detect-private-key
+      - id: check-json
+      - id: check-toml
+      - id: check-yaml
+
+  - repo: local
+    hooks:
+      # versions from pixi.lock; --locked stops a commit whose pyproject.toml no longer matches it
+      - id: ruff
+        name: ruff check
+        language: system
+        entry: pixi run --quiet --locked --executable ruff check --fix --force-exclude
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        language: system
+        entry: pixi run --quiet --locked --executable ruff format --force-exclude
+        types: [python]
+      - id: ty
+        name: ty check
+        language: system
+        entry: pixi run --quiet --locked --executable ty check
+        pass_filenames: false
+        types: [python]
+      - id: commit-msg
+        name: commit message has no date or time
+        language: system
+        entry: pixi run --quiet --locked --executable python scripts/commit_msg.py
+        stages: [commit-msg]

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- a 240-unit tile mapped onto Apple's macOS grid: an 824 px body in the 1024 canvas -->
+  <g transform="translate(100 100) scale(3.4333333)">
+    <!-- body -->
+    <rect width="240" height="240" rx="54" fill="#5B3DF5"/>
+    <!-- crest lashes -->
+    <g fill="none" stroke="#111114" stroke-width="11" stroke-linecap="round">
+      <path d="M93 82 Q70 70 64 50"/>
+      <path d="M112 66 Q102 46 108 30"/>
+      <path d="M136 66 Q142 44 158 34"/>
+      <path d="M155 82 Q176 66 188 68"/>
+    </g>
+    <!-- mic capsule (head) -->
+    <rect x="88" y="64" width="72" height="108" rx="36" fill="#F4EFE6"/>
+    <!-- beak -->
+    <path d="M158 98 L194 110 L158 122 Z" fill="#FF5A36"/>
+    <!-- eye -->
+    <circle cx="130" cy="100" r="15" fill="#111114"/>
+    <circle cx="135" cy="95" r="5" fill="#FFFFFF"/>
+    <!-- mic stand -->
+    <g fill="none" stroke="#F4EFE6" stroke-width="10" stroke-linecap="round">
+      <path d="M70 146 C70 200 178 200 178 146"/>
+      <line x1="124" y1="194" x2="124" y2="210"/>
+      <line x1="104" y1="212" x2="144" y2="212"/>
+    </g>
+  </g>
+</svg>

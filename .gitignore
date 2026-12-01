@@ -1,0 +1,18 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.ruff_cache/
+.pytest_cache/
+
+# Environments: Pixi's, and any older virtual environment
+.pixi/
+.venv
+
+# Audio and logs stay on this machine; the tool writes to its data folder outside the repository.
+data/
+logs/
+.DS_Store

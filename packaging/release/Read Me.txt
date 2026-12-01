@@ -1,0 +1,54 @@
+Secretarybird
+
+Hold a key, speak, let go: your words are typed where the cursor is. It all runs on this Mac.
+
+
+WHAT IT NEEDS
+
+- macOS 14 or later, on a Mac with Apple silicon.
+- About 3 GB of free disk: the app, and its speech model (2.5 GB), which it downloads once from Hugging Face
+  the first time you open it. After that it works offline.
+- About 3 GB of memory while it runs.
+
+
+FIRST START
+
+1. Drag Secretarybird to Applications, then open it from there, not from this disk image.
+2. It shows a recovery key first. Save it in your password manager: it is the only way to open your history
+   on a new Mac. Later works too, and the window comes back at the next start.
+3. Give the three permissions it asks for: Microphone, Accessibility and Input Monitoring. Then Relaunch.
+4. Click Download for the speech model. It shows the size first, and the progress while it downloads.
+5. Hold right Option, say a sentence, let go.
+
+If right Option types characters for you (it does on many keyboard layouts outside the US), pick another
+key in Settings.
+
+
+YOUR HISTORY
+
+Each dictation, its text and its audio, is kept on this Mac, encrypted, in History. No setting turns that off
+yet. To remove them all, quit Secretarybird and move secretarybird.db, secretarybird.db-wal and
+secretarybird.db-shm out of ~/Library/Application Support/Secretarybird.
+
+
+UPDATING
+
+Quit Secretarybird, then replace the app in Applications with the new one. Your history and the model stay.
+
+
+REPORTING A PROBLEM
+
+Help > Show Log in Finder selects the log, secretarybird.log. Send me that file, and any file named
+Secretarybird in ~/Library/Logs/DiagnosticReports from the same day. The log names the apps you dictated into
+and the times, never your dictated words. Say what you did and what happened.
+
+
+UNINSTALLING
+
+Quit Secretarybird, then move these to the Trash:
+- Secretarybird in Applications
+- ~/Library/Application Support/Secretarybird (your history and the speech model)
+- ~/.config/secretarybird (your settings and dictionary)
+- ~/Library/Logs/Secretarybird
+Then, in Keychain Access, delete every item named "Secretarybird encryption key". In System Settings, remove Secretarybird from
+General > Login Items, and from Privacy & Security > Microphone, Accessibility and Input Monitoring.

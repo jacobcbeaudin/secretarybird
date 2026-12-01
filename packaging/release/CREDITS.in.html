@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+body { font-family: -apple-system, sans-serif; font-size: 11px; }
+h3 { font-size: 11px; margin: 10px 0 2px; }
+p { margin: 0 0 6px; }
+td { padding: 0 8px 0 0; vertical-align: top; }
+</style></head><body>
+<p>Secretarybird $version, source commit $commit.</p>
+<h3>The speech model</h3>
+<p><b>Parakeet TDT 0.6B v2</b> by NVIDIA, licensed under
+<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, converted to MLX format by mlx-community
+(<a href="https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v2">revision $model_short</a>). Used unmodified.
+Original: <a href="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2">nvidia/parakeet-tdt-0.6b-v2</a>.
+Secretarybird downloads it once from Hugging Face to your Mac. The licensor offers it as-is, with no warranties.</p>
+<p>The test clip is from LibriSpeech by Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur, CC BY 4.0.
+The ordinary-words list is from SCOWL by Kevin Atkinson (MIT-like; its notice is in
+<code>assets/wordlist/LICENSE.txt</code>).</p>
+<h3>Libraries</h3>
+<p><b>MLX</b> by the MLX contributors at Apple (MIT) runs the model. <b>parakeet-mlx</b> by senstella
+(Apache-2.0) loads it. <b>PyObjC</b> by Ronald Oussoren and contributors (MIT) reaches macOS. <b>sqlcipher3</b>
+(zlib), with SQLite (public domain), SQLCipher by Zetetic LLC (BSD-style) and OpenSSL 3 (Apache-2.0), keeps the
+history encrypted. libsndfile and libsoxr are under the LGPL 2.1: Acknowledgements.md says how to replace them.</p>
+<p>Every package in this app and its licence follow. The licence texts and the full notices are inside
+Secretarybird.app/Contents/Resources: Acknowledgements.md and the Licenses folder.</p>
+<h3>Python packages</h3>
+<table>$pypi_rows</table>
+<h3>The Python runtime (conda-forge)</h3>
+<table>$conda_rows</table>
+</body></html>

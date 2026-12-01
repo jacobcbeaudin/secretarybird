@@ -1,0 +1,688 @@
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+import threading
+import time
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import AppKit
+import pytest
+import Quartz
+
+from secretarybird.keys import FLAGS_CHANGED, KEY_DOWN
+from secretarybird.macos import desktop, grants, runloop
+from tests import support
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+
+class Quit:
+    """Stand-ins for `quit_later`: a clock, a timer ticked by hand, the reply, and what happened."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.done = False
+        self.ticks: list[Callable[[], bool]] = []
+        self.intervals: list[float] = []
+        self.happened: list[str] = []
+
+    def repeat(self, interval_s: float, tick: Callable[[], bool]) -> None:
+        self.intervals.append(interval_s)
+        self.ticks.append(tick)
+
+    def cleanup(self, late: bool) -> None:
+        self.happened.append(f"cleanup late={late}")
+
+    def reply(self) -> None:
+        self.happened.append("reply")
+
+    def start(self, cleanup: Callable[[bool], None] | None = None) -> int:
+        return runloop.quit_later(
+            lambda: self.done, cleanup or self.cleanup, clock=lambda: self.now, repeat=self.repeat, reply=self.reply
+        )
+
+    def tick(self) -> bool:
+        (tick,) = self.ticks
+        return tick()
+
+
+def test_the_quit_waits_for_the_stop_then_cleans_up_and_only_then_replies() -> None:
+    quit_ = Quit()
+    assert quit_.start() == AppKit.NSTerminateLater
+    assert quit_.intervals == [runloop.QUIT_POLL_S]
+    assert quit_.tick() is False  # the stop has not finished
+    quit_.now = runloop.QUIT_LIMIT_S / 2
+    assert quit_.tick() is False
+    assert quit_.happened == []
+    quit_.done = True
+    assert quit_.tick() is True
+    assert quit_.happened == ["cleanup late=False", "reply"]
+
+
+def test_a_stop_that_does_not_finish_is_cut_off_at_the_limit() -> None:
+    quit_ = Quit()
+    quit_.start()
+    quit_.now = runloop.QUIT_LIMIT_S - 0.01
+    assert quit_.tick() is False
+    quit_.now = runloop.QUIT_LIMIT_S
+    assert quit_.tick() is True
+    assert quit_.happened == ["cleanup late=True", "reply"]
+
+
+def test_a_cleanup_that_raises_is_logged_and_the_reply_still_comes(capsys: pytest.CaptureFixture[str]) -> None:
+    quit_ = Quit()
+
+    def broken(_late: bool) -> None:
+        quit_.happened.append("cleanup")
+        raise RuntimeError("the summary failed")
+
+    quit_.start(broken)
+    quit_.done = True
+    assert quit_.tick() is True
+    assert quit_.happened == ["cleanup", "reply"]
+    out = capsys.readouterr().out
+    assert out == "the clean-up before the quit failed (RuntimeError); the app quits anyway\n"  # never the message
+
+
+def test_the_reply_comes_once_even_if_the_timer_fires_again() -> None:
+    quit_ = Quit()
+    quit_.start()
+    quit_.done = True
+    assert quit_.tick() is True
+    assert quit_.tick() is True
+    assert quit_.happened == ["cleanup late=False", "reply"]
+
+
+PROMPT = "AXTrustedCheckOptionPrompt"
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
+    """Recorded stand-ins for the grant calls and for opening a URL."""
+    made: list[tuple[str, Any]] = []
+
+    def record(name: str, answer: object) -> Any:
+        return lambda *args: (made.append((name, args)), answer)[1]
+
+    workspace = SimpleNamespace(openURL_=record("openURL_", True))
+    monkeypatch.setattr(
+        grants,
+        "AppKit",
+        SimpleNamespace(
+            NSURL=SimpleNamespace(URLWithString_=lambda url: f"NSURL {url}"),
+            NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace),
+        ),
+    )
+    monkeypatch.setattr(
+        grants,
+        "ApplicationServices",
+        SimpleNamespace(
+            kAXTrustedCheckOptionPrompt=PROMPT, AXIsProcessTrustedWithOptions=record("AXIsProcessTrustedWithOptions", 0)
+        ),
+    )
+    monkeypatch.setattr(
+        grants, "Quartz", SimpleNamespace(CGRequestListenEventAccess=record("CGRequestListenEventAccess", 1))
+    )
+    return made
+
+
+def test_each_grant_opens_its_own_privacy_pane(calls: list[tuple[str, Any]]) -> None:
+    for grant in grants.Grant:
+        assert grants.open_settings(grant) is True
+    base = "NSURL x-apple.systempreferences:com.apple.preference.security?Privacy_"
+    assert calls == [
+        ("openURL_", (base + "Microphone",)),
+        ("openURL_", (base + "Accessibility",)),
+        ("openURL_", (base + "ListenEvent",)),
+    ]
+
+
+def test_accessibility_is_asked_for_with_the_prompt_option_and_its_pane_opens_while_it_is_off(
+    calls: list[tuple[str, Any]],
+) -> None:
+    assert grants.request_accessibility() is False  # not trusted until the user turns the switch on
+    assert calls == [
+        ("AXIsProcessTrustedWithOptions", ({PROMPT: True},)),
+        ("openURL_", (f"NSURL {grants.settings_url(grants.Grant.ACCESSIBILITY)}",)),
+    ]
+
+
+def test_input_monitoring_is_asked_for_with_the_listen_request(calls: list[tuple[str, Any]]) -> None:
+    assert grants.request_input_monitoring() is True  # granted: no pane opens
+    assert calls == [("CGRequestListenEventAccess", ())]
+
+
+def test_input_monitoring_refused_opens_its_pane(calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(grants.Quartz, "CGRequestListenEventAccess", lambda: (calls.append(("listen", ())), 0)[1])
+    assert grants.request_input_monitoring() is False
+    assert calls == [("listen", ()), ("openURL_", (f"NSURL {grants.settings_url(grants.Grant.INPUT_MONITORING)}",))]
+
+
+def test_accessibility_already_trusted_opens_nothing(
+    calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(grants.ApplicationServices, "AXIsProcessTrustedWithOptions", lambda _options: 1)
+    assert grants.request_accessibility() is True
+    assert calls == []
+
+
+class Device:
+    """A stand-in AVCaptureDevice that keeps the completion handler."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.handler: Callable[[bool], None] | None = None
+
+    def requestAccessForMediaType_completionHandler_(self, media: str, handler: Callable[[bool], None]) -> None:
+        self.asked.append(media)
+        self.handler = handler
+
+
+class MicRequest:
+    """Stand-ins for `request_microphone`."""
+
+    def __init__(self, access: Access | None) -> None:
+        self.access = access
+        self.device: Device | None = Device()
+        self.queued: list[Callable[[], None]] = []
+        self.answers: list[bool] = []
+        self.panes: list[grants.Grant] = []
+
+    def request(self) -> bool:
+        return grants.request_microphone(
+            access=lambda: self.access,
+            device=lambda: self.device,
+            on_main=self.queued.append,
+            answered=self.answers.append,
+            settings=self.panes.append,
+        )
+
+
+Access = grants.MicrophoneAccess
+
+
+def test_the_microphone_not_asked_yet_is_requested_and_the_answer_reaches_the_main_thread() -> None:
+    mic = MicRequest(Access.NOT_ASKED)
+    assert mic.request() is False  # the answer comes later, to the handler
+    assert mic.device is not None
+    assert mic.device.asked == [grants.AUDIO_MEDIA]
+    assert mic.panes == []
+    handler = mic.device.handler
+    assert handler is not None
+    handler(True)  # AVFoundation's BOOL, as it would call it on a thread of its own
+    assert mic.answers == []  # nothing runs on the handler's thread
+    (work,) = mic.queued
+    work()  # the main queue runs it
+    assert mic.answers == [True]
+
+
+def test_a_microphone_status_that_cannot_be_read_is_requested_too() -> None:
+    mic = MicRequest(None)
+    assert mic.request() is False
+    assert mic.device is not None
+    assert mic.device.asked == [grants.AUDIO_MEDIA]
+
+
+def test_the_microphone_granted_already_asks_nothing() -> None:
+    mic = MicRequest(Access.GRANTED)
+    assert mic.request() is True
+    assert mic.device is not None
+    assert mic.device.asked == []
+    assert mic.panes == []
+
+
+@pytest.mark.parametrize("access", [Access.DENIED, Access.RESTRICTED])
+def test_the_microphone_decided_already_opens_its_pane_instead(access: Access) -> None:
+    mic = MicRequest(access)
+    assert mic.request() is False
+    assert mic.device is not None
+    assert mic.device.asked == []
+    assert mic.panes == [grants.Grant.MICROPHONE]
+
+
+def test_the_microphone_with_no_avfoundation_opens_its_pane() -> None:
+    mic = MicRequest(Access.NOT_ASKED)
+    mic.device = None
+    assert mic.request() is False
+    assert mic.panes == [grants.Grant.MICROPHONE]
+
+
+def test_a_request_that_raises_opens_the_pane(capsys: pytest.CaptureFixture[str]) -> None:
+    def refuse(media: str, handler: Callable[[bool], None]) -> None:
+        del media, handler
+        raise RuntimeError("no such selector")
+
+    mic = MicRequest(Access.NOT_ASKED)
+    assert mic.device is not None
+    mic.device.requestAccessForMediaType_completionHandler_ = refuse
+    assert mic.request() is False
+    assert mic.panes == [grants.Grant.MICROPHONE]
+    out = capsys.readouterr().out
+    assert "an error in the app (microphone_request)" in out
+    assert "no such selector" not in out  # the type only, never the message
+
+
+def test_the_microphone_answer_is_logged(capsys: pytest.CaptureFixture[str]) -> None:
+    grants.say_microphone_answer(True)
+    grants.say_microphone_answer(False)
+    assert capsys.readouterr().out.splitlines() == [
+        "microphone: allowed",
+        "microphone: not allowed; System Settings > Privacy & Security > Microphone turns it on",
+    ]
+
+
+def test_the_request_selector_resolves_with_its_block_shape_and_is_not_called() -> None:
+    device = grants.capture_device()
+    assert device is not None
+    assert device.respondsToSelector_(grants.REQUEST_ACCESS)
+    method = device.pyobjc_classMethods.requestAccessForMediaType_completionHandler_
+    block = method.__metadata__()["arguments"][3]  # looked up only: calling it would prompt
+    assert block["type"] == b"@?"
+    assert block["callable"]["retval"]["type"] == b"v"
+    assert [argument["type"] for argument in block["callable"]["arguments"]] == [b"^v", b"Z"]
+
+
+@pytest.mark.parametrize(
+    ("here", "fresh", "answer", "fresh_read"),
+    [
+        (Access.GRANTED, Access.DENIED, Access.GRANTED, False),  # granted here is taken as it is
+        (Access.NOT_ASKED, Access.GRANTED, Access.GRANTED, True),  # granted by Core Audio's prompt: stale here
+        (Access.DENIED, Access.NOT_ASKED, Access.NOT_ASKED, True),  # the fresh answer wins
+        (Access.NOT_ASKED, None, Access.NOT_ASKED, True),  # the fresh read failed: the answer here stands
+        (None, Access.DENIED, Access.DENIED, True),
+        (None, None, None, True),
+    ],
+)
+def test_the_microphone_is_read_again_in_a_new_process_unless_it_is_granted_here(
+    here: Access | None,
+    fresh: Access | None,
+    answer: Access | None,
+    fresh_read: bool,
+) -> None:
+    reads: list[str] = []
+    found = grants.microphone_access(
+        here=lambda: (reads.append("here"), here)[1], fresh=lambda: (reads.append("fresh"), fresh)[1]
+    )
+    assert found is answer
+    assert reads == (["here", "fresh"] if fresh_read else ["here"])
+
+
+def finished(stdout: str = "", returncode: int = 0) -> Callable[..., subprocess.CompletedProcess[str]]:
+    def run(argv: tuple[str, ...], **options: object) -> subprocess.CompletedProcess[str]:
+        assert argv == grants.FRESH_READ
+        assert options == {"capture_output": True, "text": True, "timeout": grants.FRESH_READ_LIMIT_S, "check": False}
+        return subprocess.CompletedProcess(argv, returncode, stdout, "")
+
+    return run
+
+
+def raises(error: Exception) -> Callable[..., subprocess.CompletedProcess[str]]:
+    def run(*_args: object, **_options: object) -> subprocess.CompletedProcess[str]:
+        raise error
+
+    return run
+
+
+def test_the_fresh_read_takes_the_status_the_new_process_prints() -> None:
+    assert grants.microphone_access_fresh(finished("3\n")) is Access.GRANTED
+    assert grants.microphone_access_fresh(finished("0\n")) is Access.NOT_ASKED
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        finished("", returncode=1),  # osascript failed
+        finished("execution error\n"),
+        finished("7\n"),  # a status this module does not know
+        raises(subprocess.TimeoutExpired(grants.FRESH_READ, grants.FRESH_READ_LIMIT_S)),
+        raises(FileNotFoundError("/usr/bin/osascript")),
+    ],
+)
+def test_a_fresh_read_that_fails_is_unread(run: Callable[..., subprocess.CompletedProcess[str]]) -> None:
+    assert grants.microphone_access_fresh(run) is None
+
+
+def test_the_microphone_status_is_read_here_and_afresh_without_asking() -> None:
+    here = grants.microphone_access_here()  # AVCaptureDevice's status only: nothing is requested
+    assert here in {*Access, None}
+    # from a terminal, macOS answers for the terminal app both times
+    assert grants.microphone_access_fresh() in {here, None}
+
+
+def test_an_unbundled_process_has_no_bundle_id() -> None:
+    assert runloop.own_bundle_id() is None  # pytest runs from the environment's bin folder, not an app
+
+
+class Relaunch:
+    """Stand-ins for `relaunch`: a clock, the spawner and a counter in a temporary folder."""
+
+    def __init__(self, folder: Path) -> None:
+        self.now = 1_000_000.0
+        self.counter = folder / "Secretarybird" / "relaunches"  # its folder does not exist yet
+        self.app = folder / "Secretary bird's.app"  # a space and a quote, to be quoted for the shell
+        self.spawned: list[list[str]] = []
+
+    def __call__(self, app: Path | None = None, *, counted: bool = True) -> str | None:
+        app = app or self.app
+        clock = lambda: self.now
+        return runloop.relaunch(app=app, counter=self.counter, spawn=self.spawned.append, clock=clock, counted=counted)
+
+    def recorded(self) -> list[float]:
+        return [float(line) for line in self.counter.read_text().splitlines()]
+
+
+def test_three_relaunches_in_the_window_are_made_and_a_fourth_is_refused(
+    tmp_path: Path, said: Callable[[], list[str]]
+) -> None:
+    relaunch = Relaunch(tmp_path)
+    for n in range(runloop.RELAUNCH_LIMIT):
+        relaunch.now += 1.0
+        assert relaunch() is None, n
+    assert len(relaunch.spawned) == runloop.RELAUNCH_LIMIT
+    made = relaunch.recorded()
+    assert made == [1_000_001.0, 1_000_002.0, 1_000_003.0]
+    relaunch.now += 1.0
+    refused = "relaunch refused: 3 relaunches in the last 600 s (limit 3)"
+    assert relaunch() == refused  # for the hub's note
+    assert len(relaunch.spawned) == runloop.RELAUNCH_LIMIT  # no waiter
+    assert relaunch.recorded() == made  # a refused relaunch is not counted
+    assert said()[0] == "relaunching Secretary bird's.app once this process exits (1 of 3 in 600 s)"
+    assert said()[-1] == refused
+
+
+def test_the_top_window_is_the_apps_first_normal_window_front_to_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    pid, number, owner, layer = 41, Quartz.kCGWindowNumber, Quartz.kCGWindowOwnerPID, Quartz.kCGWindowLayer
+    listed = [
+        {owner: 7, layer: 0, number: 1},  # another app's window in front
+        {owner: pid, layer: 25, number: 2},  # its menu, above the windows
+        {owner: pid, layer: 0, number: 3},
+        {owner: pid, layer: 0, number: 4},
+    ]
+    monkeypatch.setattr(Quartz, "CGWindowListCopyWindowInfo", lambda _options, _relative: listed)
+    assert desktop.top_window(pid)[number] == 3
+    assert desktop.top_window(99) is None
+
+
+class Taps:
+    """Stand-ins for Quartz's tap calls and the workspace's notification center; no tap is made."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.refuse = False
+        self.made: list[object] = []
+        self.invalidated: list[object] = []
+        self.masks: list[int] = []
+        self.watched: dict[str, Callable[[object], None]] = {}
+        self.removed: list[str] = []
+        self.callbacks: list[Callable[..., object]] = []
+        self.enabled: list[object] = []
+        quartz = SimpleNamespace(
+            **{name: getattr(Quartz, name) for name in dir(Quartz) if name.startswith("k")},
+            CGEventMaskBit=Quartz.CGEventMaskBit,
+            CGEventTapCreate=self.create,
+            CFMachPortCreateRunLoopSource=lambda _alloc, tap, _order: ("source", tap),
+            CFRunLoopGetMain=lambda: "main",
+            CFRunLoopAddSource=lambda *_args: None,
+            CFRunLoopRemoveSource=lambda *_args: None,
+            CGEventTapEnable=self.enable,
+            CFMachPortInvalidate=self.invalidate,
+        )
+        center = SimpleNamespace(
+            addObserverForName_object_queue_usingBlock_=self.watch, removeObserver_=self.removed.append
+        )
+        workspace = SimpleNamespace(notificationCenter=lambda: center)
+        appkit = SimpleNamespace(
+            NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace),
+            NSOperationQueue=SimpleNamespace(mainQueue=lambda: "main queue"),
+        )
+        monkeypatch.setattr(desktop, "Quartz", quartz)
+        monkeypatch.setattr(desktop, "AppKit", appkit)
+
+    def create(
+        self, _where: int, _place: int, option: int, mask: int, callback: Callable[..., object], _refcon: object
+    ) -> object:
+        assert option == Quartz.kCGEventTapOptionListenOnly
+        self.masks.append(mask)
+        self.callbacks.append(callback)
+        if self.refuse:
+            return None
+        self.made.append(tap := f"tap {len(self.made)}")
+        return tap
+
+    def alive(self, tap: object) -> None:
+        assert tap is not None and tap not in self.invalidated
+
+    def enable(self, tap: object, on: bool) -> None:
+        self.alive(tap)
+        self.enabled.append((tap, on))
+
+    def invalidate(self, tap: object) -> None:
+        self.alive(tap)
+        self.invalidated.append(tap)
+
+    def watch(self, name: str, _object: object, queue: str, block: Callable[[object], None]) -> str:
+        assert queue == "main queue"
+        self.watched[name] = block
+        return name
+
+
+def test_the_tap_is_made_again_after_a_wake_and_a_user_switch_and_stops_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    taps = Taps(monkeypatch)
+    tap = desktop.KeyTap(lambda *_event: None)
+    assert tap.start()
+    assert taps.masks == [Quartz.CGEventMaskBit(KEY_DOWN) | Quartz.CGEventMaskBit(FLAGS_CHANGED)]
+    assert set(taps.watched) == {
+        AppKit.NSWorkspaceDidWakeNotification,
+        AppKit.NSWorkspaceSessionDidBecomeActiveNotification,
+    }
+    for rebuild in taps.watched.values():
+        rebuild(None)
+    assert taps.made == ["tap 0", "tap 1", "tap 2"]
+    assert taps.invalidated == ["tap 0", "tap 1"]
+    tap.stop()
+    tap.stop()
+    assert taps.invalidated == ["tap 0", "tap 1", "tap 2"]
+    assert sorted(taps.removed) == sorted(taps.watched)
+
+
+def test_a_tap_refused_after_a_wake_is_logged_and_the_stop_still_works(
+    monkeypatch: pytest.MonkeyPatch, said: Callable[[], list[str]]
+) -> None:
+    taps = Taps(monkeypatch)
+    tap = desktop.KeyTap(lambda *_event: None)
+    assert tap.start()
+    taps.refuse = True
+    taps.watched[AppKit.NSWorkspaceDidWakeNotification](None)
+    assert said() == ["the key tap did not start again after a wake or a user switch: check Input Monitoring"]
+    tap.stop()
+    assert taps.invalidated == ["tap 0"]
+
+
+@pytest.mark.parametrize("disabled", desktop.TAP_DISABLED)
+def test_a_tap_macos_disabled_is_enabled_again_and_its_event_is_not_handled(
+    disabled: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taps = Taps(monkeypatch)
+    heard: list[object] = []
+    assert desktop.KeyTap(lambda *event: heard.append(event)).start()
+    taps.enabled.clear()
+    assert taps.callbacks[0](None, disabled, "the event", None) == "the event"
+    assert taps.enabled == [("tap 0", True)]
+    assert heard == []
+
+
+def test_a_refused_tap_watches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    taps = Taps(monkeypatch)
+    taps.refuse = True
+    assert not desktop.KeyTap(lambda *_event: None).start()
+    assert taps.watched == {}
+
+
+def test_show_log_reveals_the_log_or_says_why_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    log_file, revealed = tmp_path / "secretarybird.log", []
+    monkeypatch.setattr(runloop, "log_path", lambda: log_file)
+    monkeypatch.setattr(runloop, "reveal", lambda path: revealed.append(path) or path.exists())
+    assert runloop.show_log() == f"no log yet at {log_file}"
+    log_file.touch()
+    assert runloop.show_log() == ""
+    assert revealed == [log_file, log_file]
+    monkeypatch.setattr(runloop, "log_path", lambda: None)
+    assert runloop.show_log().startswith("no log: not running as the app")
+
+
+def test_the_relaunch_counter_and_its_folder_are_owner_only(tmp_path: Path) -> None:
+    relaunch = Relaunch(tmp_path)
+    assert relaunch() is None
+    assert stat.S_IMODE(relaunch.counter.stat().st_mode) == 0o600
+    assert stat.S_IMODE(relaunch.counter.parent.stat().st_mode) == 0o700
+    assert [p.name for p in relaunch.counter.parent.iterdir()] == ["relaunches"]
+
+
+def test_relaunches_the_user_clicked_leave_a_hangs_relaunch_arranged(tmp_path: Path) -> None:
+    relaunch = Relaunch(tmp_path)
+    for n in range(runloop.RELAUNCH_LIMIT + 1):
+        relaunch.now += 1.0
+        assert relaunch(counted=False) is None, n  # a click is not a hang loop: never limited, never counted
+    assert not relaunch.counter.exists()
+    relaunch.now += 1.0
+    assert relaunch() is None  # the hang's
+    assert relaunch.recorded() == [relaunch.now]
+    assert len(relaunch.spawned) == runloop.RELAUNCH_LIMIT + 2
+
+
+def test_a_relaunch_older_than_the_window_no_longer_counts(tmp_path: Path) -> None:
+    relaunch = Relaunch(tmp_path)
+    for _ in range(runloop.RELAUNCH_LIMIT):
+        relaunch.now += 1.0
+        relaunch()
+    relaunch.now = 1_000_001.0 + runloop.RELAUNCH_WINDOW_S  # the first has just left the window
+    assert relaunch() is None
+    assert relaunch.recorded() == [1_000_002.0, 1_000_003.0, relaunch.now]  # only the last RELAUNCH_LIMIT kept
+
+
+def test_a_damaged_counter_is_read_for_what_it_holds(tmp_path: Path) -> None:
+    relaunch = Relaunch(tmp_path)
+    relaunch.counter.parent.mkdir(parents=True)
+    later = relaunch.now + 5.0  # a time after now (the clock went back) does not count
+    relaunch.counter.write_text(f"garbage\n{relaunch.now - 1.0}\n{later}\n")
+    assert runloop.recent_relaunches(relaunch.counter, lambda: relaunch.now) == [relaunch.now - 1.0]
+
+
+def test_the_waiter_waits_for_this_process_and_then_opens_the_app_quoted(tmp_path: Path) -> None:
+    relaunch = Relaunch(tmp_path)
+    relaunch()
+    ((shell, flag, script),) = relaunch.spawned
+    assert (shell, flag) == ("/bin/sh", "-c")
+    assert f"kill -0 {os.getpid()}" in script
+    assert script.endswith(f"exec /usr/bin/open -g '{tmp_path}/Secretary bird'\"'\"'s.app'")
+
+
+def test_an_unbundled_process_is_never_relaunched(tmp_path: Path, said: Callable[[], list[str]]) -> None:
+    relaunch = Relaunch(tmp_path)
+    assert runloop.own_app_path() is None  # pytest is not an app
+    refused = runloop.relaunch(counter=relaunch.counter, spawn=relaunch.spawned.append)
+    assert refused == "relaunch refused: not running as an app"
+    assert relaunch.spawned == []
+    assert not relaunch.counter.exists()
+    assert said() == [refused]
+
+
+WAIT_S = 0.5  # the stand-in process that the real waiter waits for lives this long
+WAITER_LIMIT_S = 5.0  # the waiter acts within a few polls of the exit; this long means it did not
+
+
+def test_a_real_detached_waiter_acts_only_after_the_process_exits(tmp_path: Path) -> None:
+    marker = tmp_path / "opened"
+    process = subprocess.Popen(["/bin/sleep", str(WAIT_S)])
+    shell, flag, script = runloop.waiter(process.pid, marker)
+    runloop.spawn_detached([shell, flag, script.replace(f"exec {runloop.OPEN} -g", "exec /usr/bin/touch")])
+    time.sleep(WAIT_S / 2)
+    assert not marker.exists()  # the process is still running
+    process.wait()  # reaped: a zombie would still answer kill -0
+    end = time.monotonic() + WAITER_LIMIT_S
+    while not marker.exists() and time.monotonic() < end:
+        time.sleep(runloop.RELAUNCH_POLL_S)
+    assert marker.exists()
+
+
+def test_the_clipboard_calls_round_trip_on_a_private_pasteboard_for_this_mac_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On a pasteboard of its own, so no test touches the user's clipboard."""
+    board = AppKit.NSPasteboard.pasteboardWithUniqueName()
+    prepared: list[int] = []
+    prepare = desktop._prepare
+
+    def watched(on: Any) -> None:
+        prepared.append(1)
+        prepare(on)
+
+    monkeypatch.setattr(desktop, "_board", lambda: board)
+    monkeypatch.setattr(desktop, "_prepare", watched)
+    try:
+        board.clearContents()
+        item = AppKit.NSPasteboardItem.alloc().init()
+        item.setString_forType_("a password", AppKit.NSPasteboardTypeString)
+        item.setData_forType_(AppKit.NSData.data(), desktop.CONCEALED)
+        board.writeObjects_([item])
+        saved = desktop.clipboard_save()
+        assert desktop.clipboard_concealed(saved)
+        ours = desktop.clipboard_write("the text", transient=False)
+        assert ours == desktop.clipboard_count()
+        assert not desktop.clipboard_concealed(desktop.clipboard_save())  # an ordinary copy carries no marker
+        desktop.clipboard_restore(saved)
+        assert str(board.stringForType_(AppKit.NSPasteboardTypeString)) == "a password"
+        assert prepared == [1, 1]  # the write and the restore both cleared for this Mac only
+        desktop.clipboard_clear()
+        assert board.stringForType_(AppKit.NSPasteboardTypeString) is None
+        assert desktop.clipboard_access() in {0, 1, 2, 3}
+    finally:
+        board.releaseGlobally()
+
+
+def test_no_test_reaches_the_general_clipboard() -> None:
+    with pytest.raises(AssertionError, match="general clipboard"):
+        desktop.clipboard_count()
+
+
+def test_a_background_job_runs_on_a_named_daemon_and_hands_its_result_or_error_to_main() -> None:
+    handed: list[Callable[[], None]] = []
+    got: list[object] = []
+    seen: list[tuple[str, bool]] = []
+
+    def work() -> int:
+        thread = threading.current_thread()
+        seen.append((thread.name, thread.daemon))
+        return 7
+
+    def fail() -> int:
+        raise OSError("SENTINEL")
+
+    run = runloop.background("a-read", handed.append)
+    for count, job in enumerate((work, fail), 1):
+        run(job, got.append)
+        deadline = time.monotonic() + 2.0
+        while len(handed) < count and time.monotonic() < deadline:
+            time.sleep(0.01)
+    for hop in handed:
+        hop()
+    assert seen == [("a-read", True)]
+    assert got[0] == 7
+    assert isinstance(got[1], OSError)
+
+
+def test_an_error_on_the_main_queue_is_logged_by_its_type_and_never_its_message() -> None:
+    log = support.Logged()
+    sentinel = "the dictated text, which a message may quote"
+
+    def fails() -> None:
+        raise ValueError(sentinel)
+
+    runloop.on_main_queue(fails)
+    support.wait_until(lambda: log.lines, 2.0)
+    assert log.lines == [("error", "app.error", {"where": "main_queue", "error_type": "ValueError"})]
+    assert sentinel not in repr(log.lines)

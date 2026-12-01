@@ -1,0 +1,144 @@
+"""The dictation key, and what one raw keyboard event means for it. Pure: no macOS calls."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Literal
+
+KEY_DOWN, KEY_UP, FLAGS_CHANGED = 10, 11, 12  # CGEventType
+HID_SYSTEM_STATE = 1  # kCGEventSourceStateHIDSystemState
+
+SHIFT, CONTROL, OPTION, COMMAND, FN = 0x020000, 0x040000, 0x080000, 0x100000, 0x800000  # kCGEventFlagMask*
+
+
+@dataclass(frozen=True)
+class DictationKey:
+    """A modifier: virtual key code, device-dependent flag bit, side-blind flag."""
+
+    keycode: int
+    mask: int
+    poll_mask: int
+
+
+Modifier = Literal[
+    "fn",
+    "left_control",
+    "left_shift",
+    "right_shift",
+    "left_command",
+    "right_command",
+    "left_option",
+    "right_option",
+    "right_control",
+]
+DICTATION_KEYS: dict[Modifier, DictationKey] = {
+    "fn": DictationKey(0x3F, FN, FN),  # kVK_Function, NX_SECONDARYFNMASK
+    "left_control": DictationKey(0x3B, 0x0001, CONTROL),  # kVK_Control, NX_DEVICELCTLKEYMASK
+    "left_shift": DictationKey(0x38, 0x0002, SHIFT),  # kVK_Shift, NX_DEVICELSHIFTKEYMASK
+    "right_shift": DictationKey(0x3C, 0x0004, SHIFT),  # kVK_RightShift, NX_DEVICERSHIFTKEYMASK
+    "left_command": DictationKey(0x37, 0x0008, COMMAND),  # kVK_Command, NX_DEVICELCMDKEYMASK
+    "right_command": DictationKey(0x36, 0x0010, COMMAND),  # kVK_RightCommand, NX_DEVICERCMDKEYMASK
+    "left_option": DictationKey(0x3A, 0x0020, OPTION),  # kVK_Option, NX_DEVICELALTKEYMASK
+    "right_option": DictationKey(0x3D, 0x0040, OPTION),  # kVK_RightOption, NX_DEVICERALTKEYMASK
+    "right_control": DictationKey(0x3E, 0x2000, CONTROL),  # kVK_RightControl, NX_DEVICERCTLKEYMASK
+}
+_BY_KEYCODE = {key.keycode: key for key in DICTATION_KEYS.values()}
+
+
+def modifier(name: str) -> Modifier | None:
+    return next((key for key in DICTATION_KEYS if key == name), None)
+
+
+class KeyKind(StrEnum):
+    DOWN = "down"
+    UP = "up"
+    OTHER = "other key"  # during a hold: a chord, not a dictation
+
+
+@dataclass(frozen=True)
+class KeyEvent:
+    kind: KeyKind
+    t: int  # ns, the program's clock
+
+
+MODIFIER_SYMBOLS = {"control": "⌃", "option": "⌥", "shift": "⇧", "command": "⌘"}  # in macOS chord order
+MODIFIER_WORDS = {"control": "Control", "option": "Option", "shift": "Shift", "command": "Command", "fn": "Fn"}
+
+
+@dataclass(frozen=True)
+class KeyName:
+    """A key's names for copy, VoiceOver and the key popup."""
+
+    symbol: str  # "Right ⌥"
+    spoken: str  # "Right Option"
+    popup: str  # "Right ⌥ (Option)"
+
+
+def _name(key: str) -> KeyName:
+    side, _, modifier = key.rpartition("_")
+    words = MODIFIER_WORDS[modifier]
+    if not side:
+        return KeyName(words, words, words)
+    symbol = f"{side.title()} {MODIFIER_SYMBOLS[modifier]}"
+    return KeyName(symbol, f"{side.title()} {words}", f"{symbol} ({words})")
+
+
+NAMES: dict[str, KeyName] = {key: _name(key) for key in DICTATION_KEYS}
+
+
+def name_of(key: str) -> KeyName:
+    """An unknown key is named by its own words."""
+    found = NAMES.get(key)
+    if found is not None:
+        return found
+    words = key.replace("_", " ")
+    return KeyName(words, words, words)
+
+
+def chord(modifiers: tuple[str, ...], key: str) -> str:
+    """A shortcut as macOS writes it: ("control", "option"), "v" is "⌃⌥V"."""
+    unknown = set(modifiers) - set(MODIFIER_SYMBOLS)
+    if unknown:
+        raise ValueError(f"not a modifier: {sorted(unknown)}")
+    return "".join(MODIFIER_SYMBOLS[m] for m in MODIFIER_SYMBOLS if m in modifiers) + key.upper()
+
+
+@dataclass(frozen=True)
+class Chord:
+    name: str
+    key: str
+    modifiers: tuple[str, ...]
+    key_code: int
+
+    @property
+    def text(self) -> str:
+        return chord(self.modifiers, self.key)
+
+    @property
+    def spoken(self) -> str:
+        """As VoiceOver says it: "Control Option V"."""
+        words = [MODIFIER_WORDS[m] for m in MODIFIER_SYMBOLS if m in self.modifiers]
+        return " ".join([*words, self.key.upper()])
+
+
+PASTE = chord(("command",), "v")
+GO_TO_FOLDER = chord(("command", "shift"), "g")  # an Open panel's Go to Folder
+PASTE_LAST = Chord("paste_last", "v", ("control", "option"), 0x09)  # kVK_ANSI_V
+COPY_LAST = Chord("copy_last", "x", ("control", "option"), 0x07)  # kVK_ANSI_X: Rectangle binds ⌃⌥C
+CHORDS = (PASTE_LAST, COPY_LAST)
+
+
+def classify(event_type: int, keycode: int, flags: int, source: int, key: DictationKey) -> KeyKind | None:
+    """What one keyboard event means for the dictation key; None when nothing."""
+    if source != HID_SYSTEM_STATE:  # only the keyboard driver counts, never posted keys such as our own paste
+        return None
+    if event_type == FLAGS_CHANGED and keycode == key.keycode:
+        if not flags & key.mask:
+            return KeyKind.UP
+        others = sum(k.mask for k in DICTATION_KEYS.values() if k is not key)  # another modifier held: a chord
+        return KeyKind.OTHER if flags & others else KeyKind.DOWN
+    if event_type == FLAGS_CHANGED:
+        other = _BY_KEYCODE.get(keycode)  # Caps Lock and other unlisted modifiers count as a key down
+        return None if other is not None and not flags & other.mask else KeyKind.OTHER
+    return KeyKind.OTHER if event_type == KEY_DOWN else None

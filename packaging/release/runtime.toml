@@ -1,0 +1,55 @@
+# What the release bundle leaves out of the pixi env (read by bundle.py prune).
+# PyPI packages are kept by walking secretarybird's requirements; [pypi] exclude cuts names from that walk.
+
+[pypi]
+root = "secretarybird"
+exclude = [
+    "rich",  # only parakeet-mlx's command line (through typer) and httpx2's; logs.py sets use_rich=False
+    "pygments",  # only for rich and httpx2's command line
+]
+
+[conda]
+exclude = [
+    "readline",  # GPL-3.0-only; terminal line editing
+    "ncurses",
+    "tk",  # Tcl/Tk; tkinter goes with it
+    "tzdata",  # the app reads local time from the system
+    "ca-certificates",  # at a path compiled for the build prefix; downloads use truststore
+]
+
+[paths]
+# globs relative to the env's root
+remove = [
+    "conda-meta",
+    "include",
+    "share",
+    "man",
+    "ssl",
+    "lib/pkgconfig",
+    "lib/cmake",
+    "lib/libpython3.dylib",  # its load path points at the build prefix
+    "lib/python3.12/config-3.12-darwin",
+    "lib/python3.12/test",
+    "lib/python3.12/idlelib",
+    "lib/python3.12/tkinter",
+    "lib/python3.12/turtledemo",
+    "lib/python3.12/turtle.py",
+    "lib/python3.12/ensurepip",
+    "lib/python3.12/lib2to3",
+    "lib/python3.12/curses",
+    "lib/python3.12/lib-dynload/_tkinter.*",  # needs tk
+    "lib/python3.12/lib-dynload/readline.*",  # needs readline
+    "lib/python3.12/lib-dynload/_curses*",  # needs ncurses
+    "lib/python3.12/lib-dynload/_test*",
+    "lib/python3.12/lib-dynload/xx*",
+    "lib/python3.12/site-packages/PyObjCTest",  # PyObjC's own tests
+    "lib/python3.12/site-packages/_sounddevice_data/portaudio-binaries/*.dll",  # PortAudio for Windows
+    "lib/python3.12/site-packages/secretarybird.pth",  # the bundle holds a copy of the source
+    "lib/python3.12/site-packages/secretarybird-*.dist-info/direct_url.json",
+    "lib/python3.12/site-packages/secretarybird-*.dist-info/uv_cache.json",
+    "lib/python3.12/site-packages/secretarybird-*.dist-info/RECORD",
+    "**/__pycache__",
+    "**/*.a",
+]
+# bin/ keeps only these
+keep_bin = ["python3.12"]

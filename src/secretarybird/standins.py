@@ -1,0 +1,198 @@
+"""Stand-ins for everything outside the process, for the tests and the check. Nothing here calls macOS."""
+
+from __future__ import annotations
+
+import time
+from contextlib import nullcontext
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from secretarybird.dictation import Entry, KeyPoll, Outside, clock_ns, dictate
+from secretarybird.keys import KeyEvent, KeyKind
+from secretarybird.microphone import BLOCK_FRAMES, NS_PER_S, Recording
+from secretarybird.paste import App, Desktop
+from secretarybird.saving import SAMPLE_RATE
+from secretarybird.stamp import Mode, ModelStamp, Stamp, Version
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from secretarybird.indicator import Indicator
+    from secretarybird.settings import Settings
+
+
+@dataclass
+class FakeClock:
+    """A clock that runs with real work but skips every wait."""
+
+    skipped: int = 0
+    asleep: int = 0  # how far `now` runs ahead of `awake`
+    listeners: list[Callable[[int], None]] = field(default_factory=list)
+
+    def now(self) -> int:
+        return clock_ns() + self.skipped
+
+    def awake(self) -> int:
+        return self.now() - self.asleep
+
+    def sleep(self, seconds: float) -> None:
+        self.skipped += round(seconds * NS_PER_S)
+        for listener in list(self.listeners):
+            listener(self.now())
+
+
+@dataclass
+class ScriptedKeys:
+    """Key events at set times on a FakeClock."""
+
+    clock: FakeClock
+    events: list[KeyEvent] = field(default_factory=list)
+    spans: list[tuple[int, int]] = field(default_factory=list)
+    stop_at: int | None = None  # Ctrl-C at this time, after the last event
+
+    def press(self, at_s: float, for_s: float, *, deliver_up: bool = True) -> KeyEvent:
+        down = KeyEvent(KeyKind.DOWN, self.clock.now() + round(at_s * NS_PER_S))
+        up = down.t + round(for_s * NS_PER_S)
+        self.events += [down, KeyEvent(KeyKind.UP, up)] if deliver_up else [down]
+        self.events.sort(key=lambda e: e.t)
+        self.spans.append((down.t, up))
+        return down
+
+    def next(self, timeout_s: float) -> KeyEvent | None:
+        now = self.clock.now()
+        if self.events and self.events[0].t <= now + timeout_s * NS_PER_S:
+            event = self.events.pop(0)
+            self.clock.sleep(max(0, event.t - now) / NS_PER_S)
+            return event
+        if self.stop_at is not None and not self.events and now >= self.stop_at:
+            raise KeyboardInterrupt
+        self.clock.sleep(timeout_s)
+        return None
+
+    def is_down(self) -> bool:
+        now = self.clock.now()
+        return any(down <= now < up for down, up in self.spans)
+
+
+@dataclass
+class ClipMicrophone:
+    """A microphone that plays `samples` in time with a FakeClock, then silence, until its close returns."""
+
+    clock: FakeClock
+    samples: np.ndarray
+    rate: int = 16_000
+    start_delay_s: float = 0.08
+    close_s: float = 0.0  # real time
+    name: str = "stand-in microphone"
+    recordings: list[Recording] = field(default_factory=list)
+    open_streams: int = 0
+    offered: int = 0  # blocks delivered, kept or not
+    closes: list[int] = field(default_factory=list)
+
+    def open(self, indicator: Indicator) -> Recording:
+        start = self.clock.now()
+        first = start + round(self.start_delay_s * NS_PER_S)
+        sent = 0
+        stopped = False
+
+        def feed(now: int) -> None:
+            nonlocal sent
+            while not stopped and first + (sent + BLOCK_FRAMES) * NS_PER_S // self.rate <= now:
+                block = np.zeros(BLOCK_FRAMES, dtype=np.float32)
+                chunk = self.samples[sent : sent + BLOCK_FRAMES]
+                block[: len(chunk)] = chunk
+                self.offered += 1
+                recording.feed(block, first + sent * NS_PER_S // self.rate, overflow=False)
+                sent += BLOCK_FRAMES
+
+        def close() -> None:
+            nonlocal stopped
+            time.sleep(self.close_s)
+            stopped = True
+            self.clock.listeners.remove(feed)
+            self.open_streams -= 1
+            self.closes.append(self.clock.now())
+
+        recording = Recording(self.name, self.rate, start, lambda: True, close, indicator=indicator)
+        self.clock.listeners.append(feed)
+        self.recordings.append(recording)
+        self.open_streams += 1
+        return recording
+
+
+EDITOR = App("Stand-in editor", "test.stand-in.editor")
+STAMP = Stamp(Mode.TERMINAL, Version("0" * 40, dirty=False), ModelStamp("stand-in/model", "stand-in"), "float32")
+
+
+@dataclass
+class MemoryClipboard:
+    """The clipboard, the frontmost app and the paste, in memory."""
+
+    held: object = "what was on the clipboard before"
+    front: App | None = EDITOR
+    accessible: bool = True
+    own_bundle_id: str | None = None
+    changes: int = 0
+    pasted: list[object] = field(default_factory=list)
+
+    def write(self, text: str, transient: bool) -> int:
+        del transient
+        text.encode("utf-8")  # raises as NSPasteboard does
+        self.changes += 1
+        self.held = text
+        return self.changes
+
+    def restore(self, saved: object) -> None:
+        self.changes += 1
+        self.held = saved
+
+    def desktop(self) -> Desktop:
+        return Desktop(
+            frontmost=lambda: self.front,
+            accessibility=lambda: self.accessible,
+            save=lambda: self.held,
+            write=self.write,
+            count=lambda: self.changes,
+            restore=self.restore,
+            post=lambda: self.pasted.append(self.held),
+            own_bundle_id=self.own_bundle_id,
+        )
+
+
+def stand_ins(
+    samples: np.ndarray, transcribe: Callable[[np.ndarray], str], warm: Callable[[], None] = lambda: None
+) -> tuple[Outside, FakeClock, ScriptedKeys, ClipMicrophone, MemoryClipboard]:
+    """An `Outside` of stand-ins that plays `samples`, and each stand-in."""
+    clock = FakeClock()
+    keys, mic, clipboard = ScriptedKeys(clock), ClipMicrophone(clock, samples), MemoryClipboard()
+    out = Outside(
+        next_key=keys.next,
+        dictation_key=KeyPoll(keys.is_down),
+        open_mic=mic.open,
+        transcribe=transcribe,
+        warm=warm,
+        desktop=clipboard.desktop(),
+        shield=nullcontext,
+        now=clock.now,
+        awake=clock.awake,
+        sleep=clock.sleep,
+        wait=clock.sleep,
+        stamp=STAMP,
+    )
+    return out, clock, keys, mic, clipboard
+
+
+def dictate_clip(
+    samples: np.ndarray, transcribe: Callable[[np.ndarray], str], warm: Callable[[], None], settings: Settings
+) -> Entry:
+    """One dictation of `samples` through `dictation.dictate`; nothing is saved."""
+    out, _, keys, _, clipboard = stand_ins(samples, transcribe, warm)
+    out = replace(out, tells=False)
+    down = keys.press(0.0, len(samples) / SAMPLE_RATE + 0.1)
+    keys.next(0)
+    entry = dictate(down, out, settings)
+    if clipboard.pasted != [entry.pasted] or clipboard.held != MemoryClipboard().held:
+        entry.outcome, entry.reason = "wrong", f"pasted {clipboard.pasted!r}, clipboard left {clipboard.held!r}"
+    return entry

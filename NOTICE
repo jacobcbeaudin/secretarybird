@@ -1,0 +1,29 @@
+Secretarybird
+Copyright 2026 Jacob Beaudin
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This project uses or ships the following third-party work.
+
+Speech model: Parakeet TDT 0.6B v2 by NVIDIA, licensed under the Creative Commons
+Attribution 4.0 International licence (CC BY 4.0), in the MLX conversion by
+mlx-community. It is not part of this repository: the app downloads it from Hugging Face
+at first run and uses it unmodified.
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+  https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v2
+
+Test clip: LibriSpeech test-clean utterance 1089-134686-0014, by Vassil Panayotov,
+Guoguo Chen, Daniel Povey and Sanjeev Khudanpur, licensed CC BY 4.0, stored as FLAC in
+src/secretarybird/assets/. https://www.openslr.org/12
+
+Word list: the ordinary-words list in src/secretarybird/assets/wordlist/ is made from SCOWL
+by Kevin Atkinson; its copyright and permission notice are in
+src/secretarybird/assets/wordlist/LICENSE.txt.
+
+Release builds: the DMG made by packaging/release/ also bundles Python, the Python
+packages this project depends on, OpenSSL, SQLCipher, PortAudio, libsndfile and libsoxr
+(the last two under LGPL 2.1). Their notices are listed in
+packaging/release/ACKNOWLEDGEMENTS.in.md, with licence texts in packaging/release/licenses/
+and inside the built app.
+libsndfile and libsoxr ship as separate files that the app loads at run time, so they can be
+replaced; their exact source is linked from ACKNOWLEDGEMENTS.in.md.

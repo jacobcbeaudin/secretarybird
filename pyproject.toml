@@ -1,0 +1,134 @@
+[project]
+name = "secretarybird"
+version = "0.1.0"
+description = "Local dictation for one Mac: hold a key, speak, release, and the text is pasted."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "Jacob Beaudin" }
+]
+keywords = ["dictation", "speech-to-text", "macos", "mlx", "parakeet"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: MacOS X :: Cocoa",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+requires-python = ">=3.12"
+# what the app imports; MLX and Parakeet pinned to tested versions
+dependencies = [
+    "huggingface-hub>=2.4.0",  # the model in the local cache, offline
+    "mlx==0.32.4",
+    "mlx-metal==0.32.4",
+    "numpy>=2.5.5",  # audio samples
+    "parakeet-mlx==0.8.0",  # Parakeet TDT v2
+    "pydantic>=2.14,<3",  # settings.toml
+    "pyobjc-framework-applicationservices==13.0",  # the Accessibility probe
+    "pyobjc-framework-cocoa==13.0",  # AppKit
+    "pyobjc-framework-localauthentication==13.0",  # Touch ID
+    "pyobjc-framework-quartz==13.0",  # the key tap and the posted paste
+    "pyobjc-framework-security==13.0",  # the login Keychain
+    "sounddevice>=0.5.6",  # the microphone
+    "soundfile>=0.14.0",  # FLAC
+    "soxr>=1.1.0",  # resampling to 16 kHz
+    "sqlcipher3==0.6.5",  # the encrypted history
+    "structlog==26.1.0",  # logging
+    "truststore>=0.10.5",  # the model download trusts what macOS trusts
+]
+
+[project.urls]
+Source = "https://github.com/jacobcbeaudin/secretarybird"
+Issues = "https://github.com/jacobcbeaudin/secretarybird/issues"
+
+[project.scripts]
+secretarybird = "secretarybird.cli:entry"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "prek>=0.5.10",  # git hooks
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "ty>=0.0.109",
+]
+
+[tool.uv.build-backend]
+module-name = "secretarybird"
+
+# Pixi owns the environment: Python from conda-forge, the rest from PyPI; run everything with `pixi run`.
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+# MLX wheels are per macOS release; without this Pixi falls back to an older MLX
+platforms = [{ name = "osx-arm64-macos14", platform = "osx-arm64", macos = "14.0" }]  # MLX's oldest wheels
+
+[tool.pixi.dependencies]
+python = "3.12.*"
+
+[tool.pixi.pypi-dependencies]
+secretarybird = { path = ".", editable = true }
+
+[tool.pixi.environments]
+default = { features = ["dev"], solve-group = "default" }
+
+[tool.pixi.tasks]
+dictate = { cmd = "secretarybird dictate", env = { HF_HUB_OFFLINE = "1", PYTHONNOUSERSITE = "1" }, description = "hold the key, speak, release: the text is pasted; Ctrl-C stops it" }
+check = { cmd = "secretarybird check", env = { HF_HUB_OFFLINE = "1", PYTHONNOUSERSITE = "1" }, description = "does the tool work on this Mac now? one line per check, then CHECK PASS or CHECK FAIL" }
+test = { cmd = "pytest", description = "unit tests; no model is loaded" }
+test-model = { cmd = "pytest -m model", env = { HF_HUB_OFFLINE = "1" }, description = "the test that runs Parakeet v2 on the bundled clip" }
+lint = { cmd = "ruff check . && ruff format --check .", description = "ruff lint and format check, whole repository" }
+format = { cmd = "ruff check --fix . && ruff format .", description = "apply ruff fixes and formatting" }
+typecheck = { cmd = "ty check", description = "ty type check, whole repository" }
+schema = { cmd = "python -m tools.settings_schema", description = "write docs/settings.schema.json from the Settings model" }
+demo = { cmd = "python -m tools.demo.ui", description = "one page of the main window on stand-ins: -- --page home|history|dictionary|settings|permissions|sample [--seconds N]" }
+pill-demo = { cmd = "python -m tools.demo.pill", description = "the pill through every state, with no microphone, model or key; -- SECONDS to stop by itself" }
+update-app = { cmd = "python scripts/update_app.py", description = "check the app worktree out at main; pixi install and build-app there only if needed. Quit the app first, open it after" }
+build-app = { cmd = "bash packaging/build_app.sh", description = "build Secretarybird.app: the local build from ../secretarybird-app, or --dev <out dir> for an ad-hoc test build" }
+build-release = { cmd = "bash packaging/release/build_release.sh", description = "build the release DMG: a self-contained, signed Secretarybird.app; -- --identity <name or -> --out <dir> [--notarize-profile <profile>]" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PTH", "S"]
+ignore = [
+    "E731",  # a lambda bound to a name is fine
+    "S311",  # random is never used for secrets
+    "S603",  # subprocess calls take fixed argument lists
+    "S607",  # tools such as pixi are found on PATH
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # pytest asserts
+
+[tool.ty.src]
+include = ["src", "tests", "scripts", "packaging", "tools"]
+
+# no type stubs for PyObjC and sqlcipher3
+[tool.ty.analysis]
+replace-imports-with-any = ["AppKit", "ApplicationServices", "Foundation", "LocalAuthentication", "Quartz", "Security", "objc", "sqlcipher3"]
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib", "-m", "not model"]
+# the repo root, so tests can import scripts.commit_msg
+pythonpath = ["."]
+markers = [
+    "model: loads Parakeet v2 (run with -m model)",
+    "real_core_audio: reads this Mac's real audio devices",
+]
+# a test still running after this long dumps every thread's stack and ends the run (tests/conftest.py)
+test_timeout_s = "30"
+# the same for the model test
+model_test_timeout_s = "300"

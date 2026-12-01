@@ -1,0 +1,170 @@
+"""The settings: defaults, then settings.toml. An unknown or bad value stops the load."""
+
+from __future__ import annotations
+
+import threading
+import tomllib
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated, Any
+
+from annotated_types import Ge, Le
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from secretarybird import tomlfile
+from secretarybird.engine import Precision
+from secretarybird.keys import Modifier
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from pydantic_core import ErrorDetails
+
+DEFAULT_FILE = Path("~/.config/secretarybird/settings.toml").expanduser()
+
+Seconds = Annotated[float, Field(ge=0, le=10)]
+
+
+class Settings(BaseModel):
+    """Secretarybird settings: ~/.config/secretarybird/settings.toml."""
+
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        strict=True,  # a TOML int is a float; a bool or a string is never a number
+        allow_inf_nan=False,
+        validate_default=True,
+        hide_input_in_errors=True,
+        title="Secretarybird settings",
+        field_title_generator=lambda name, _info: name,
+    )
+
+    dictation_key: Modifier = Field("right_option", description="the key held to dictate")
+    release_tail_s: Seconds = Field(0.3, description="seconds of audio kept after the release")
+    restore_delay_s: Seconds = Field(1.0, description="seconds before the earlier clipboard is put back")
+    mic_start_warning_s: Seconds = Field(0.2, description="warn when the microphone takes longer to start")
+    max_recording_s: float = Field(
+        300.0, ge=1, le=3600, description="longest recording; a longer hold is ended and transcribed"
+    )
+    precision: Precision = Field("float32", description="model weights; bfloat16 takes less memory")
+    pill: bool = Field(True, description="the pill at the bottom of the screen")
+    sounds: bool = Field(False, description="start and stop cues (app only)")
+    menu_previews: bool = Field(False, description="text in Paste Recent (app only)")
+    microphone: str = Field("", description="Core Audio UID; empty is the system default (app only)")
+    typing_wpm: float = Field(40.0, ge=5, le=250, description="typing speed for Home's time saved (app only)")
+
+
+class SettingsError(ValueError):
+    """A setting is unknown or its value cannot be used."""
+
+
+def bounds(name: str) -> tuple[float, float]:
+    """A number setting's lowest and highest value."""
+    meta = Settings.model_fields[name].metadata
+    low = next(m.ge for m in meta if isinstance(m, Ge))
+    high = next(m.le for m in meta if isinstance(m, Le))
+    return float(low), float(high)
+
+
+UNITS = {"_s": " seconds", "_wpm": " words per minute"}
+KINDS = {
+    "float_type": "a number",
+    "bool_type": "true or false",
+    "string_type": "a string",
+    "finite_number": "a finite number",
+}
+
+
+def _said(error: ErrorDetails) -> str:
+    name = str(error["loc"][0])
+    kind = error["type"]
+    if kind in KINDS:
+        return f"{name}: must be {KINDS[kind]}"
+    if kind == "literal_error":
+        return f"{name}: must be one of {error.get('ctx', {}).get('expected', '')}"
+    if kind in {"greater_than_equal", "less_than_equal"}:
+        low, high = bounds(name)
+        unit = next((u for suffix, u in UNITS.items() if name.endswith(suffix)), "")
+        return f"{name}: must be between {low:g} and {high:g}{unit}"
+    return f"{name}: {error['msg']}"
+
+
+def _settings(values: Mapping[str, object]) -> Settings:
+    try:
+        return Settings.model_validate(values)
+    except ValidationError as error:
+        errors = error.errors(include_input=False, include_url=False)  # never a value, so never a device name
+    unknown = sorted(str(e["loc"][0]) for e in errors if e["type"] == "extra_forbidden")
+    if unknown:
+        raise SettingsError(
+            f"unknown setting {', '.join(unknown)}; the settings are {', '.join(Settings.model_fields)}"
+        )
+    raise SettingsError("; ".join(_said(e) for e in errors))
+
+
+def load(path: Path) -> Settings:
+    """The defaults, then `path`; only the default file may be missing."""
+    values: dict[str, object] = {}
+    if path != DEFAULT_FILE or path.exists():
+        try:
+            values.update(tomllib.loads(path.read_text(encoding="utf-8")))
+        except (OSError, tomllib.TOMLDecodeError) as error:
+            raise SettingsError(f"{path}: {error}") from None
+    return _settings(values)
+
+
+def parse(text: str) -> Settings:
+    try:
+        return _settings(tomllib.loads(text))
+    except tomllib.TOMLDecodeError as error:
+        raise SettingsError(f"not TOML: {error}") from None
+
+
+def parse_values(text: str) -> dict[str, Any]:
+    """`parse` as the file writer's loader."""
+    return parse(text).model_dump()
+
+
+class Live[T]:
+    """A value shared across threads; reads never block on I/O."""
+
+    def __init__(self, value: T) -> None:
+        self._value = value
+        self._lock = threading.Lock()
+
+    def get(self) -> T:
+        with self._lock:
+            return self._value
+
+    def set(self, value: T) -> None:
+        with self._lock:
+            self._value = value
+
+
+class SettingsFile:
+    """settings.toml through the one file writer: what this run started with and what was saved since."""
+
+    def __init__(self, path: Path, submit: Callable[[Callable[[], object], Callable[[object], None]], None]) -> None:
+        self.path, self.submit = path, submit  # the file writer's
+        self.launched = Settings()  # saved changes wait for a relaunch
+        self.live = Live(Settings())
+
+    def load(self) -> None:
+        """The launch read; SettingsError when the file cannot be used."""
+        self.launched = load(self.path)
+        self.live.set(self.launched)
+
+    def current(self) -> Settings:
+        return self.live.get()
+
+    def save(
+        self, changes: Mapping[str, object], done: Callable[[object], None], decimals: Mapping[str, int] | None = None
+    ) -> None:
+        """Write `changes`; once written, in the writer's order, the live value takes them and `done` the result."""
+
+        def written(result: object) -> None:
+            if not isinstance(result, BaseException):
+                self.live.set(Settings.model_validate({**self.current().model_dump(), **changes}))
+            done(result)
+
+        changes = dict(changes)
+        self.submit(lambda: tomlfile.write(self.path, changes, parse_values, decimals), written)

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Both build scripts set each @NAME@ with plutil. The SB keys are the launcher's inputs, sealed by the signature. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>@BUNDLE_ID@</string>
+	<key>CFBundleName</key>
+	<string>Secretarybird</string>
+	<key>CFBundleDisplayName</key>
+	<string>Secretarybird</string>
+	<key>CFBundleExecutable</key>
+	<string>Secretarybird</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>@MIN_MACOS@</string>
+	<key>LSUIElement</key>
+	<string>@UI_ELEMENT@</string>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
+	<key>LSAppNapIsDisabled</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Secretarybird listens only while you hold the dictation key, and transcribes on this Mac.</string>
+	<key>SBRepoPath</key>
+	<string>@REPO_PATH@</string>
+	<key>SBLogPath</key>
+	<string>@LOG_PATH@</string>
+	<key>SBPythonArgs</key>
+	<string>@PYTHON_ARGS@</string>
+	<key>SBNoAlert</key>
+	<string>@NO_ALERT@</string>
+</dict>
+</plist>

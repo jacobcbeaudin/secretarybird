@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import functools
+import subprocess
+import sys
+from typing import TYPE_CHECKING
+
+import pytest
+import soundfile as sf
+
+from secretarybird import engine
+from secretarybird.check import CLIP
+from secretarybird.settings import Settings
+
+if TYPE_CHECKING:
+    from parakeet_mlx import ParakeetTDT
+from secretarybird.standins import dictate_clip
+
+
+@pytest.fixture(scope="module")
+def model() -> ParakeetTDT:
+    """Parakeet v2 at full precision, or a skip without the checkpoint."""
+    try:
+        engine.snapshot()
+    except engine.ModelError:
+        pytest.skip("Parakeet v2 at the pinned revision is not on this Mac")
+    return engine.load("float32")
+
+
+@pytest.mark.model
+def test_the_bundled_clip_is_transcribed_and_pasted(model: ParakeetTDT) -> None:
+    samples, _ = sf.read(CLIP, dtype="float32")
+    entry = dictate_clip(
+        samples, functools.partial(engine.transcribe, model), functools.partial(engine.warm, model), Settings()
+    )
+    # the release tail's silence adds the full stop
+    assert entry.text == "He tried to think how it could be."
+    assert entry.outcome == "pasted"
+    assert {"warm_up", "warm_wait"} <= set(entry.timings_ms)
+
+
+@pytest.mark.model
+def test_the_loaded_model_has_no_librosa(model: ParakeetTDT) -> None:
+    script = (
+        "import sys, soundfile as sf, secretarybird.cli\n"
+        "from secretarybird import engine\n"
+        "from secretarybird.check import CLIP\n"
+        "model = engine.load('float32')\n"
+        "print(repr(engine.transcribe(model, sf.read(CLIP, dtype='float32')[0])))\n"
+        "print(*sys.modules)\n"
+    )
+    run = subprocess.run([sys.executable, "-"], input=script, capture_output=True, text=True, check=True)
+    text, modules = run.stdout.split("\n", 1)
+    assert text == repr(engine.transcribe(model, sf.read(CLIP, dtype="float32")[0]))
+    librosa_and_its_imports = {"librosa", "numba", "llvmlite", "scipy", "sklearn"}
+    assert not {name.partition(".")[0] for name in modules.split()} & librosa_and_its_imports

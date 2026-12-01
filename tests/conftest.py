@@ -1,0 +1,122 @@
+"""Shared test setup: a time limit per test, terminal logging restored after each, and `said`."""
+
+from __future__ import annotations
+
+import faulthandler
+import os
+import socket
+import sys
+from typing import TYPE_CHECKING
+
+import pytest
+
+from secretarybird import audio_devices, logs
+from secretarybird.macos import desktop, keychain
+from secretarybird.stamp import Mode
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
+
+TEST_TIMEOUT = "test_timeout_s"
+MODEL_TEST_TIMEOUT = "model_test_timeout_s"
+STACKS_FD = pytest.StashKey[int]()  # stderr copied before capture: where a timed-out test's stacks go
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addini(TEST_TIMEOUT, "seconds a test may run before its stacks are dumped and the run ends", default="30")
+    parser.addini(MODEL_TEST_TIMEOUT, "the same limit for a test marked model", default="300")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.stash[STACKS_FD] = os.dup(sys.__stderr__.fileno() if sys.__stderr__ is not None else 2)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    if STACKS_FD in config.stash:
+        os.close(config.stash[STACKS_FD])
+
+
+# a test gives desktop a private pasteboard
+@pytest.fixture(autouse=True)
+def _no_general_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse() -> object:
+        raise AssertionError("a test reached the general clipboard")
+
+    monkeypatch.setattr(desktop, "_board", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    connect = socket.socket.connect
+
+    def local_only(self: socket.socket, address: object) -> None:
+        if self.family != socket.AF_UNIX:
+            raise AssertionError(f"a test reached the network: {address!r}")
+        connect(self, address)  # ty: ignore[invalid-argument-type]
+
+    def refuse(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("a test looked up a host name")
+
+    monkeypatch.setattr(socket.socket, "connect", local_only)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+
+# a test gives dbkey support.FakeKeychain
+@pytest.fixture(autouse=True)
+def _no_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse() -> object:
+        raise AssertionError("a test reached the Keychain")
+
+    monkeypatch.setattr(keychain, "security", refuse)
+
+
+# a Mac with no audio devices, the same on every machine; a test that needs devices passes its own source
+class _NoDevices:
+    def device_ids(self) -> list[int]:
+        return []
+
+    def string(self, device: int, selector: str) -> str | None:
+        return None
+
+    def u32(self, device: int, selector: str) -> int | None:
+        return None
+
+    def input_channels(self, device: int) -> int:
+        return 0
+
+
+@pytest.fixture(autouse=True)
+def _no_core_audio(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.node.get_closest_marker("real_core_audio") is None:
+        monkeypatch.setattr(audio_devices, "CoreAudio", _NoDevices)
+
+
+@pytest.fixture(autouse=True)
+def _time_limit(request: pytest.FixtureRequest) -> Generator[None]:
+    config = request.config
+    name = MODEL_TEST_TIMEOUT if request.node.get_closest_marker("model") else TEST_TIMEOUT
+    faulthandler.dump_traceback_later(float(str(config.getini(name))), exit=True, file=config.stash[STACKS_FD])
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
+# never structlog's default, whose console renderer writes a traceback's locals
+@pytest.fixture(autouse=True)
+def _terminal_logs() -> Generator[None]:
+    yield
+    logs.configure(Mode.TERMINAL)
+    logs.scrub.texts = ()
+
+
+@pytest.fixture
+def said(capsys: pytest.CaptureFixture[str]) -> Callable[[], list[str]]:
+    """The lines written to stdout so far in this test, kept across reads."""
+    seen: list[str] = []
+
+    def lines() -> list[str]:
+        seen.extend(capsys.readouterr().out.splitlines())
+        return seen
+
+    return lines

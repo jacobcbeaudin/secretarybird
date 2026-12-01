@@ -1,0 +1,100 @@
+"""The speech model: Parakeet TDT 0.6B v2 on parakeet-mlx, at the pinned revision, loaded once and kept warm."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, Protocol, get_args
+
+import huggingface_hub.constants
+import mlx.core as mx
+import numpy as np
+from huggingface_hub import snapshot_download
+from huggingface_hub.errors import LocalEntryNotFoundError
+from parakeet_mlx import ParakeetTDT, from_pretrained
+from parakeet_mlx.audio import get_logmel
+
+from secretarybird import model_files
+from secretarybird.saving import SAMPLE_RATE
+
+REPO = model_files.MODEL.repo
+REVISION = model_files.MODEL.revision
+Precision = Literal["float32", "bfloat16"]
+PRECISIONS = get_args(Precision)
+CACHE_LIMIT_BYTES = 512 * 2**20  # without a cap MLX keeps about 15 GB of freed buffers
+WARM_UP_S = 1.0
+
+
+class ModelError(RuntimeError):
+    """The checkpoint is not on this Mac at the pinned revision, or is not a Parakeet TDT model."""
+
+
+def snapshot() -> Path:
+    """The pinned checkpoint's folder: the app's download once complete, else the Hugging Face cache."""
+    downloaded = model_files.folder()
+    if model_files.installed(downloaded):
+        return downloaded
+    huggingface_hub.constants.HF_HUB_OFFLINE = True  # never the network: only model_files.download, when asked
+    try:
+        return Path(snapshot_download(REPO, revision=REVISION, local_files_only=True))
+    except LocalEntryNotFoundError:
+        raise ModelError(
+            f"{REPO} at revision {REVISION[:7]} is not on this Mac: open Secretarybird.app once to download it, "
+            f"or get it with `hf download {REPO} --revision {REVISION}`"
+        ) from None
+
+
+def present() -> bool:
+    try:
+        snapshot()
+    except ModelError:
+        return False
+    return True
+
+
+def load(precision: str) -> ParakeetTDT:
+    mx.set_cache_limit(CACHE_LIMIT_BYTES)
+    model = from_pretrained(str(snapshot()), dtype=getattr(mx, precision))
+    if not isinstance(model, ParakeetTDT):
+        raise ModelError(f"{REPO} loaded as a {type(model).__name__}, not a Parakeet TDT model")
+    mx.eval(model.parameters())
+    warm(model)
+    return model
+
+
+def warm(model: ParakeetTDT) -> None:
+    """Run once on silence: compiles the kernels and keeps the weights resident (idle costs 250-600 ms)."""
+    transcribe(model, np.zeros(round(WARM_UP_S * SAMPLE_RATE), dtype=np.float32))
+
+
+def transcribe(model: ParakeetTDT, samples: np.ndarray) -> str:
+    """The model's text for 16 kHz mono samples, trimmed and otherwise unchanged."""
+    mel = get_logmel(mx.array(samples, dtype=mx.float32), model.preprocessor_config)
+    return model.generate(mel)[0].text.strip()
+
+
+def free_cache() -> None:
+    mx.clear_cache()
+
+
+class Engine(Protocol):
+    """For 16 kHz mono samples."""
+
+    def transcribe(self, samples: np.ndarray) -> str: ...
+
+    def warm(self) -> None: ...
+
+
+@dataclass
+class LocalEngine:
+    model: ParakeetTDT
+
+    @classmethod
+    def load(cls, precision: str) -> LocalEngine:
+        return cls(load(precision))
+
+    def transcribe(self, samples: np.ndarray) -> str:
+        return transcribe(self.model, samples)
+
+    def warm(self) -> None:
+        warm(self.model)

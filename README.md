@@ -11,14 +11,18 @@
   <a href="https://github.com/jacobcbeaudin/secretarybird/releases/latest"><img src="https://img.shields.io/github/v/release/jacobcbeaudin/secretarybird" alt="Latest release"></a>
 </p>
 
-<!-- demo.gif: the pill listening, then the text appearing (owner records) -->
-<!-- <p align="center"><img src="docs/images/demo.gif" alt="Dictating into a text field"></p> -->
+<p align="center"><a href="https://jacobbeaudin.com/blog/secretarybird/"><img src="docs/images/demo.png" width="720" alt="Demo: dictating into Zed with Wi-Fi off. The first try writes Jake Bowden; after adding Beaudin to the dictionary, the next try writes Jake Beaudin."></a><br>
+<sub><a href="https://jacobbeaudin.com/blog/secretarybird/">Watch the 38-second demo</a>, recorded with Wi-Fi off. Sound on.</sub></p>
 
 ## Install
 
-1. Download the DMG from [Releases](https://github.com/jacobcbeaudin/secretarybird/releases).
-2. Drag Secretarybird to Applications and open it.
-3. Turn on Microphone, Accessibility and Input Monitoring when setup asks.
+```sh
+brew install --cask jacobcbeaudin/tap/secretarybird
+```
+
+Or download the DMG from [Releases](https://github.com/jacobcbeaudin/secretarybird/releases) and drag Secretarybird to Applications.
+
+Open it and turn on Microphone, Accessibility and Input Monitoring when setup asks.
 
 Setup downloads the speech model once, about 2.5 GB, when you click Download.
 

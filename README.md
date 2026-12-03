@@ -20,6 +20,8 @@
 brew install --cask jacobcbeaudin/tap/secretarybird
 ```
 
+Update with `brew upgrade --cask secretarybird`. Remove it with `brew uninstall --cask secretarybird`; add `--zap` to also delete your settings, dictionary, history and the speech model.
+
 Or download the DMG from [Releases](https://github.com/jacobcbeaudin/secretarybird/releases) and drag Secretarybird to Applications.
 
 Open it and turn on Microphone, Accessibility and Input Monitoring when setup asks.

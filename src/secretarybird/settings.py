@@ -38,19 +38,25 @@ class Settings(BaseModel):
         field_title_generator=lambda name, _info: name,
     )
 
-    dictation_key: Modifier = Field("right_option", description="the key held to dictate")
-    release_tail_s: Seconds = Field(0.3, description="seconds of audio kept after the release")
-    restore_delay_s: Seconds = Field(1.0, description="seconds before the earlier clipboard is put back")
-    mic_start_warning_s: Seconds = Field(0.2, description="warn when the microphone takes longer to start")
-    max_recording_s: float = Field(
-        300.0, ge=1, le=3600, description="longest recording; a longer hold is ended and transcribed"
+    dictation_key: Modifier = Field("right_option", description="The key you hold to dictate.")
+    release_tail_s: Seconds = Field(0.3, description="Seconds of audio kept after you release the key.")
+    restore_delay_s: Seconds = Field(1.0, description="Seconds before your previous clipboard is restored.")
+    mic_start_warning_s: Seconds = Field(
+        0.2, description="Show a warning if the microphone takes longer than this to start."
     )
-    precision: Precision = Field("float32", description="model weights; bfloat16 takes less memory")
-    pill: bool = Field(True, description="the pill at the bottom of the screen")
-    sounds: bool = Field(False, description="start and stop cues (app only)")
-    menu_previews: bool = Field(False, description="text in Paste Recent (app only)")
-    microphone: str = Field("", description="Core Audio UID; empty is the system default (app only)")
-    typing_wpm: float = Field(40.0, ge=5, le=250, description="typing speed for Home's time saved (app only)")
+    max_recording_s: float = Field(
+        300.0, ge=1, le=3600, description="Longest recording. A longer hold is stopped and transcribed."
+    )
+    precision: Precision = Field("float32", description="Model weight precision. bfloat16 uses less memory.")
+    pill: bool = Field(True, description="Show the pill at the bottom of the screen.")
+    sounds: bool = Field(False, description="Play start and stop sounds (app only).")
+    menu_previews: bool = Field(False, description="Show dictation text in the Paste Recent menu (app only).")
+    microphone: str = Field(
+        "", description="Core Audio UID of the microphone. Empty means the system default (app only)."
+    )
+    typing_wpm: float = Field(
+        40.0, ge=5, le=250, description="Your typing speed, used for Home's time-saved figure (app only)."
+    )
 
 
 class SettingsError(ValueError):

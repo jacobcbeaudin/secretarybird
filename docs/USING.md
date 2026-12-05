@@ -1,63 +1,64 @@
 # Using
 
-Secretarybird runs as the app or as the terminal tool (see [BUILDING.md](BUILDING.md)). Both use the same
-settings. Only one can run at a time.
+Secretarybird runs either as the app or as the terminal tool (see [BUILDING.md](BUILDING.md)). Both use the
+same settings, and only one can run at a time.
 
 ## Permissions
 
-| Permission | For |
+| Permission | Used for |
 |---|---|
-| Microphone | open while the key is held, and a moment after |
-| Input Monitoring | the key going down and up; listen-only. Takes effect after a relaunch |
-| Accessibility | posting ⌘V; without it the text is copied and not pasted |
+| Microphone | Recording while the key is held, plus a moment after release. |
+| Input Monitoring | Detecting when the key goes down and up. It only listens. It takes effect after a relaunch. |
+| Accessibility | Sending ⌘V to paste. Without it, the text is copied instead. |
 
-The app asks only when you click a button on a setup screen or the Permissions page.
+The app only asks for a permission when you click a button on a setup screen or the Permissions page.
 
 ## App
 
-- Setup screens: recovery key, missing permissions, relaunch, model download, practice dictation.
-- Window pages: Home (words, time saved, top apps), History (search, Copy, Add to Dictionary, Delete),
-  Dictionary, Settings, Permissions.
-- Menu bar: status, Paste Last Dictation, Copy Last Dictation, Paste Recent (last five), Show All in History,
-  Microphone, Pause Dictation, Open Secretarybird, Settings, Quit.
-- History's Delete (the Delete key, or right-click a row) asks first, then removes the dictation's text and
-  audio; Paste Last Dictation, Copy Last Dictation and Paste Recent never give it back.
-- The pill shows Recording, Transcribing, Copied, or an error card. It never takes focus.
-- While it records and transcribes, a small tag above the pill names the microphone in use. The name is never logged.
-- A failed start-up step opens the page that fixes it. A hung model or microphone relaunches the app,
-  at most 3 times in 10 minutes.
-- Log: `~/Library/Logs/Secretarybird/secretarybird.log`, JSON lines.
+- Setup screens: recovery key, missing permissions, relaunch, model download and a practice dictation.
+- Window pages: Home (words dictated, time saved, top apps), History (search, Copy, Add to Dictionary,
+  Delete), Dictionary, Settings and Permissions.
+- Menu bar: status, Paste Last Dictation, Copy Last Dictation, Paste Recent (the last five), Show All in
+  History, Microphone, Pause Dictation, Open Secretarybird, Settings and Quit.
+- To delete a dictation in History, press the Delete key or right-click the row. The app asks first, then
+  removes its text and audio. Paste Last Dictation, Copy Last Dictation and Paste Recent won't bring it back.
+- The pill shows Recording, Transcribing, Copied or an error card. It never takes keyboard focus.
+- While recording and transcribing, a small tag above the pill shows which microphone is in use. The name is
+  never logged.
+- If a startup step fails, the app opens the page where you can fix it. If the model or microphone hangs, the
+  app relaunches itself, at most 3 times in 10 minutes.
+- The log is at `~/Library/Logs/Secretarybird/secretarybird.log`, one JSON object per line.
 
 ## Hot keys
 
-They work in any app.
+These work in any app.
 
-| Keys | Does |
+| Keys | Action |
 |---|---|
-| ⌃⌥V | pastes the newest dictation, then puts your clipboard back; refuses one older than 10 minutes |
-| ⌃⌥X | copies the newest dictation, for ⌘V |
+| ⌃⌥V | Pastes the newest dictation, then restores your clipboard. Does nothing if it's older than 10 minutes. |
+| ⌃⌥X | Copies the newest dictation so you can paste it with ⌘V. |
 
-For an older dictation, use Copy in History or Paste Recent in the menu bar.
+For older dictations, use Copy in History or Paste Recent in the menu bar.
 
-## Paste rules
+## When text is pasted
 
-- A tap under 0.3 s, or the key held with another key, does nothing.
-- The text is copied, not pasted, when the front app or its front window changed since the key-down, the
-  front app cannot be read, Secretarybird is in front, Accessibility is off, or the text was ready more than
-  10 s after the release.
-- After a paste the earlier clipboard is put back after `restore_delay_s`.
+- A tap shorter than 0.3 s, or the key pressed together with another key, does nothing.
+- The text is copied instead of pasted if the front app or its front window changed after you pressed the key,
+  the front app can't be identified, Secretarybird is in front, Accessibility is off, or the text was ready
+  more than 10 s after you released the key.
+- After a paste, your previous clipboard is restored after `restore_delay_s`.
 
 ## Nothing was pasted
 
-Each dictation's line in the log has an `outcome` (`pasted`, `copied`, `empty`, `failed` or `ignored`) and
-a `reason`. A tap or a chord is `ignored`: it shows no card and is not in History. A hold under 1 s with
-nothing heard is `empty` and shows no card.
+Each dictation's line in the log has an `outcome` (`pasted`, `copied`, `empty`, `failed` or `ignored`) and a
+`reason`. A tap or a key chord is `ignored`: it shows no card and doesn't appear in History. A hold shorter
+than 1 s with nothing heard is `empty` and shows no card.
 
 ## Known limits
 
-- The microphone opens at the key-down, and takes a second or more on Bluetooth. Speaking at once can clip the
-  first word.
-- The paste posts the V key's position on a US layout.
-- Sleep, a changed input device or a stopped stream during a recording fails the dictation. The audio is
-  saved and nothing is pasted.
-- Notarization and a Developer ID build are not tested yet.
+- The microphone opens when you press the key. Bluetooth microphones can take a second or more to start, so
+  speaking right away can cut off your first word.
+- Pasting sends the key in the V position on a US keyboard layout.
+- If the Mac sleeps, the input device changes or the audio stream stops during a recording, the dictation
+  fails. Its audio is saved and nothing is pasted.
+- Notarization and Developer ID builds haven't been tested yet.

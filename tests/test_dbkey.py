@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from secretarybird import dbkey, store
+from secretarybird import dbkey, logs, store
 from secretarybird.dbkey import KEY_ACCOUNT, PENDING_ACCOUNT, REPLACED_ACCOUNT, Key, Outcome, Restored
+from secretarybird.stamp import Mode
 from tests import support
 from tests.support import FakeKeychain
 
@@ -17,6 +18,7 @@ _files = support.only_tmp_files
 
 KEY_SENTINEL = Key(bytes.fromhex("5ec1e7" * 10 + "5ec2"))  # The no-key tests look for every form of this key.
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+MESSAGE = "a message that could quote text"
 BLOB = 8_000
 
 
@@ -213,7 +215,7 @@ def test_a_bug_in_the_start_rule_cannot_open_and_logs_its_stack(
     keychain = FakeKeychain(items={KEY_ACCOUNT: KEY_SENTINEL.hex()})
 
     def broken(*_args: object) -> None:
-        raise ZeroDivisionError
+        raise ZeroDivisionError(MESSAGE)
 
     monkeypatch.setattr(dbkey, "opens", broken)
     logged = support.Logged()
@@ -221,7 +223,29 @@ def test_a_bug_in_the_start_rule_cannot_open_and_logs_its_stack(
     assert started.outcome is Outcome.CANNOT_OPEN
     assert started.reason == "The history could not be opened (ZeroDivisionError)."
     (fields,) = [f for _l, e, f in logged.lines if e == "dbkey.start_failed"]
-    assert fields == {"error_type": "ZeroDivisionError", "exc_info": True}
+    assert set(fields) == {"error_type", "frames"}
+    assert fields["error_type"] == "ZeroDivisionError"
+    assert [frame.rpartition(" in ")[2] for frame in fields["frames"]] == ["start", "_start", "broken"]
+    assert MESSAGE not in str(fields)
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_a_bug_in_the_start_rule_writes_its_stack_without_its_message_in_each_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], mode: Mode
+) -> None:
+    history(tmp_path, KEY_SENTINEL)
+    keychain = FakeKeychain(items={KEY_ACCOUNT: KEY_SENTINEL.hex()})
+
+    def broken(*_args: object) -> None:
+        raise ZeroDivisionError(MESSAGE)
+
+    monkeypatch.setattr(dbkey, "opens", broken)
+    logs.configure(mode)
+    dbkey.start(tmp_path, keychain, app=True)
+    out = capfd.readouterr().out
+    assert "ZeroDivisionError" in out
+    assert " in broken" in out
+    assert MESSAGE not in out
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 
 from secretarybird import store
-from secretarybird.logs import log
+from secretarybird.logs import frames, log
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -188,7 +188,7 @@ def start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
     except KeychainError as error:
         return keychain_failed(error)
     except Exception as error:
-        log.exception("dbkey.start_failed", error_type=type(error).__name__)
+        log.error("dbkey.start_failed", error_type=type(error).__name__, frames=frames(error))
         return history_failed(error)
 
 

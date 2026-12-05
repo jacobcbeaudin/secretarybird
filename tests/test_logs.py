@@ -612,8 +612,9 @@ GOLDEN: list[tuple[str, dict[str, Any], str]] = [
     ),
     (
         "dbkey.start_failed",
-        {"error_type": "AttributeError"},
-        "the history could not be opened: an error in the app (AttributeError)",
+        {"error_type": "AttributeError", "frames": ["dbkey.py:187 in start", "dbkey.py:210 in _start"]},
+        "the history could not be opened: an error in the app (AttributeError)\n"
+        "  dbkey.py:187 in start\n  dbkey.py:210 in _start",
     ),
     (
         "model.downloaded",

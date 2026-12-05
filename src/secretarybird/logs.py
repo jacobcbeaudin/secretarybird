@@ -6,6 +6,7 @@ import json
 import logging
 import sys
 import threading
+import traceback
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, override
 
@@ -148,6 +149,10 @@ PRESS_DROPPED = {
 QUIET = ""  # The writer skips an empty console line.
 
 
+def indented(text: str) -> str:
+    return f"{TEXT_INDENT}{text}"
+
+
 def restored_line(event: MutableMapping[str, Any]) -> str:
     """Return a clipboard restore's line, or QUIET when the clipboard was restored."""
     result = event["result"]
@@ -232,7 +237,9 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
     "dbkey.shown": lambda e: f"show the recovery key: {e['result']}",
     "dbkey.promoted": lambda _e: "the history's new key, left by a rotation, is now the key in the Keychain",
     "dbkey.pending_clear_failed": lambda e: f"a rotation's leftover key could not be deleted ({e['error_type']})",
-    "dbkey.start_failed": lambda e: f"the history could not be opened: an error in the app ({e['error_type']})",
+    "dbkey.start_failed": lambda e: "\n".join(
+        [f"the history could not be opened: an error in the app ({e['error_type']})", *map(indented, e["frames"])]
+    ),
     "history.set_aside": lambda e: f"the history's {e['files']} files were set aside, not deleted: it starts empty",
     "dbkey.restored": lambda e: (
         f"recovery key: {e['result']}" + (f" ({e['error_type']})" if e.get("error_type") else "")
@@ -477,6 +484,17 @@ def configure(mode: Mode) -> None:
 
 # Configure at import, because structlog's default renderer would write a traceback's locals.
 configure(Mode.TERMINAL)
+
+
+def frames(error: BaseException) -> list[str]:
+    """Return where a caught error was raised, as one `file:line in function` per frame, outermost first.
+
+    This gives a caught error a stack in both modes without its message, which could quote text.
+    """
+    return [
+        f"{frame.f_code.co_filename}:{line} in {frame.f_code.co_name}"
+        for frame, line in traceback.walk_tb(error.__traceback__)
+    ]
 
 
 def report_error(where: str, error: BaseException) -> None:

@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # Apple silicon: pixi.lock is solved for osx-arm64 only
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e  # v0.11.3
+        with:
+          pixi-version: v0.84.1
+          locked: true
+          cache: true
+          # only main writes the cache, so a pull request cannot change what main restores
+          cache-write: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Lint
+        run: pixi run --locked lint
+
+      - name: Type check
+        run: pixi run --locked typecheck
+
+      # The model test is deselected by addopts (-m "not model"); bundle and screen tests skip unless
+      # their SECRETARYBIRD_*_TESTS variable is 1. The real_core_audio tests accept a Mac with no devices.
+      - name: Test
+        run: pixi run --locked test

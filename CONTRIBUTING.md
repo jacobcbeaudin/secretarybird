@@ -38,6 +38,18 @@ glass backdrop and the button tint prominence) are skipped on older systems. CI 
   the Settings page edits it, also add it to `SETTINGS_EDITED` in `ui/settings.py`. If the dictation loop reads it
   when it starts, add it to `AFTER_START` as well.
 
+## Pull requests
+
+cubic reviews each pull request using the rules in `cubic.yaml`.
+
+- Start the description with why someone using the app, or the maintainer, wants the change.
+- Name any new setting or dependency in the description.
+- For a change between releasing the key and the paste, put a measurement in the description.
+- If anything now leaves the Mac, update the README and docs/PRIVACY.md in the same pull request.
+- Open the pull request as a draft and mark it ready when it's finished, so cubic reviews it once.
+- Fix what cubic reports, or say in the description why not. Leave replies and reactions on its comments to
+  the maintainer, because cubic learns from them.
+
 ## Release checks
 
 - [ ] After a lockfile change, run `pixi reinstall --locked`, then `pixi run check`.

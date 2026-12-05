@@ -10,8 +10,8 @@ version: 1
 
 reviews:
   enabled: true
-  senior_reviewers: [] # no learning from named reviewers; cubic can still learn from replies and reactions
-  sensitivity: medium # low | medium | high; drop to low if reviews are noisy
+  senior_reviewers: []  # no learning from named reviewers; cubic can still learn from replies and reactions
+  sensitivity: medium  # low | medium | high; drop to low if reviews are noisy
   incremental_commits: true
   check_drafts: false
   architecture_diagrams: false
@@ -67,7 +67,7 @@ reviews:
     files:
       # lock and generated files
       - pixi.lock
-      - docs/settings.schema.json # written by `pixi run schema`; a test fails if it is stale
+      - docs/settings.schema.json  # written by `pixi run schema`; a test fails if it is stale
       # images, diagram sources and binary assets
       - docs/images/**
       - packaging/icon/**
@@ -204,6 +204,6 @@ pr_descriptions:
   cubic_review_link: false
 
 issues:
-  auto_fix: "off" # off | on_demand | on; quoted so YAML cannot read it as a boolean
+  auto_fix: "off"  # off | on_demand | on; quoted so YAML cannot read it as a boolean
   pr_comment_fixes: false
   fix_with_cubic_buttons: false

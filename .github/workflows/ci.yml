@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # fails when .github/workflows/actions.lock no longer matches the workflows or a locked pin moved upstream
+  # Fails if actions.lock is out of date or a locked tag now points to a different commit.
   actions-lock:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -27,7 +27,7 @@ jobs:
           version: v0.5.1
 
   check:
-    # Apple silicon: pixi.lock is solved for osx-arm64 only
+    # Apple silicon runner, because pixi.lock only covers osx-arm64.
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -40,7 +40,7 @@ jobs:
           pixi-version: v0.84.1
           locked: true
           cache: true
-          # only main writes the cache, so a pull request cannot change what main restores
+          # Only pushes to main write the cache, so a pull request can't change what main restores.
           cache-write: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Lint
@@ -49,7 +49,7 @@ jobs:
       - name: Type check
         run: pixi run --locked typecheck
 
-      # The model test is deselected by addopts (-m "not model"); bundle and screen tests skip unless
-      # their SECRETARYBIRD_*_TESTS variable is 1. The real_core_audio tests accept a Mac with no devices.
+      # The model test is excluded by addopts (-m "not model"). Bundle and screen tests are skipped unless
+      # their SECRETARYBIRD_*_TESTS variable is 1. The real_core_audio tests pass on a Mac with no audio devices.
       - name: Test
         run: pixi run --locked test

@@ -91,19 +91,19 @@ Each rule is enforced at the code named, and tested.
 | A deleted dictation is never pasted or copied again, nor written back by a retry; its freed bytes are zeroed | `ui.history.delete_dictation`, `history.Recent.forget`, `store.Saver.forget`, `store.delete_dictation` |
 | No dictated text or audio is in a plaintext file, except the words of a fix the user adds to the Dictionary; the history is private (0700 and 0600) | `store.connect`, `store.create`, `private.private_opener` |
 | No new key is ever made over a history; a probe never changes it; only the app writes the Keychain | `dbkey.start`, `store.connect(write=False)` |
-| A crash at any key step (create, restore, promoting an older version's pending key) leaves a key in the Keychain that opens the history | `dbkey.start`, `dbkey.promoted`, `dbkey.restore` |
-| The start rule never raises; a bug in it keeps the history shut and logs its type and stack | `dbkey.start` |
+| A crash during any key step (create, restore, or promoting a pending key left by 0.1.0) leaves a Keychain key that opens the history | `dbkey.start`, `dbkey.promoted`, `dbkey.restore` |
+| `dbkey.start` never raises. If it hits a bug, the history stays closed and the error type and stack are logged | `dbkey.start` |
 | No form of the key reaches a log line, an exception or any file but the Keychain; state.json holds only a 4-byte hash prefix | `dbkey.Key`, `dbkey.KeychainError`, `dbkey.fingerprint` |
 | No log line holds the dictated text or the earlier clipboard; an error logs its type, never its message | `logs.scrub`, `logs.type_name`, `dictation.described` |
 | Microphone names are never logged, only their kind | `audio_devices.py` |
-| The clipboard ends as it was or holding the text, on every path; only when macOS refuses a write and then its put-back is it left empty, and `clipboard.left_empty` says so | `paste.Clipboard.paste`, `paste.Stage`, `Interrupts.shield` |
+| The clipboard ends with its earlier contents or the dictated text on every path. The one exception: if macOS refuses both the write and the restore, the clipboard is left empty and `clipboard.left_empty` is logged | `paste.Clipboard.paste`, `paste.Stage`, `Interrupts.shield` |
 | A sleep, a lost device or a stream error fails the dictation with its audio saved, never pasted; late text is copied | `dictation.hold`, `microphone.Recording.problem`, `LATE_TEXT_S` |
 | The microphone is never left open, and is closed before the next dictation and before shutdown | `dictation.close_behind`, `dictation.ensure_closed` |
 | Every wait is bounded; Ctrl-C stops promptly; a hung model or microphone says so and exits | `interrupts.watchdog`, `dictation.hung` |
 | A missed key-up cannot hold the microphone; a recording has a maximum length; the key poll ends one only after it read the key down | `dictation.hold` |
 | One press of a hot key is one request; a held key's repeats are ignored | `macos.hotkeys.HotKeys._request`, `REPEAT_GAP_S` |
 | The key tap only listens; posted events are ignored; a tap, a chord or silence pastes nothing | `macos.desktop.KeyTap`, `keys.classify`, `dictation.hold` |
-| The key tap is made again after a wake or a user switch; a refused one is retried 4 times over about a minute on run loop timers, never polled, then the menu, the window and the pill say the key is not heard until the next wake | `macos.desktop.KeyTap._rebuild`, `Session.key_heard` |
+| The key tap is rebuilt after a wake or a user switch. If macOS refuses it, it is retried 4 times over about a minute using run loop timers (no polling). If every retry fails, the menu, window and pill show that the key is not heard until the next wake | `macos.desktop.KeyTap._rebuild`, `Session.key_heard` |
 | The warm-up never delays the recording, never runs beside the model call, and its text goes nowhere | `dictation.Warming`, `dictation.transcribe` |
 | The dictionary never stops a dictation | `dictionary.Current.read`, `dictation.apply_dictionary` |
 | The pill cannot break a dictation: its first error turns it off for the run | `indicator.Guarded` |

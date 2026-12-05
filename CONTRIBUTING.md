@@ -7,8 +7,8 @@ pixi install --locked
 pixi run prek install --hook-type pre-commit --hook-type commit-msg
 ```
 
-Clone to a path of at most 236 characters: from a longer one `pixi install` fails with "target prefix cannot
-be longer than the placeholder prefix" (see [docs/BUILDING.md](docs/BUILDING.md)).
+Keep the checkout path to 236 characters or fewer. With a longer path, `pixi install` fails with "target prefix
+cannot be longer than the placeholder prefix". See [docs/BUILDING.md](docs/BUILDING.md).
 
 The hooks call `pixi`, so `~/.pixi/bin` must be on `PATH` where git runs.
 
@@ -27,9 +27,9 @@ pixi run test   # no model, microphone or Keychain needed
 - Comments and docstrings: a few words of what; a why only where the code would surprise a reader.
 - No dates or times in commit messages; the commit-msg hook checks.
 - Keep ARCHITECTURE.md true, its failure rules most of all.
-- Change a `uses:` in `.github/workflows/`: run `gh actions-lock` (the `github/gh-actions-lock` gh extension) to
-  rewrite `actions.lock`; never edit it by hand. The `actions-lock` CI job fails while it is out of sync. Renovate
-  rewrites it in its own action updates.
+- After changing any `uses:` line in `.github/workflows/`, run `gh actions-lock` to regenerate `actions.lock`
+  (install it with `gh extension install github/gh-actions-lock`). Don't edit the lockfile by hand. CI fails if it
+  is out of date. Renovate updates it in its own action-update PRs.
 - Add a setting: one Field in `settings.py`, one row in `docs/SETTINGS.md`, then `pixi run schema`. If the
   Settings page edits it, add it to `SETTINGS_EDITED` in `ui/settings.py`, and to `AFTER_START` when the loop
   reads it at its start.

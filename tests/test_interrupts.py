@@ -42,9 +42,9 @@ def told(number, frame):  # the test's cue that a second signal now ends the pro
 
 interrupts.handle = told
 interrupts.install()
-print("ready", flush=True)
 try:
     with interrupts.shield():
+        print("ready", flush=True)  # Printed inside the shield, so the test's signal always arrives shielded.
         time.sleep(float(sys.argv[1]))
     print("step done", flush=True)
     time.sleep(30)

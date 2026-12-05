@@ -311,6 +311,24 @@ def test_a_secret_the_clipboard_refuses_is_not_copied() -> None:
     assert board.clipboard.pending is None
 
 
+def test_a_concealed_item_restored_after_a_stop_mid_paste_is_still_cleared() -> None:
+    board = Board(concealed_saved=True, stop="post")
+    with pytest.raises(KeyboardInterrupt):
+        board.paste()
+    board.clipboard.restore_now()
+    assert board.calls[-1] == "clear"
+    assert board.held is None
+
+
+def test_a_concealed_item_put_back_by_a_failed_write_is_cleared_later() -> None:
+    board = Board(concealed_saved=True, fail="write")
+    assert board.paste().outcome is Outcome.FAILED
+    assert board.held == ORIGINAL
+    assert board.clipboard.due_in() == CONCEALED_CLEAR_S
+    board.wait(CONCEALED_CLEAR_S)
+    assert board.held is None
+
+
 def test_a_hang_exit_with_a_concealed_item_gives_it_back_then_clears_it() -> None:
     board = Board(concealed_saved=True)
     board.paste()

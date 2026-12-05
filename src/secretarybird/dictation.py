@@ -199,7 +199,7 @@ class Outside:
     tells: bool = True  # Whether `finish` logs the dictation's lines.
     presses: Presses = field(default_factory=Presses)
     paused: Callable[[], bool] = lambda: False
-    gated: Callable[[], bool] = lambda: False  # True while the recovery window is open.
+    gated: Callable[[], bool] = lambda: False  # True while a first run's recovery window is open.
     settings_shown: Callable[[], bool] = lambda: False  # True while Settings is shown, where a key-down is ignored.
     next_request: Callable[[], Request | None] = lambda: None
     recent: Callable[[str | None], RecentEntry | None] = lambda _dictation_id: None

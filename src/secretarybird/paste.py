@@ -254,7 +254,12 @@ class Clipboard:
             if not error and self.pending is not None:  # Restore immediately if stopped before the post.
                 self.pending = replace(self.pending, stage=Stage.WRITTEN, ours=ours, text=text, due_ns=self._now())
         if error:
-            self.pending = None
+            kept, self.pending = self.pending, None
+            if kept is not None and kept.concealed and not emptied:
+                # The failed write put a concealed item back, so it still needs its clear.
+                with suppress(Exception):
+                    due = self._now() + round(CONCEALED_CLEAR_S * NS_PER_S)
+                    self.pending = replace(kept, ours=self.desktop.count(), due_ns=due, stage=Stage.CLEAR)
             left = ", and it is left empty" if emptied else ""
             return Pasted(Outcome.FAILED, f"the clipboard could not be written ({error}){left}")
         if reason:
@@ -269,13 +274,10 @@ class Clipboard:
             self._posted(restore_delay_s)
             raise
         posted = self._now()
-        pending = self._posted(restore_delay_s)
+        self._posted(restore_delay_s)
         on_posted()
         if unread:
             return Pasted(Outcome.PASTED, UNREAD_NOTE, posted, unread=True, joined=joined)
-        if pending is not None:
-            with suppress(Exception):
-                pending.concealed = bool(self.desktop.concealed(saved))
         return Pasted(Outcome.PASTED, "", posted, joined=joined)
 
     def _posted(self, restore_delay_s: float) -> Pending | None:
@@ -306,7 +308,11 @@ class Clipboard:
             saved = self.desktop.save()
         except Exception:
             return NOT_SAVED, "the clipboard could not be saved first, so it is not pasted over", False
-        self.pending = Pending(saved, None, self._now(), dictation, concealed=False, stage=Stage.SAVED)
+        concealed = False
+        with suppress(Exception):
+            concealed = bool(self.desktop.concealed(saved))
+        # Whether the item is concealed is recorded now, so a restore on any exit still schedules its clear.
+        self.pending = Pending(saved, None, self._now(), dictation, concealed=concealed, stage=Stage.SAVED)
         return saved, "", False
 
     def _settle(self, pending: Pending) -> None:

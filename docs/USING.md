@@ -39,7 +39,7 @@ These work in any app.
 
 | Keys | Action |
 |---|---|
-| ⌃⌥V | Pastes the newest dictation, then restores your clipboard. Does nothing if it's older than 10 minutes. |
+| ⌃⌥V | Pastes the newest dictation, then restores your clipboard. If it's older than 10 minutes, it isn't pasted and a card points you to the menu. |
 | ⌃⌥X | Copies the newest dictation so you can paste it with ⌘V. |
 
 For older dictations, use Copy in History or Paste Recent in the menu bar.
@@ -48,7 +48,7 @@ For older dictations, use Copy in History or Paste Recent in the menu bar.
 
 - A tap shorter than 0.3 s, or the key pressed together with another key, does nothing.
 - While Secretarybird's Settings page is in front, the dictation key does nothing. Nothing is recorded, copied
-  or shown.
+  or shown, unless dictation is paused, which shows the Paused card.
 - The text is copied instead of pasted if the front app or its front window changed after you pressed the key,
   the front app can't be identified, Secretarybird is in front, Accessibility is off, or the text was ready
   more than 10 s after the recording ended. The recording ends `release_tail_s` after you release the key.

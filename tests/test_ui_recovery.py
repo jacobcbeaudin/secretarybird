@@ -156,7 +156,12 @@ def test_the_check_field_asks_for_the_whole_key_and_confirm_refuses_the_last_gro
     window = recovery.RecoveryWindow(RecoveryModel(KEY, seen.actions()))
     window.model.saved_it()
     assert window.check.isKindOfClass_(AppKit.NSSecureTextField)
-    assert str(window.check.placeholderString()).count("XXXX") == len(KEY.recovery().split("-"))
+    placeholder = str(window.check.placeholderString())
+    assert f"{len(KEY.recovery().split('-'))} groups" in placeholder
+    font = window.check.font()
+    width = AppKit.NSString.stringWithString_(placeholder).sizeWithAttributes_({AppKit.NSFontAttributeName: font}).width
+    window.window.contentView().layoutSubtreeIfNeeded()
+    assert width < window.check.frame().size.width  # The placeholder is not clipped.
     assert "whole" in recovery.CHECK_BODY
     window.check.setStringValue_(KEY.last_group())
     window.confirm()

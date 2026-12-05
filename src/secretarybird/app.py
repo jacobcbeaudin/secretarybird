@@ -602,7 +602,7 @@ class Session:
             self.parts.after(left, self.settle_copy)
 
     def gated(self) -> bool:
-        """Return whether a first run's recovery window is showing, in which case presses wait."""
+        """Return whether a first run's recovery window is showing, in which case a key-down is refused."""
         started, shown = self.started, bool(getattr(self.recovery, "shown", False))
         return started is not None and started.outcome is Outcome.FIRST_RUN and shown
 

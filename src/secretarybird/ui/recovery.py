@@ -35,6 +35,7 @@ CHECK_HEADING = "Check your copy"
 CHECK_BODY = "Type or paste the whole recovery key from the copy you saved."
 MISSED = "That does not match. Check your saved copy."
 KEY_PLACEHOLDER = "-".join(["XXXX"] * 14)
+CHECK_PLACEHOLDER = "XXXX-XXXX-… (14 groups)"  # The full pattern is wider than the check field.
 RESTORE_HEADING = "Enter your recovery key"
 RESTORE_BODY = (
     "This Mac's Keychain does not have the encryption key for your Secretarybird history. Enter the recovery key "
@@ -245,7 +246,7 @@ class RecoveryWindow:
         self.copy_line = design.label("", Style.CALLOUT, secondary=True)
         self.check = AppKit.NSSecureTextField.alloc().init()
         _monospaced(self.check)
-        self.check.setPlaceholderString_(KEY_PLACEHOLDER)
+        self.check.setPlaceholderString_(CHECK_PLACEHOLDER)
         self.check.setAccessibilityLabel_("Recovery key from your saved copy")
         self.missed = design.label(MISSED, Style.CALLOUT)
         self.missed.setTextColor_(design.color(design.SIGNAL))

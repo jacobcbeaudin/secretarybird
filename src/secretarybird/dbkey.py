@@ -251,7 +251,7 @@ def promoted(keychain: Keychain, main: Item | None, key: Key) -> Started:
         keychain.add(KEY_ACCOUNT, key.hex())
     else:
         keychain.update(KEY_ACCOUNT, key.hex())
-    keychain.delete(PENDING_ACCOUNT)
+    clear_pending(keychain)  # the main item opens now: a leftover is only logged
     log.info("dbkey.promoted")
     return Started(Outcome.OPEN, key, changed=True, since=datetime.now(UTC))
 

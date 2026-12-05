@@ -188,6 +188,21 @@ def test_a_pending_key_left_by_an_older_rotation_is_promoted_and_opens(tmp_path:
     assert rows(tmp_path, KEY_SENTINEL) == before
 
 
+def test_a_promotion_whose_pending_delete_fails_still_opens_and_only_logs(tmp_path: Path) -> None:
+    history(tmp_path, KEY_SENTINEL)
+    keychain = FakeKeychain(items={PENDING_ACCOUNT: KEY_SENTINEL.hex()})
+    keychain.fail[("delete", PENDING_ACCOUNT)] = -25293
+    logged = support.Logged()
+    started = dbkey.start(tmp_path, keychain, app=True)
+    assert (started.outcome, started.key, started.changed) == (Outcome.OPEN, KEY_SENTINEL, True)
+    assert keychain.value(KEY_ACCOUNT) == KEY_SENTINEL.hex()
+    assert ("warning", "dbkey.pending_clear_failed", {"error_type": "errSecAuthFailed"}) in logged.lines
+    keychain.fail.clear()
+    again = dbkey.start(tmp_path, keychain, app=True)  # the next start deletes the leftover
+    assert (again.outcome, again.key) == (Outcome.OPEN, KEY_SENTINEL)
+    assert keychain.value(PENDING_ACCOUNT) is None
+
+
 @pytest.mark.parametrize(
     ("confirmed", "login_start", "changed", "shown"),
     [

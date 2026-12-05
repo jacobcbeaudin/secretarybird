@@ -255,10 +255,11 @@ class Clipboard:
         except Exception as failure:  # never retry: it could paste twice
             self.pending = None
             return Pasted(Outcome.COPIED, f"the paste could not be posted ({type(failure).__name__})")
+        except BaseException:  # a stop: Cmd+V may be out, so the app gets its usual time to read the text
+            self._posted(restore_delay_s)
+            raise
         posted = self._now()
-        if (pending := self.pending) is not None:
-            due = posted + round(restore_delay_s * NS_PER_S)
-            self.pending = pending = replace(pending, stage=Stage.DUE, due_ns=due)
+        pending = self._posted(restore_delay_s)
         on_posted()
         if unread:
             return Pasted(Outcome.PASTED, UNREAD_NOTE, posted, unread=True, joined=joined)
@@ -266,6 +267,13 @@ class Clipboard:
             with suppress(Exception):
                 pending.concealed = bool(self.desktop.concealed(saved))
         return Pasted(Outcome.PASTED, "", posted, joined=joined)
+
+    def _posted(self, restore_delay_s: float) -> Pending | None:
+        """Due `restore_delay_s` from now."""
+        if self.pending is not None:
+            due = self._now() + round(restore_delay_s * NS_PER_S)
+            self.pending = replace(self.pending, stage=Stage.DUE, due_ns=due)
+        return self.pending
 
     def _save(self, dictation: str) -> tuple[object, str, bool]:
         """(save, copy reason, unread): the pending save if nothing was copied since, else a fresh one."""

@@ -514,12 +514,15 @@ def test_the_clipboard_ends_as_it_was_or_with_the_text_whatever_fails() -> None:
             assert board.held in {ORIGINAL, TEXT}, where
 
 
-@pytest.mark.parametrize("stop", ["write", "post"])
-def test_a_stop_after_the_save_and_before_the_restore_is_due_still_gives_the_clipboard_back(stop: str) -> None:
+@pytest.mark.parametrize(("stop", "due_s"), [("write", 0.0), ("post", DELAY_S)])
+def test_a_stop_after_the_save_and_before_the_restore_is_due_still_gives_the_clipboard_back(
+    stop: str, due_s: float
+) -> None:
     board = Board(stop=stop)
     with pytest.raises(KeyboardInterrupt):
         board.paste()
     assert board.clipboard.pending is not None  # the save outlives the stop
+    assert board.clipboard.due_in() == due_s  # a stop in the post may follow Cmd+V: the app still gets its time
     board.clipboard.restore_now()
     assert board.held == ORIGINAL
     assert "posted" not in board.calls

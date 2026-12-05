@@ -117,7 +117,7 @@ reviews:
 
     - name: State is handled on every path
       description: |
-        Think about state the way a senior engineer would. When a change adds or changes something
+        Think about state the way a staff engineer would. When a change adds or changes something
         the app remembers (a flag, a mode, a stage, a value saved for the next launch), ask what
         sets it, what clears it, and what happens when the step in between fails.
 

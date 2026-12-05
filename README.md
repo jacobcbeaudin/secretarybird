@@ -52,7 +52,7 @@ On many keyboard layouts outside the US, Right Option types characters. You can 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dictation-flow-dark.png">
-  <img src="docs/images/dictation-flow.png" width="560" alt="Hold Right Option, the mic records, Parakeet transcribes on the GPU, the text is pasted and saved encrypted">
+  <img src="docs/images/dictation-flow.png" width="560" alt="Hold Right Option and speak; the microphone sends audio to the speech model on your Mac; the text is pasted into your app and saved to the encrypted history">
 </picture>
 
 1. You hold Right Option. The microphone opens and Secretarybird notes which app is in front.

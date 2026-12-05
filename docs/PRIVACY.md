@@ -4,7 +4,7 @@ The only network request is the speech model download, which happens when you cl
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/data-on-your-mac-dark.png">
-  <img src="images/data-on-your-mac.png" width="560" alt="On your Mac: the Keychain holds the history's key, the encrypted history, the speech model, and settings, dictionary, state and log in plain text; the model comes from Hugging Face once">
+  <img src="images/data-on-your-mac.png" width="560" alt="On your Mac: the Keychain holds the history's key, the encrypted history, the speech model, and settings, dictionary, state and log in plain text; the model comes from Hugging Face once. Nothing you say leaves your Mac.">
 </picture>
 
 | What | Where |

@@ -3,6 +3,15 @@
 Secretarybird runs either as the app or as the terminal tool (see [BUILDING.md](BUILDING.md)). Both use the
 same settings, and only one can run at a time.
 
+## First run
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/first-run-dark.png">
+  <img src="images/first-run.png" width="720" alt="First run: save the recovery key, allow three permissions (Microphone, Accessibility, Input Monitoring), relaunch, download the model (about 2.5 GB, once), then dictate">
+</picture>
+
+The setup screens take you through these steps in order.
+
 ## Permissions
 
 | Permission | Used for |

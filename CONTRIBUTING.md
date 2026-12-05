@@ -40,7 +40,13 @@ glass backdrop and the button tint prominence) are skipped on older systems. CI 
 
 ## Pull requests
 
-cubic reviews each pull request using the rules in `cubic.yaml`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
+  <img src="docs/images/review.png" width="720" alt="A pull request goes to CI (lint, types, tests) and to cubic (five review rules); the maintainer then reads it and runs the app before it is merged to main">
+</picture>
+
+CI and cubic check each pull request, and cubic uses the rules in `cubic.yaml`. The maintainer reads the change
+and runs the app before merging.
 
 - Start the description with why someone using the app, or the maintainer, wants the change.
 - Name any new setting or dependency in the description.

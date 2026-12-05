@@ -5,6 +5,7 @@
 <p align="center">Local dictation for your Mac. Hold a key, speak, release: your words are pasted.</p>
 
 <p align="center">
+  <a href="https://github.com/jacobcbeaudin/secretarybird/actions/workflows/ci.yml"><img src="https://github.com/jacobcbeaudin/secretarybird/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B%20%C2%B7%20Apple%20silicon-black" alt="macOS 14 or later on Apple silicon">
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12">

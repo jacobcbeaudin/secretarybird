@@ -573,6 +573,11 @@ GOLDEN: list[tuple[str, dict[str, Any], str]] = [
         "a rotation's leftover key could not be deleted (errSecAuthFailed)",
     ),
     (
+        "dbkey.start_failed",
+        {"error_type": "AttributeError"},
+        "the history could not be opened: an error in the app (AttributeError)",
+    ),
+    (
         "model.downloaded",
         {"gb": 2.47, "seconds": 312.4},
         "the speech model was downloaded and checked: 2.5 GB in 312 s",

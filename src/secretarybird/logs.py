@@ -209,6 +209,7 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
     "dbkey.shown": lambda e: f"show the recovery key: {e['result']}",
     "dbkey.promoted": lambda _e: "the history's new key, left by a rotation, is now the key in the Keychain",
     "dbkey.pending_clear_failed": lambda e: f"a rotation's leftover key could not be deleted ({e['error_type']})",
+    "dbkey.start_failed": lambda e: f"the history could not be opened: an error in the app ({e['error_type']})",
     "history.set_aside": lambda e: f"the history's {e['files']} files were set aside, not deleted: it starts empty",
     "dbkey.restored": lambda e: (
         f"recovery key: {e['result']}" + (f" ({e['error_type']})" if e.get("error_type") else "")

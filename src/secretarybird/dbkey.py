@@ -180,6 +180,7 @@ def start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
     except KeychainError as error:
         return keychain_failed(error)
     except Exception as error:
+        log.exception("dbkey.start_failed", error_type=type(error).__name__)  # a bug: keep its stack
         return history_failed(error)
 
 

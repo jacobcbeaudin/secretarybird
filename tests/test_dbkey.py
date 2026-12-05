@@ -203,6 +203,24 @@ def test_a_promotion_whose_pending_delete_fails_still_opens_and_only_logs(tmp_pa
     assert keychain.value(PENDING_ACCOUNT) is None
 
 
+def test_a_bug_in_the_start_rule_cannot_open_and_logs_its_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    history(tmp_path, KEY_SENTINEL)
+    keychain = FakeKeychain(items={KEY_ACCOUNT: KEY_SENTINEL.hex()})
+
+    def broken(*_args: object) -> None:
+        raise ZeroDivisionError
+
+    monkeypatch.setattr(dbkey, "opens", broken)
+    logged = support.Logged()
+    started = dbkey.start(tmp_path, keychain, app=True)
+    assert started.outcome is Outcome.CANNOT_OPEN
+    assert started.reason == "The history could not be opened (ZeroDivisionError)."
+    (fields,) = [f for _l, e, f in logged.lines if e == "dbkey.start_failed"]
+    assert fields == {"error_type": "ZeroDivisionError", "exc_info": True}
+
+
 @pytest.mark.parametrize(
     ("confirmed", "login_start", "changed", "shown"),
     [

@@ -1,4 +1,4 @@
-"""Made-up dictations in a temporary history for the Home page demo."""
+"""Fill a temporary history with made-up dictations for the Home page demo."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ DEMO_APPS = (
     ("Safari", "com.apple.Safari", 1630),
     ("Messages", "com.apple.MobileSMS", 990),
     ("Terminal", "com.apple.Terminal", 410),
-)  # (name, bundle id, words)
+)  # Each entry is (name, bundle id, words).
 DEMO_WORDS_EACH = 37
 DEMO_STEP_H = 7
 DEMO_SPEAKING_WPM = 150.0
@@ -51,7 +51,7 @@ def demo_records(now: datetime) -> list[dict[str, Any]]:
 
 
 def demo_page(folder: Path) -> PageFactory:
-    key = dbkey.Key.new()  # never the Keychain's
+    key = dbkey.Key.new()  # A new key, never the Keychain's.
     store.create(folder, key)
     db = store.connect(folder, key, write=True)
     for record in demo_records(datetime.now().astimezone()):

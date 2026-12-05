@@ -19,7 +19,7 @@ from secretarybird.standins import dictate_clip
 
 @pytest.fixture(scope="module")
 def model() -> ParakeetTDT:
-    """Parakeet v2 at full precision, or a skip without the checkpoint."""
+    """Load Parakeet v2 at full precision, or skip when the checkpoint is not on this Mac."""
     try:
         engine.snapshot()
     except engine.ModelError:
@@ -33,7 +33,7 @@ def test_the_bundled_clip_is_transcribed_and_pasted(model: ParakeetTDT) -> None:
     entry = dictate_clip(
         samples, functools.partial(engine.transcribe, model), functools.partial(engine.warm, model), Settings()
     )
-    # the release tail's silence adds the full stop
+    # The silence in the release tail adds the full stop.
     assert entry.text == "He tried to think how it could be."
     assert entry.outcome == "pasted"
     assert {"warm_up", "warm_wait"} <= set(entry.timings_ms)

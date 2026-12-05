@@ -35,14 +35,14 @@ class Watch:
 
 @dataclass
 class PortAudio:
-    """The sounddevice calls the microphone makes."""
+    """Fake the sounddevice calls that the microphone makes."""
 
     names: list[str] = field(default_factory=lambda: ["MacBook Pro Speakers", "MacBook Pro Microphone", "AirPods Pro"])
     refuse: set[int | None] = field(default_factory=set)
     opened: list[int | None] = field(default_factory=list)
-    finished: list[Any] = field(default_factory=list)  # each stream's finished callback
+    finished: list[Any] = field(default_factory=list)  # Each stream's finished callback.
     restarts: int = 0
-    failing: int = 0  # starts in a row that fail, as Pa_Initialize does just after a device change
+    failing: int = 0  # The number of starts in a row that fail, as Pa_Initialize does just after a device change.
 
     def query_devices(self, device: int | None = None, kind: str | None = None) -> Any:
         if device is None and kind is None:
@@ -136,13 +136,13 @@ def test_a_chosen_device_that_does_not_start_is_marked_failed_and_the_default_us
     assert portaudio.opened == [None]
     assert microphone_.failed == {AIRPODS.uid}
     assert cards.notices == [("AirPods Pro did not start", "Using MacBook Pro Microphone.", NoticeKind.INFO)]
-    microphone_.open(cards)  # until the user picks it again: the default, with no second card
+    microphone_.open(cards)  # Until the user picks it again, the default is used with no second card.
     assert (portaudio.opened, len(cards.notices)) == ([None, None], 1)
 
 
 def test_a_tap_on_a_slow_chosen_device_closed_before_its_first_frame_is_not_failed(portaudio: PortAudio) -> None:
     microphone_ = mic(Watch(), AIRPODS.uid)
-    microphone_.open(Cards()).close()  # a short tap: closed before Bluetooth gave its first frame
+    microphone_.open(Cards()).close()  # A short tap closes it before Bluetooth delivers its first frame.
     microphone_.open(Cards())
     assert portaudio.opened == [2, 2]
     assert microphone_.failed == set()
@@ -151,7 +151,7 @@ def test_a_tap_on_a_slow_chosen_device_closed_before_its_first_frame_is_not_fail
 def test_a_chosen_device_past_the_first_frame_limit_is_failed_at_the_next_open(portaudio: PortAudio) -> None:
     microphone_ = mic(Watch(), AIRPODS.uid)
     recording = microphone_.open(Cards())
-    assert recording.problem(round((FIRST_FRAME_LIMIT_S + 1) * NS_PER_S))  # no frame within the limit
+    assert recording.problem(round((FIRST_FRAME_LIMIT_S + 1) * NS_PER_S))  # No frame arrived within the limit.
     recording.close()
     microphone_.open(Cards())
     assert portaudio.opened == [2, None]
@@ -163,7 +163,7 @@ def test_a_chosen_device_whose_stream_died_before_its_first_frame_is_failed_at_t
 ) -> None:
     microphone_ = mic(Watch(), AIRPODS.uid)
     recording = microphone_.open(Cards())
-    portaudio.finished[0]()  # PortAudio ended the stream: the device is lost or in error
+    portaudio.finished[0]()  # PortAudio ends the stream because the device is lost or in error.
     recording.close()
     microphone_.open(Cards())
     assert portaudio.opened == [2, None]
@@ -185,9 +185,9 @@ def test_portaudio_restarts_between_dictations_only_when_the_watch_saw_a_change(
     assert took is not None
     assert took >= 0
     assert portaudio.restarts == 1
-    assert microphone_.refresh() is None  # once per change
+    assert microphone_.refresh() is None  # It restarts only once per change.
     microphone_.open(Cards())
-    assert portaudio.restarts == 1  # never at a key-down
+    assert portaudio.restarts == 1  # Opening at a key-down never restarts it.
 
 
 def test_without_a_listener_portaudio_restarts_when_the_default_input_changed(
@@ -209,10 +209,10 @@ def test_a_failed_portaudio_restart_is_logged_once_and_tried_again_each_second_u
     microphone_ = Microphone(lambda: clock[0], watch, lambda: "")  # ty: ignore[invalid-argument-type]
     portaudio.failing = 2
     watch.generation = 1
-    assert microphone_.refresh() is None  # failed: no raise, the list stays stale
-    assert microphone_.refresh() is None  # within the second: not tried
+    assert microphone_.refresh() is None  # The restart fails without raising, and the list stays stale.
+    assert microphone_.refresh() is None  # Within the same second, it is not tried.
     clock[0] = NS_PER_S
-    assert microphone_.refresh() is None  # failed again, PortAudio down: no terminate of a stopped PortAudio
+    assert microphone_.refresh() is None  # It fails again with PortAudio down. A stopped PortAudio is not terminated.
     clock[0] = 2 * NS_PER_S
     assert microphone_.refresh() is not None
     assert portaudio.restarts == 1
@@ -226,7 +226,7 @@ def recording_shown_on(indicator: Any) -> microphone.Recording:
 
 @dataclass
 class Shown:
-    """Records each state. show(RECORDING) blocks until `go` is set, simulating a paused audio thread."""
+    """Record each state. show(RECORDING) blocks until `go` is set, to simulate a paused audio thread."""
 
     states: list[State] = field(default_factory=list)
     levels: list[float] = field(default_factory=list)

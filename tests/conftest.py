@@ -1,4 +1,4 @@
-"""Shared test setup: a time limit per test, terminal logging restored after each, and `said`."""
+"""Set up every test with a time limit, restore terminal logging after each one, and provide `said`."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 TEST_TIMEOUT = "test_timeout_s"
 MODEL_TEST_TIMEOUT = "model_test_timeout_s"
-STACKS_FD = pytest.StashKey[int]()  # stderr copied before capture: where a timed-out test's stacks go
+STACKS_FD = pytest.StashKey[int]()  # A copy of stderr made before capture, where a timed-out test's stacks go.
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -36,7 +36,7 @@ def pytest_unconfigure(config: pytest.Config) -> None:
         os.close(config.stash[STACKS_FD])
 
 
-# a test gives desktop a private pasteboard
+# A test that needs a pasteboard gives desktop a private one.
 @pytest.fixture(autouse=True)
 def _no_general_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse() -> object:
@@ -61,7 +61,7 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
-# a test gives dbkey support.FakeKeychain
+# A test that needs a Keychain gives dbkey a `support.FakeKeychain`.
 @pytest.fixture(autouse=True)
 def _no_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse() -> object:
@@ -70,7 +70,7 @@ def _no_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(keychain, "security", refuse)
 
 
-# a Mac with no audio devices, the same on every machine; a test that needs devices passes its own source
+# Act as a Mac with no audio devices, the same on every machine. A test that needs devices passes its own source.
 class _NoDevices:
     def device_ids(self) -> list[int]:
         return []
@@ -102,7 +102,7 @@ def _time_limit(request: pytest.FixtureRequest) -> Generator[None]:
         faulthandler.cancel_dump_traceback_later()
 
 
-# never structlog's default, whose console renderer writes a traceback's locals
+# Never fall back to structlog's default, because its console renderer writes a traceback's locals.
 @pytest.fixture(autouse=True)
 def _terminal_logs() -> Generator[None]:
     yield
@@ -112,7 +112,7 @@ def _terminal_logs() -> Generator[None]:
 
 @pytest.fixture
 def said(capsys: pytest.CaptureFixture[str]) -> Callable[[], list[str]]:
-    """The lines written to stdout so far in this test, kept across reads."""
+    """Return the lines written to stdout so far in this test, kept across reads."""
     seen: list[str] = []
 
     def lines() -> list[str]:

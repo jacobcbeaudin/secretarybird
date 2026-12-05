@@ -1,4 +1,4 @@
-"""The pill on screen: a borderless, non-activating panel at the bottom centre of a display, and its drawing."""
+"""Draw the on-screen pill in a borderless, non-activating panel at the bottom centre of a display."""
 
 from __future__ import annotations
 
@@ -34,53 +34,57 @@ if TYPE_CHECKING:
 
 
 REST_WINDOW: Size = (120.0, 72.0)
-STAGE: Size = (512.0, 614.0)  # the window while active: a clear stage, same bottom centre
-PILL_BOTTOM_PT = 14.0  # above the window's bottom edge
+STAGE: Size = (512.0, 614.0)  # The window's size while active. It is a clear stage with the same bottom centre.
+PILL_BOTTOM_PT = 14.0  # The pill's distance above the window's bottom edge.
 FRAME_S = 1 / 60
-LIVE = (State.RECORDING, State.TROUBLE)  # redrawn every frame; also Transcribing once slow
-PANEL_LEVEL = "NSScreenSaverWindowLevel"  # status and floating levels sit below full-screen apps
-PANEL_BEHAVIOURS = (  # NSWindowCollectionBehavior names for an overlay over full-screen apps
+LIVE = (State.RECORDING, State.TROUBLE)  # These redraw every frame, as does Transcribing once it is slow.
+PANEL_LEVEL = "NSScreenSaverWindowLevel"  # The status and floating levels sit below full-screen apps.
+PANEL_BEHAVIOURS = (  # NSWindowCollectionBehavior names that let the panel float over full-screen apps.
     "CanJoinAllSpaces",
-    "CanJoinAllApplications",  # other apps' full-screen Spaces
+    "CanJoinAllApplications",  # Join other apps' full-screen Spaces too.
     "Stationary",
     "FullScreenAuxiliary",
     "IgnoresCycle",
 )
 
-GLASS = (18 / 255, 18 / 255, 22 / 255)  # near black, over a blur
+GLASS = (18 / 255, 18 / 255, 22 / 255)  # Near black, drawn over a blur.
 GLASS_ALPHA, TROUBLE_GLASS_ALPHA, REST_GLASS_ALPHA = 0.80, 0.86, 0.80
-OPAQUE = 1.0  # under Reduce Transparency
-EDGE_ALPHA = 0.36  # past 3:1 contrast on black; 0.35 falls short
+OPAQUE = 1.0  # Used under Reduce Transparency.
+EDGE_ALPHA = 0.36  # Reaches 3:1 contrast on black, which 0.35 does not.
 EDGE_PT = 1.0
-# resting rim: dark hairline outside, light edge inside, so one of them reaches 3:1 on any grey (test_pill_view)
+# The resting rim has a dark hairline outside and a light edge inside, so one of them reaches 3:1 contrast on any
+# grey. test_pill_view checks this.
 REST_EDGE_ALPHA = 0.70
 REST_HAIRLINE_ALPHA, HAIRLINE_PT = 0.60, 1.0
-CONTRAST_EDGE_ALPHA = 0.85  # under Increase Contrast
-SHINE_ALPHA = 0.18  # along the top inside edge
+CONTRAST_EDGE_ALPHA = 0.85  # Used under Increase Contrast.
+SHINE_ALPHA = 0.18  # Drawn along the top inside edge.
 SHADOW_ALPHA, SHADOW_BLUR_PT, SHADOW_DROP_PT = 0.28, 26.0, 10.0
 WHITE = (1.0, 1.0, 1.0)
-SIGNAL = (1.0, 0x7A / 255, 0x45 / 255)  # #FF7A45, only for the voice bars and trouble; ui.design.SIGNAL is the windows'
+# #FF7A45, used only for the voice bars and trouble. The windows use ui.design.SIGNAL instead.
+SIGNAL = (1.0, 0x7A / 255, 0x45 / 255)
 TROUBLE_EDGE_PT = 1.5
 TROUBLE_WORDS = "No text"
 COPIED_WORDS, COPIED_KEY = "Copied", "⌘V"
 
 BAR_WIDTH, BAR_GAP = 3.0, 3.0
 BAR_LOW, BAR_HIGH = 3.0, 18.0
-DIM_ALPHA = 0.36  # collapsed bars while transcribing
-STARTING_ALPHA = 0.24  # Starting dots: key down, microphone not yet live
-RELEASE_BAR_HEIGHT_PT = 4.0  # the even row at the release
-ICON_PT, ICON_GRID = 14.0, 16.0  # 16-unit grid scaled to 14 points
+DIM_ALPHA = 0.36  # The opacity of the collapsed bars while transcribing.
+STARTING_ALPHA = 0.24  # The opacity of the Starting dots, shown while the key is down and the microphone is not live.
+RELEASE_BAR_HEIGHT_PT = 4.0  # The height of the even row of bars after the key is released.
+ICON_PT, ICON_GRID = 14.0, 16.0  # Icons use a 16-unit grid scaled to 14 points.
 RING_TRACK_ALPHA, RING_ARC_DEG, RING_TURN_S = 0.25, 90.0, 0.8
-RING_GAP = 10.0  # bars to ring
-LABEL_GAP = 6.0  # icon, words, key cap
+RING_GAP = 10.0  # The gap between the bars and the ring.
+LABEL_GAP = 6.0  # The gap between the icon, the words and the key cap.
 TEXT_PT, KEY_PT = 12.0, 11.0
 KEY_CAP_ALPHA, KEY_CAP_PAD, KEY_CAP_RADIUS = 0.14, (6.0, 2.0), 5.0
-DETAIL_RGB = (0xC9 / 255, 0xC9 / 255, 0xD0 / 255)  # secondary text
-TAG_PT, TAG_H, TAG_PAD, TAG_MAX_W, TAG_GAP = 11.0, 20.0, 9.0, 160.0, 6.0  # the microphone tag above the pill
+DETAIL_RGB = (0xC9 / 255, 0xC9 / 255, 0xD0 / 255)  # The colour of secondary text.
+# Sizes for the microphone tag above the pill.
+TAG_PT, TAG_H, TAG_PAD, TAG_MAX_W, TAG_GAP = 11.0, 20.0, 9.0, 160.0, 6.0
 TAGGED = (State.RECORDING, State.TRANSCRIBING)
 
 ICONS: dict[str, tuple[float, tuple[tuple[str, tuple[float, ...]], ...]]] = {
-    # line width, then shapes on the grid, y down. box: x, y, w, h, r; arc: cx, cy, r, start, end; line, poly: points
+    # Each icon is a line width, then shapes on the grid with y running down. A box is (x, y, w, h, r), an arc is
+    # (cx, cy, r, start, end), and a line or a poly is a list of points.
     "microphone": (1.5, (("box", (5.5, 1.5, 5, 8, 2.5)), ("arc", (8, 7.5, 5, 180, 0)), ("line", (8, 12.5, 8, 14.5)))),
     "clipboard": (1.5, (("box", (3, 3, 10, 11.5, 2)), ("box", (6, 1.5, 4, 3, 1)))),
     "warning": (
@@ -97,10 +101,10 @@ class Look:
     size: Size
     heights: Sequence[float]
     ring_deg: float = 0.0
-    ring: float = 0.0  # ring opacity
+    ring: float = 0.0  # The ring's opacity.
     display: Display = field(default_factory=Display)
-    starting: bool = False  # Starting form, until the first audio frame
-    bar_alpha: float = 1.0  # below 1 only under Reduce Motion
+    starting: bool = False  # Draw the Starting form until the first audio frame arrives.
+    bar_alpha: float = 1.0  # Below 1 only under Reduce Motion.
 
 
 def _colour(rgb: tuple[float, float, float], alpha: float = 1.0) -> Any:
@@ -108,7 +112,7 @@ def _colour(rgb: tuple[float, float, float], alpha: float = 1.0) -> Any:
 
 
 def _box(x: float, y: float, w: float, h: float, r: float | None = None) -> Any:
-    """A rounded rectangle; a capsule unless a radius is given."""
+    """Return a rounded rectangle, which is a capsule unless a radius is given."""
     r = min(w, h) / 2 if r is None else r
     return AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(((x, y), (w, h)), r, r)
 
@@ -132,7 +136,7 @@ def _icon(name: str, x: float, top: float, colour: Any) -> None:
                 path.closePath()
     move = AppKit.NSAffineTransform.transform()
     move.translateXBy_yBy_(x, top)
-    move.scaleXBy_yBy_(ICON_PT / ICON_GRID, -ICON_PT / ICON_GRID)  # the grid runs down, the view up
+    move.scaleXBy_yBy_(ICON_PT / ICON_GRID, -ICON_PT / ICON_GRID)  # The grid runs down and the view up.
     path.transformUsingAffineTransform_(move)
     path.setLineWidth_(line * ICON_PT / ICON_GRID)
     path.setLineCapStyle_(AppKit.NSLineCapStyleRound)
@@ -165,7 +169,7 @@ def _text(words: str, font: Any) -> Any:
 
 
 def _label(centre: tuple[float, float], icon: str, rgb: tuple[float, float, float], words: str, key: str = "") -> None:
-    """An icon, words and an optional key cap in a row, centred on `centre`."""
+    """Draw an icon, words and an optional key cap in a row, centred on `centre`."""
     cx, cy = centre
     label = _text(words, AppKit.NSFont.systemFontOfSize_weight_(TEXT_PT, AppKit.NSFontWeightMedium))
     cap = _text(key, AppKit.NSFont.monospacedSystemFontOfSize_weight_(KEY_PT, AppKit.NSFontWeightRegular))
@@ -183,7 +187,7 @@ def _label(centre: tuple[float, float], icon: str, rgb: tuple[float, float, floa
 
 
 def _inset(x: float, y: float, w: float, h: float, by: float) -> Any:
-    """The capsule shrunk by `by` on every side."""
+    """Return the capsule shrunk by `by` on every side."""
     return _box(x + by, y + by, w - 2 * by, h - 2 * by)
 
 
@@ -201,7 +205,7 @@ def _bars(heights: Sequence[float], left: float, cy: float, colour: Any) -> None
 
 
 def _dots(left: float, cy: float, colour: Any) -> None:
-    """The Starting form: round dots where the bars will be."""
+    """Draw the Starting form, which shows round dots where the bars will be."""
     colour.set()
     for i in range(BAR_COUNT):
         x = left + i * (BAR_WIDTH + BAR_GAP)
@@ -209,7 +213,7 @@ def _dots(left: float, cy: float, colour: Any) -> None:
 
 
 def _row(left: float, cy: float, colour: Any) -> None:
-    """The bars collapsed at the release."""
+    """Draw the bars collapsed into a row, as they look once the key is released."""
     colour.set()
     for i in range(BAR_COUNT):
         _box(left + i * (BAR_WIDTH + BAR_GAP), cy - RELEASE_BAR_HEIGHT_PT / 2, BAR_WIDTH, RELEASE_BAR_HEIGHT_PT).fill()
@@ -224,7 +228,8 @@ def paint(look: Look, width: float) -> None:
     AppKit.NSGraphicsContext.saveGraphicsState()
     if not plain:
         shadow = AppKit.NSShadow.alloc().init()
-        shadow.setShadowOffset_((0, -SHADOW_DROP_PT))  # down: the view is not flipped
+        # A negative offset moves the shadow down, because the view is not flipped.
+        shadow.setShadowOffset_((0, -SHADOW_DROP_PT))
         shadow.setShadowBlurRadius_(SHADOW_BLUR_PT)
         shadow.setShadowColor_(_colour((0, 0, 0), SHADOW_ALPHA))
         shadow.set()
@@ -234,14 +239,14 @@ def paint(look: Look, width: float) -> None:
     AppKit.NSGraphicsContext.restoreGraphicsState()
     AppKit.NSGraphicsContext.saveGraphicsState()
     _box(x, y, w, h).addClip()
-    if not plain and not trouble:  # crescent along the top
+    if not plain and not trouble:  # Draw a crescent of shine along the top.
         shine = _box(x, y, w, h)
         shine.appendBezierPath_(_box(x, y - EDGE_PT, w, h))
         shine.setWindingRule_(AppKit.NSWindingRuleEvenOdd)
         _colour(WHITE, SHINE_ALPHA).set()
         shine.fill()
     inset = 0.0
-    if plain:  # hairline outermost, light edge inside it
+    if plain:  # Draw the hairline outermost and the light edge inside it.
         inset = HAIRLINE_PT
         _stroke(_inset(x, y, w, h, HAIRLINE_PT / 2), HAIRLINE_PT, _colour((0.0, 0.0, 0.0), REST_HAIRLINE_ALPHA))
     edge = TROUBLE_EDGE_PT if trouble else EDGE_PT
@@ -252,7 +257,7 @@ def paint(look: Look, width: float) -> None:
 
 
 def _content(look: Look, cx: float, cy: float) -> None:
-    """The pill's content for its state, centred on (cx, cy)."""
+    """Draw the pill's content for its state, centred on (cx, cy)."""
     span = BAR_COUNT * BAR_WIDTH + (BAR_COUNT - 1) * BAR_GAP
     if look.state is State.REST and look.hover:
         _icon("microphone", cx - ICON_PT / 2, cy + ICON_PT / 2, _colour(WHITE))
@@ -260,7 +265,7 @@ def _content(look: Look, cx: float, cy: float) -> None:
         _dots(cx - span / 2, cy, _colour(WHITE, STARTING_ALPHA))
     elif look.state is State.RECORDING:
         _bars(look.heights, cx - span / 2, cy, _colour(SIGNAL, look.bar_alpha))
-    elif look.state is State.TRANSCRIBING:  # the row moves left as the pill grows for the ring
+    elif look.state is State.TRANSCRIBING:  # The row moves left as the pill grows to fit the ring.
         narrow, wide = SIZES[State.TRANSCRIBING][0], SLOW_SIZE[0]
         grown = min(max((look.size[0] - narrow) / (wide - narrow), 0.0), 1.0)
         left = cx - (span + grown * (RING_GAP + ICON_PT)) / 2
@@ -274,7 +279,7 @@ def _content(look: Look, cx: float, cy: float) -> None:
 
 
 def tag_text(name: str) -> Any:
-    """The microphone's name, a tail truncated with "…" when it is too long."""
+    """Return the microphone's name as text whose tail is truncated with "…" when it is too long."""
     style = AppKit.NSMutableParagraphStyle.alloc().init()
     style.setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
     attributes = {
@@ -290,12 +295,12 @@ def tag_width(text: Any) -> float:
 
 
 def tag_frame(stage_w: float, pill_h: float, w: float) -> tuple[tuple[float, float], tuple[float, float]]:
-    """The tag's frame in the stage: centred, just above the pill."""
+    """Return the tag's frame in the stage, centred just above the pill."""
     return ((stage_w - w) / 2, PILL_BOTTOM_PT + pill_h + TAG_GAP), (w, TAG_H)
 
 
 def paint_tag(text: Any, w: float, shown: Display) -> None:
-    """The tag in a (w, TAG_H) view: a quieter capsule of the pill's glass and rim."""
+    """Draw the tag in a (w, TAG_H) view as a quieter capsule with the pill's glass and rim."""
     _colour(GLASS, OPAQUE if shown.reduce_transparency else GLASS_ALPHA).set()
     _box(0, 0, w, TAG_H).fill()
     light = CONTRAST_EDGE_ALPHA if shown.increase_contrast else EDGE_ALPHA
@@ -305,14 +310,14 @@ def paint_tag(text: Any, w: float, shown: Display) -> None:
 
 
 class SBTagView(AppKit.NSView):
-    """The microphone tag; draws `text` through `guard`."""
+    """Show the microphone tag by drawing `text` through `guard`."""
 
     def drawRect_(self, _dirty: object) -> None:
         self.guard(lambda: paint_tag(self.text, self.bounds().size.width, self.display))
 
 
 class SBPillView(AppKit.NSView):
-    """Draws `look` through `guard`, then calls `drawn` if set."""
+    """Draw `look` through `guard`, then call `drawn` if it is set."""
 
     def drawRect_(self, _dirty: object) -> None:
         self.guard(lambda: paint(self.look, self.bounds().size.width))
@@ -332,12 +337,15 @@ GLASS_TINT_ALPHA = 0.6
 
 
 def glass_effect_class() -> Any:
-    """NSGlassEffectView where AppKit has it (macOS 26), else None."""
+    """Return NSGlassEffectView where AppKit has it (macOS 26), or None otherwise."""
     return getattr(AppKit, "NSGlassEffectView", None)
 
 
 def glass_backdrop(radius: float, display: Display) -> Any:
-    """Dark-tinted glass on macOS 26, else the HUD blur. Never under text alone: draw the GLASS fill over it."""
+    """Return dark-tinted glass on macOS 26, or the HUD blur on earlier versions.
+
+    Never put text straight onto this backdrop. Draw the GLASS fill over it first.
+    """
     glass_class = glass_effect_class()
     if glass_class is not None:
         made = glass_class.alloc().initWithFrame_(((0.0, 0.0), (0.0, 0.0)))
@@ -359,7 +367,10 @@ def glass_backdrop(radius: float, display: Display) -> Any:
 
 
 def make_panel() -> Any:
-    """A clear, non-activating panel above everything, on every Space, mouse off; not yet shown."""
+    """Make a clear, non-activating panel that sits above everything on every Space and ignores the mouse.
+
+    The panel is not shown yet.
+    """
     style = AppKit.NSWindowStyleMaskBorderless | AppKit.NSWindowStyleMaskNonactivatingPanel
     panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
         ((0, 0), REST_WINDOW),
@@ -371,10 +382,10 @@ def make_panel() -> Any:
     panel.setCollectionBehavior_(behaviour_mask(PANEL_BEHAVIOURS))
     panel.setOpaque_(False)
     panel.setBackgroundColor_(AppKit.NSColor.clearColor())
-    panel.setHasShadow_(False)  # the pill draws its own shadow
-    panel.setIgnoresMouseEvents_(True)  # clicks pass through unless hover turns this off
-    panel.setHidesOnDeactivate_(False)  # the app is always inactive
-    panel.setCanHide_(False)  # stays when the app is hidden
+    panel.setHasShadow_(False)  # The pill draws its own shadow.
+    panel.setIgnoresMouseEvents_(True)  # Clicks pass through unless hover turns this off.
+    panel.setHidesOnDeactivate_(False)  # The app is always inactive.
+    panel.setCanHide_(False)  # The panel stays when the app is hidden.
     panel.setAnimationBehavior_(AppKit.NSWindowAnimationBehaviorNone)
     return panel
 
@@ -396,18 +407,18 @@ def _rect(r: Any) -> Rect:
 
 
 def screens() -> list[Screen]:
-    """Every display's frame and visible frame, main first."""
+    """Return every display's frame and visible frame, with the main display first."""
     return [(_rect(screen.frame()), _rect(screen.visibleFrame())) for screen in AppKit.NSScreen.screens()]
 
 
 def pointer_at() -> Point:
-    """The pointer in screen points. Needs no permission."""
+    """Return the pointer's position in screen points. This needs no permission."""
     at = AppKit.NSEvent.mouseLocation()
     return float(at.x), float(at.y)
 
 
 def announce(words: str) -> None:
-    """Ask VoiceOver to speak `words` now. Main thread."""
+    """Ask VoiceOver to speak `words` now. Call this on the main thread."""
     AppKit.NSAccessibilityPostNotificationWithUserInfo(
         AppKit.NSApp(),
         AppKit.NSAccessibilityAnnouncementRequestedNotification,
@@ -419,7 +430,10 @@ def announce(words: str) -> None:
 
 
 class Pill:
-    """The on-screen pill, an `Indicator`. Make it on the main thread; the caller sets the activation policy."""
+    """Show the on-screen pill, which is an `Indicator`.
+
+    Make it on the main thread. The caller sets the activation policy.
+    """
 
     def __init__(
         self,
@@ -434,16 +448,17 @@ class Pill:
         self._clock, self._shown, self._display = clock, Shown(clock), display
         self._bars = Bars(clock, lambda: display().reduce_motion)
         self.announce, self.screens, self._pointer_at = announce, screens, pointer_at
-        self._on: Rect | None = None  # the pill's display frame; None: the main display
+        self._on: Rect | None = None  # The frame of the pill's display, or None for the main display.
         self._listed: Sequence[Screen] = ()
         self._starting = False
-        self._device = ""  # the microphone's name, on screen only
-        self._watch: Any = None  # display settings observer
+        self._device = ""  # The microphone's name, which appears only on screen.
+        self._watch: Any = None  # The observer for display settings.
         self._motion = Motion(SIZES[State.REST], clock, lambda: display().reduce_motion)
         self._heights, self._holds = [0.0] * BAR_COUNT, set[str]()
         self._failed: Exception | None = None
-        self._timer: timers.Timer | None = None  # frame timer
-        self._wake: timers.Timer | None = None  # when there is no frame timer: the next change by itself
+        self._timer: timers.Timer | None = None  # The frame timer.
+        # Without a frame timer, this fires at the next change that happens by itself.
+        self._wake: timers.Timer | None = None
         self.state, self.hover = State.REST, False
         self.on_state: Callable[[State], None] = lambda _state: None
         self.on_notice: Callable[[str, str, NoticeKind], None] = lambda _title, _detail, _kind: None
@@ -476,14 +491,14 @@ class Pill:
             lambda _note: self._guard(self._update),
         )
         self._update()
-        self.window.orderFrontRegardless()  # without activating the app
+        self.window.orderFrontRegardless()  # Show the window without activating the app.
 
-    # Indicator: any thread
+    # The `Indicator` methods below may be called from any thread.
 
     def show(self, state: State) -> None:
-        """Show `state`; STARTING is drawn as a form of RECORDING, and `on_state` hears RECORDING."""
+        """Show `state`. STARTING is drawn as a form of RECORDING, and `on_state` receives RECORDING."""
         self._check()
-        if state is State.RECORDING:  # here, not on the main thread, so no later level is lost
+        if state is State.RECORDING:  # Reset here, not on the main thread, so that no later level is lost.
             self._bars.reset()
         if state is State.STARTING:
             self.on_main(lambda: self._ask(State.RECORDING, starting=True))
@@ -503,24 +518,24 @@ class Pill:
         self.on_main(lambda: self._name(name))
 
     def on_main(self, work: Callable[[], None]) -> None:
-        """Run `work` on the main thread, in order, guarded. Any thread."""
+        """Run `work` on the main thread, in order and guarded. Call this from any thread."""
         AppKit.NSOperationQueue.mainQueue().addOperationWithBlock_(lambda: self._guard(work))
 
-    # for hover, the hint and the notice: main thread only
+    # The methods below serve hover, the hint and the notice. Call them on the main thread only.
 
     def pill_rect(self) -> tuple[float, float, float, float]:
-        """The pill as drawn now, in screen points."""
+        """Return the pill's rectangle as drawn now, in screen points."""
         frame, (w, h) = self.window.frame(), self._motion.size()
         return (float(frame.origin.x + (frame.size.width - w) / 2), float(frame.origin.y + PILL_BOTTOM_PT), w, h)
 
     def screen(self) -> Screen:
-        """The pill's display, else the main one."""
-        # while displays change macOS can list none for a moment
+        """Return the pill's display, or the main display if it is not listed."""
+        # While displays change, macOS can list none for a moment, so keep the last list.
         listed = self._listed = self.screens() or self._listed
         return next((each for each in listed if each[0] == self._on), listed[0])
 
     def screen_frame(self) -> Rect:
-        """The whole frame of the pill's screen."""
+        """Return the whole frame of the pill's screen."""
         return self.screen()[0]
 
     def set_hover(self, on: bool) -> None:
@@ -545,10 +560,10 @@ class Pill:
             self._watch = None
         self.window.orderOut_(None)
 
-    # main thread
+    # The methods below run on the main thread.
 
     def _drawn(self, look: Look) -> None:
-        """Stamp a Starting or Transcribing draw in the slot."""
+        """Record a Starting or Transcribing draw in the slot."""
         if look.starting:
             self.slot.drawn(Mark.DOWN)
         elif look.state is State.TRANSCRIBING:
@@ -562,7 +577,7 @@ class Pill:
         if self._failed is None:
             try:
                 work()
-            except Exception as error:  # raised by the next call from the loop
+            except Exception as error:  # `_check` raises it at the loop's next call.
                 self._failed = error
                 self.close()
 
@@ -572,7 +587,7 @@ class Pill:
 
     def _ask(self, state: State, *, starting: bool = False) -> None:
         self._starting = starting
-        if starting:  # the name comes once the microphone opens
+        if starting:  # The name arrives once the microphone opens.
             self._device = ""
         self._shown.ask(state)
         self._update()
@@ -618,7 +633,7 @@ class Pill:
             self._wake = timers.after(left, lambda: self._guard(self._update))
 
     def _tag(self, name: str, pill_h: float, shown: Display) -> None:
-        """The microphone tag centred above the pill, or hidden."""
+        """Place the microphone tag centred above the pill, or hide it."""
         if self.tag.text.string() != name:
             self.tag.text = tag_text(name)
             self.tag.setAccessibilityLabel_(name)
@@ -634,12 +649,12 @@ class Pill:
         self.tag_glass.setHidden_(not name or shown.reduce_transparency)
 
     def _frame(self) -> bool:
-        """Redraw; `_update` cancels the timer itself."""
+        """Redraw the pill. `_update` cancels the timer itself."""
         self._guard(self._update)
         return False
 
     def _enter(self, state: State) -> None:
-        """Enter a state; on leaving rest, move to the pointer's display."""
+        """Enter a state. When leaving rest, move to the pointer's display."""
         under = screen_at(self._pointer_at(), self.screens()) if self.state is State.REST else None
         if under is not None:
             self._on = under[0]
@@ -659,6 +674,6 @@ class Pill:
 
 
 def _fill_capsule(rect: Any) -> bool:
-    """The blur's mask: a capsule filling `rect`."""
+    """Draw the blur's mask, a capsule that fills `rect`."""
     _box(*rect.origin, *rect.size).fill()
     return True

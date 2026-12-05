@@ -1,6 +1,7 @@
 """Make the bundled cues and the silent warm-up sound as CAF files in src/secretarybird/assets/cues/.
 
-Usage: pixi run python scripts/make_cues.py [--out DIR]. Original additive tones, checked by tests/test_sounds.py.
+Usage: pixi run python scripts/make_cues.py [--out DIR]. The cues are original additive tones, and
+tests/test_sounds.py checks them.
 """
 
 from __future__ import annotations
@@ -16,8 +17,9 @@ import soundfile
 RATE = 44100
 PEAK_DBFS = -18.0
 FADE_S = 0.005
-DECAY_TO = 0.5  # level at a note's end, against its start, so it sounds struck
-HARMONICS = ((1, 1.0), (2, 0.3), (3, 0.15))  # (multiple, amplitude): keeps A3 audible on laptop speakers
+DECAY_TO = 0.5  # A note ends at this fraction of its starting level, so it sounds struck.
+# Each harmonic is (multiple, amplitude). The upper harmonics keep A3 audible on laptop speakers.
+HARMONICS = ((1, 1.0), (2, 0.3), (3, 0.15))
 WARM_S = 0.02
 
 E5, B5, A3 = 659.25, 987.77, 220.0
@@ -25,14 +27,14 @@ CUES: dict[str, tuple[tuple[float, float], ...]] = {
     "start": ((E5, 0.040), (B5, 0.040)),
     "stop": ((B5, 0.045), (E5, 0.045)),
     "problem": ((A3, 0.140),),
-}  # (Hz, seconds) per note
+}  # Each note is (Hz, seconds).
 WARM = "warm"
 OUT = Path(__file__).resolve().parent.parent / "src" / "secretarybird" / "assets" / "cues"
 AFCONVERT = "/usr/bin/afconvert"
 
 
 def note(hz: float, seconds: float) -> np.ndarray:
-    """One note at peak 1, with harmonics, decay and fades."""
+    """Return one note with harmonics, decay and fades, scaled to a peak of 1."""
     n = round(seconds * RATE)
     t = np.arange(n) / RATE
     tone = sum(weight * np.sin(2 * np.pi * hz * multiple * t) for multiple, weight in HARMONICS)

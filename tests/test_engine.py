@@ -9,7 +9,7 @@ from tests.support import TimedModel
 
 @pytest.fixture
 def stand_in(monkeypatch: pytest.MonkeyPatch) -> TimedModel:
-    """A stand-in model, so no test here loads MLX weights."""
+    """Replace the model with a stand-in so that no test here loads MLX weights."""
     model = TimedModel("Hello there.")
     monkeypatch.setattr(engine, "load", lambda _precision: model)
     monkeypatch.setattr(engine, "transcribe", lambda m, samples: m.transcribe(samples))
@@ -17,7 +17,7 @@ def stand_in(monkeypatch: pytest.MonkeyPatch) -> TimedModel:
 
 
 def holds_the_contract(speech: engine.Engine) -> None:
-    """Text for samples, and a warm-up that returns."""
+    """Check that the engine returns text for samples and that its warm-up returns."""
     assert speech.transcribe(np.zeros(16_000, dtype=np.float32)) == "Hello there."
     assert speech.warm() is None
 

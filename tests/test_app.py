@@ -1,4 +1,4 @@
-"""App mode on stand-ins: the `app` command, the lock, the session, and the app in its own process."""
+"""Test app mode on stand-ins: the `app` command, the lock, the session, and the app in its own process."""
 
 from __future__ import annotations
 
@@ -57,14 +57,14 @@ if TYPE_CHECKING:
 
 
 def settings_file(folder: Path, text: str = "") -> str:
-    """A settings file, so the test never reads the user's."""
+    """Write a settings file and return its path, so the test never reads the user's."""
     file = folder / "settings.toml"
     file.write_text(text)
     return str(file)
 
 
 class StandInApp:
-    """A stand-in for app.main that keeps the settings it read."""
+    """Stand in for app.main and keep the settings it read."""
 
     def __init__(self) -> None:
         self.read: list[object] = []
@@ -86,7 +86,7 @@ def test_the_app_command_hands_over_how_to_read_the_settings(tmp_path: Path, mon
     (settings,) = stand_in.read
     assert isinstance(settings, cli.Settings)
     assert settings.pill is False
-    assert stand_in.files == [tmp_path / "settings.toml"]  # where a choice from the menu is written
+    assert stand_in.files == [tmp_path / "settings.toml"]  # A choice from the menu is written here.
 
 
 def test_a_settings_error_is_left_to_the_app_which_stays_up_to_show_it(
@@ -97,7 +97,8 @@ def test_a_settings_error_is_left_to_the_app_which_stays_up_to_show_it(
     assert cli.main(["app", "--config", settings_file(tmp_path, "dictation_key = 3\n")]) == 0
     (error,) = stand_in.read
     assert isinstance(error, cli.SettingsError)
-    assert capsys.readouterr().out == ""  # nothing printed and no exit: the app's window says it
+    # Nothing is printed and nothing exits, because the app's window shows the error.
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.parametrize(
@@ -117,7 +118,7 @@ def test_a_second_run_is_told_who_holds_the_lock(tmp_path: Path, first: Mode, se
         assert refused.value.lines[0].startswith(line.format(folder=tmp_path))
     finally:
         held.close()
-    startup.take_lock(tmp_path, second).close()  # free again once the first has let go
+    startup.take_lock(tmp_path, second).close()  # The lock is free again once the first holder lets go.
 
 
 def test_a_lock_file_from_an_older_run_names_no_holder_and_the_new_holder_replaces_it(tmp_path: Path) -> None:
@@ -130,7 +131,7 @@ def test_a_lock_file_from_an_older_run_names_no_holder_and_the_new_holder_replac
 
 
 class FullDisk(io.StringIO):
-    """A lock file on a full disk: the holder's name cannot be written."""
+    """A lock file on a full disk, where the holder's name cannot be written."""
 
     @override
     def flush(self) -> None:
@@ -147,7 +148,7 @@ def test_a_full_disk_still_takes_the_lock_and_the_last_runs_page(
     state.change(file, return_page=SETTINGS.name)
     assert app.take_left(file).return_page == SETTINGS.name
     state.change(file, return_page=HOME.name)
-    assert app.take_left(file).return_page == HOME.name  # Home is a page a relaunch can return to
+    assert app.take_left(file).return_page == HOME.name  # Home is a page that a relaunch can return to.
     state.change(file, return_page=SETTINGS.name)
 
     def full(*_args: object, **_fields: object) -> None:
@@ -159,7 +160,7 @@ def test_a_full_disk_still_takes_the_lock_and_the_last_runs_page(
 
 @dataclass
 class StandInWindow:
-    """The main window's stand-in: each open, "auto <page>" for one the user did not ask for."""
+    """Stand in for the main window and record each open, as "auto <page>" for one the user did not ask for."""
 
     opened: list[str] = field(default_factory=list)
     statuses: list[Status] = field(default_factory=lambda: [Status.LOADING])
@@ -197,7 +198,7 @@ class StandInWindow:
 
 
 class Display:
-    """Stand-ins for the main thread and the screen."""
+    """Stand in for the main thread and the screen."""
 
     def __init__(self) -> None:
         self.queued: list[Callable[[], None]] = []
@@ -211,7 +212,7 @@ class Display:
 
     @property
     def said(self) -> list[str]:
-        """The session's console lines so far."""
+        """Return the session's console lines so far."""
         return self.output()
 
     def run_main(self) -> None:
@@ -232,12 +233,12 @@ MODEL = Model()
 
 @dataclass
 class Rig:
-    """A session with stand-in parts."""
+    """Build a session with stand-in parts."""
 
     folder: Path
     screen: Display = field(default_factory=Display)
     reads: dict[Grant, Read] = field(default_factory=lambda: dict(ALL_ON))
-    onboarded: bool = True  # onboarding done and the key confirmed; False is a first run
+    onboarded: bool = True  # True means onboarding is done and the key confirmed. False is a first run.
     microphone: bool | None = True
     model_error: Exception | None = None
     tap_fails: bool = False
@@ -247,14 +248,14 @@ class Rig:
     transcribe: Callable[[np.ndarray], str] = lambda _samples: TEXT
     own_bundle_id: str | None = None
     keys: ScriptedKeys | None = None
-    clipboard: MemoryClipboard = field(default_factory=MemoryClipboard)  # the session and the loop both write here
-    close_s: float = 0.0  # the stand-in microphone's close, in real time
+    clipboard: MemoryClipboard = field(default_factory=MemoryClipboard)  # The session and the loop both write here.
+    close_s: float = 0.0  # How long the stand-in microphone takes to close, in real time.
     mic: ClipMicrophone | None = None
     keychain: FakeKeychain = field(default_factory=lambda: FakeKeychain(items={KEY_ACCOUNT: support.TEST_KEY.hex()}))
     model_present: bool = True
     download_started: bool = False
     downloads: list[tuple[Callable[[int, int], None], Callable[[object], None]]] = field(default_factory=list)
-    # each download asked for: its progress and its end, for the test to call
+    # Each requested download's progress and end callbacks, for the test to call.
 
     def load_model(self, _settings: Settings, _on_hang: Callable[[], None]) -> Model:
         if self.model_error is not None:
@@ -274,7 +275,7 @@ class Rig:
         interrupts = session.interrupts
 
         def next_key(timeout_s: float) -> KeyEvent | None:
-            interrupts.sleep(timeout_s / KEY_SPEEDUP)  # real time, so the loop does not spin
+            interrupts.sleep(timeout_s / KEY_SPEEDUP)  # Sleep in real time so the loop does not spin.
             return keys.next(timeout_s)
 
         out = replace(
@@ -287,7 +288,7 @@ class Rig:
         return app.Running(out, lambda: self.closed.append("tap and pill"), lambda: None)
 
     def desktop(self) -> Desktop:
-        """The clipboard's, with the concealed clear that empties it."""
+        """Return a desktop on this clipboard whose concealed clear empties it."""
         clipboard = self.clipboard
 
         def clear() -> None:
@@ -344,7 +345,7 @@ class Rig:
         return session
 
     def start(self) -> app.Session:
-        """The setup, then the main thread's queued work."""
+        """Run the setup, then the main thread's queued work."""
         session = self.session()
         session.prepare()
         self.screen.run_main()
@@ -352,8 +353,8 @@ class Rig:
 
 
 APP_STAMP = replace(STAMP, mode=Mode.APP, version=replace(STAMP.version, dirty=None, app="0.1.0"))
-KEY_SPEEDUP = 5  # the stand-in keys' waits run at a fifth of real time
-QUIT_LATER = 2  # what the stand-in quit_later returns (NSTerminateLater)
+KEY_SPEEDUP = 5  # The stand-in keys' waits run at a fifth of real time.
+QUIT_LATER = 2  # The value the stand-in quit_later returns (NSTerminateLater).
 
 
 def bad_key(folder: Path) -> None:
@@ -411,11 +412,11 @@ def test_each_setup_failure_shows_its_line_in_the_windows_banner_and_the_start_s
     assert window.banner is not None
     assert window.banner.cause.startswith(line.format(folder=rig.folder))
     page = PERMISSIONS if failure in {"grant", "tap"} else SETTINGS
-    assert window.opened == [f"auto {page.name}"]  # the page that fixes it, without taking focus
+    assert window.opened == [f"auto {page.name}"]  # Opens the page that fixes it, without taking focus.
     assert rig.screen.hidden == 0
     assert session.loop is None
     assert rig.screen.said[0] == window.banner.cause
-    assert not session.done()  # stays up until a quit or a signal
+    assert not session.done()  # The app stays up until a quit or a signal.
     session.interrupts.stop()
     assert session.done()
     if held is not None:
@@ -426,8 +427,8 @@ def test_each_setup_failure_shows_its_line_in_the_windows_banner_and_the_start_s
     ("app_path", "writable", "stops"),
     [
         (Path("/private/var/folders/xy/T/AppTranslocation/5A1B/d/Secretarybird.app"), False, True),
-        (Path("/Volumes/Secretarybird/Secretarybird.app"), False, True),  # the mounted DMG: read-only
-        (Path("/Volumes/Backup/Applications/Secretarybird.app"), True, False),  # an external drive the user chose
+        (Path("/Volumes/Secretarybird/Secretarybird.app"), False, True),  # The mounted DMG, which is read-only.
+        (Path("/Volumes/Backup/Applications/Secretarybird.app"), True, False),  # An external drive the user chose.
         (Path("/Applications/Secretarybird.app"), True, False),
     ],
 )
@@ -448,8 +449,8 @@ def test_a_start_from_the_disk_image_says_to_move_the_app_and_stops_before_anyth
         assert window.banner is not None
         assert window.banner.cause == "Secretarybird is running from its disk image."
         assert "drag Secretarybird to the Applications folder" in window.banner.remedy
-        assert window.banner.button == "Quit"  # a relaunch would open the same copy
-        assert session.lock is None  # stopped before the lock, the history or a grant
+        assert window.banner.button == "Quit"  # A relaunch would open the same copy.
+        assert session.lock is None  # It stopped before the lock, the history or a grant.
         assert session.started is None
     finally:
         session.interrupts.stop()
@@ -479,8 +480,8 @@ def test_a_missing_grant_that_does_not_stop_the_start_opens_permissions_and_stay
         assert rig.screen.said[0] == "Microphone is not granted to Stand-in: each dictation would hear nothing."
         assert rig.screen.said[2].startswith("Accessibility is not granted to Stand-in")
         assert session.off_at_start == {Grant.ACCESSIBILITY, Grant.MICROPHONE}
-        assert rig.screen.window.banner is None  # the start goes on: the Permissions page says it
-        assert (rig.screen.window.opened, rig.screen.hidden) == ([f"auto {PERMISSIONS.name}"], 0)  # no hide
+        assert rig.screen.window.banner is None  # The start goes on, and the Permissions page shows the problem.
+        assert (rig.screen.window.opened, rig.screen.hidden) == ([f"auto {PERMISSIONS.name}"], 0)  # Not hidden.
     finally:
         stop(session)
 
@@ -490,17 +491,17 @@ def test_a_dock_click_shows_home_and_closing_the_window_hides_the_app(rig: Rig) 
     try:
         delegate = app.SBAppDelegate.alloc().init()
         delegate.session = session
-        assert delegate.applicationShouldHandleReopen_hasVisibleWindows_(None, False) is False  # ObjC
-        assert rig.screen.window.opened == [HOME.name]  # the user's own open: Home, made active
+        assert delegate.applicationShouldHandleReopen_hasVisibleWindows_(None, False) is False  # The ObjC NO.
+        assert rig.screen.window.opened == [HOME.name]  # The user's own open shows Home and makes it active.
         session.window_closed()
-        assert rig.screen.hidden == 2  # once when ready, once on the close
+        assert rig.screen.hidden == 2  # Hidden once when ready and once on the close.
     finally:
         stop(session)
 
 
 def test_the_about_panel_names_the_running_commit_once_the_stamp_is_read(rig: Rig) -> None:
     session = rig.session()
-    assert session.commit() is None  # the panel then shows the bundle's own version line
+    assert session.commit() is None  # The panel then shows the bundle's own version line.
     session.stamp = replace(APP_STAMP, version=replace(APP_STAMP.version, commit="0123456789abcdef"))
     assert session.commit() == "0123456"
 
@@ -515,8 +516,8 @@ def test_a_missing_model_offers_a_sized_download_and_the_start_goes_on_once_it_i
     assert (window.banner.cause, window.banner.button) == ("The speech model is not on this Mac yet.", "Download")
     assert "(2.5 GB)" in window.banner.remedy
     assert session.opening is not None
-    assert session.opening.screens == (Screen.MODEL,)  # onboarding done: only the model's screen
-    assert rig.downloads == []  # nothing is fetched until the user asks
+    assert session.opening.screens == (Screen.MODEL,)  # Onboarding is done, so only the model's screen shows.
+    assert rig.downloads == []  # Nothing is fetched until the user asks.
     assert window.banner.action is not None
     window.banner.action()
     [(progress, done)] = rig.downloads
@@ -524,7 +525,7 @@ def test_a_missing_model_offers_a_sized_download_and_the_start_goes_on_once_it_i
     progress(1_234_000_000, session.model.total)
     rig.screen.run_main()
     assert (window.status, window.detail) == (Status.DOWNLOADING, "1.2 of 2.5 GB")
-    session.download()  # a second click while it runs starts nothing
+    session.download()  # A second click while it runs starts nothing.
     assert len(rig.downloads) == 1
     done(None)
     wait_for(lambda: (rig.screen.run_main(), session.phase is app.Phase.READY)[1])
@@ -570,17 +571,17 @@ def test_a_quit_before_the_model_is_ready_ends_at_once_and_lets_go_of_the_lock(r
 def test_a_quit_while_ready_stops_the_loop_and_cleans_up_only_once_it_has_finished(rig: Rig) -> None:
     session = rig.start()
     assert session.should_terminate() == QUIT_LATER
-    assert session.should_terminate() == AppKit.NSTerminateLater  # a second quit waits for the first
+    assert session.should_terminate() == AppKit.NSTerminateLater  # A second quit waits for the first.
     [(finished, cleanup)] = rig.quit_asked
     assert session.interrupts.stopping.is_set()
     wait_for(finished)
-    cleanup(False)  # as runloop.quit_later calls it
+    cleanup(False)  # Called as runloop.quit_later calls it.
     assert rig.closed == ["tap and pill"]
     assert rig.screen.said[-1].startswith("0 dictations")
     startup.take_lock(rig.folder, Mode.TERMINAL).close()
 
 
-CLOSE_S = 0.5  # slower than PortAudio's close, so a quit lands during it
+CLOSE_S = 0.5  # Slower than PortAudio's close, so a quit lands during it.
 
 
 def test_a_quit_while_the_microphone_closes_is_answered_only_once_it_is_closed(rig: Rig) -> None:
@@ -597,13 +598,13 @@ def test_a_quit_while_the_microphone_closes_is_answered_only_once_it_is_closed(r
     assert rig.mic is not None
     rig.keys.press(0.0, 1.0)
     assert in_model.wait(WAIT_S)
-    assert rig.mic.open_streams == 1  # the microphone closes behind while the model runs
+    assert rig.mic.open_streams == 1  # The microphone closes in the background while the model runs.
     session.should_terminate()
     quit_sent.set()
     [(finished, cleanup)] = rig.quit_asked
     wait_for(finished)
     assert rig.mic.open_streams == 0
-    cleanup(False)  # as runloop.quit_later calls it
+    cleanup(False)  # Called as runloop.quit_later calls it.
     [entry] = records(rig.folder)
     assert entry["outcome"] == "failed"
     assert "the app quitting" in str(entry["reason"])
@@ -621,7 +622,7 @@ def test_a_microphone_close_that_hangs_after_a_quit_exits_without_a_relaunch(
         quit_sent.wait(WAIT_S)
         return TEXT
 
-    rig.transcribe, rig.close_s = waits, 3 * CLOSE_S  # hangs past the limit
+    rig.transcribe, rig.close_s = waits, 3 * CLOSE_S  # This hangs past the limit.
     session = rig.start()
     assert rig.keys is not None
     rig.keys.press(0.0, 1.0)
@@ -636,14 +637,14 @@ def test_a_microphone_close_that_hangs_after_a_quit_exits_without_a_relaunch(
 
 
 def test_a_dictation_into_the_app_itself_is_copied_and_its_log_line_has_no_text(rig: Rig) -> None:
-    logs.configure(Mode.APP)  # as cli.main does for the app
+    logs.configure(Mode.APP)  # As cli.main does for the app.
     rig.own_bundle_id = OURS.bundle_id
     session = rig.start()
     try:
         assert rig.keys is not None
         assert rig.clipboard is not None
         clipboard = rig.clipboard
-        clipboard.front = OURS  # the window is frontmost
+        clipboard.front = OURS  # The window is frontmost.
         rig.keys.press(0.0, 1.0)
         wait_for(lambda: bool(session.entries))
     finally:
@@ -661,7 +662,7 @@ def test_the_hang_exit_arranges_a_relaunch_then_exits(rig: Rig) -> None:
     session = rig.session()
     session.hang_exit(dictation.EXIT_HUNG)
     assert (rig.screen.relaunched, rig.screen.exited) == (["relaunch"], [dictation.EXIT_HUNG])
-    rig.relaunch_allowed = False  # over the limit: it still exits, without a relaunch
+    rig.relaunch_allowed = False  # Over the limit, it still exits, but without a relaunch.
     session.hang_exit(dictation.EXIT_HUNG)
     assert (rig.screen.relaunched, rig.screen.exited) == (["relaunch"], [dictation.EXIT_HUNG] * 2)
     assert rig.screen.said == ["relaunch refused: 3 relaunches in the last 600 s (limit 3)"]
@@ -670,11 +671,11 @@ def test_the_hang_exit_arranges_a_relaunch_then_exits(rig: Rig) -> None:
 def test_pause_survives_a_hang_relaunch_only_and_only_one_start(rig: Rig) -> None:
     file = rig.folder / "state.json"
     session = rig.session()
-    session.hang_exit(dictation.EXIT_HUNG)  # not paused: nothing kept
+    session.hang_exit(dictation.EXIT_HUNG)  # Not paused, so nothing is kept.
     assert not state.load(file).paused
     session.paused = True
     rig.relaunch_allowed = False
-    session.hang_exit(dictation.EXIT_HUNG)  # no relaunch: the user's next start resumes
+    session.hang_exit(dictation.EXIT_HUNG)  # With no relaunch, the user's next start resumes.
     assert not state.load(file).paused
     rig.relaunch_allowed = True
     session.hang_exit(dictation.EXIT_HUNG)
@@ -684,24 +685,24 @@ def test_pause_survives_a_hang_relaunch_only_and_only_one_start(rig: Rig) -> Non
         assert again.paused
         assert again.menu_status().phase is Shows.PAUSED
         assert rig.screen.window.status is Status.PAUSED
-        assert not state.load(file).paused  # cleared: a later start of the user's own resumes
+        assert not state.load(file).paused  # Cleared, so a later start by the user resumes.
     finally:
         stop(again)
 
 
 def test_a_loaded_model_that_hangs_says_so_relaunches_and_exits(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     stacks = rig.folder / "stderr"
-    monkeypatch.setattr(sys, "stderr", stacks.open("w"))  # a real file, as the app's log is
+    monkeypatch.setattr(sys, "stderr", stacks.open("w"))  # A real file, as the app's log is.
     session = rig.session()
     session.load_hung()
-    assert "thread 0x" in stacks.read_text()  # every thread's stack, for the log
+    assert "thread 0x" in stacks.read_text()  # Every thread's stack is written for the log.
     assert rig.screen.said == [f"loading the model did not finish within {startup.LOAD_LIMIT_S:.0f} s; exiting"]
     assert (rig.screen.relaunched, rig.screen.exited) == (["relaunch"], [dictation.EXIT_HUNG])
 
 
 @dataclass
 class Quits:
-    """NSApp's stand-in: a quit is only noted."""
+    """Stand in for NSApp and only note each quit."""
 
     seen: list[object] = field(default_factory=list)
 
@@ -717,12 +718,12 @@ def test_a_relaunch_the_user_clicked_reopens_its_page_without_focus_and_only_onc
     first = rig.session()
     first.open_window(SETTINGS.name)
     assert first.relaunch() == ""
-    assert rig.screen.relaunched == ["clicked"]  # not counted toward the hang limit
-    assert quits == [None]  # then the quit, which finishes the writes
+    assert rig.screen.relaunched == ["clicked"]  # Not counted toward the hang limit.
+    assert quits == [None]  # Then the quit, which finishes the writes.
     second = rig.start()
     try:
         assert rig.screen.window.opened == [SETTINGS.name, f"quiet {SETTINGS.name}"]
-        assert rig.screen.hidden == 0  # the window is open: no hide when ready
+        assert rig.screen.hidden == 0  # The window is open, so the app is not hidden when ready.
         assert state.load(rig.folder / "state.json").return_page == ""
     finally:
         stop(second)
@@ -754,7 +755,7 @@ def test_a_settings_error_reveals_the_file_and_any_other_stop_relaunches_from_th
     assert first is not None
     assert first.action is not None
     assert first.button == app.RELAUNCH
-    first.action()  # refused: the banner says why
+    first.action()  # Refused, and the banner says why.
     assert other.screen.window.banner is not None
     assert other.screen.window.banner.cause == app.COULD_NOT_RELAUNCH
 
@@ -786,7 +787,7 @@ def test_the_security_box_reads_the_confirmation_from_memory_not_state_json(
         raise AssertionError("read state.json on a redraw")
 
     monkeypatch.setattr(state, "load", no_read)
-    assert all(box.confirmed() for _ in range(100))  # confirmed at the start, read once
+    assert all(box.confirmed() for _ in range(100))  # Confirmed at the start and read only once.
     session.confirmed_fingerprint = ""
     assert not box.confirmed()
     monkeypatch.undo()
@@ -797,7 +798,7 @@ def test_the_security_box_reads_the_confirmation_from_memory_not_state_json(
 
 
 def test_the_main_window_makes_each_page_on_the_real_parts_and_waits_for_the_history(rig: Rig) -> None:
-    rig.onboarded = False  # a first run: the key is not confirmed yet
+    rig.onboarded = False  # A first run, where the key is not confirmed yet.
     session = rig.session()
     writer = tomlfile.Writer(lambda work: work())
     files = app.Files(writer, rig.folder / "dictionary.toml")
@@ -807,7 +808,7 @@ def test_the_main_window_makes_each_page_on_the_real_parts_and_waits_for_the_his
         assert all(isinstance(made[slot.name], shell.Placeholder) for slot in (HISTORY, DICTIONARY))
         first_home = made[HOME.name]
         assert isinstance(first_home, home_page.HomePage)
-        assert first_home.parts.reader is None  # waiting for the history: loading, not locked
+        assert first_home.parts.reader is None  # Waiting for the history shows as loading, not locked.
         assert first_home.model.state is home_page.State.LOADING
         assert made[SETTINGS.name].model.parts.security is None  # ty: ignore[missing-attribute]
         session.prepare()
@@ -846,10 +847,10 @@ def test_a_kept_dictation_reaches_history_and_home_on_the_main_thread_and_copy_u
         assert rig.clipboard is not None
         rig.clipboard.held = "something else"
         session.copy_text("a path")
-        wait_for(lambda: rig.clipboard.held == "a path")  # the loop's clipboard owner copied it
+        wait_for(lambda: rig.clipboard.held == "a path")  # The loop's clipboard owner copied it.
     finally:
         stop(session)
-    session.copy_text("a command")  # no loop: at once
+    session.copy_text("a command")  # With no loop, the copy happens at once.
     assert rig.clipboard.held == "a command"
 
 
@@ -857,7 +858,7 @@ SECRET = "AVYA-T6FT-37F5-KRY3-WV4V-RTJI-5HXU"  # noqa: S105
 
 
 def test_with_no_loop_the_recovery_copy_is_answered_at_once_and_a_quit_clears_it(rig: Rig) -> None:
-    rig.reads.update(NO_INPUT_MONITORING)  # the usual first install: the start stops before the model
+    rig.reads.update(NO_INPUT_MONITORING)  # The usual first install, where the start stops before the model.
     session = rig.start()
     answers: list[bool] = []
     session.copy_secret(SECRET, answers.append)
@@ -865,27 +866,27 @@ def test_with_no_loop_the_recovery_copy_is_answered_at_once_and_a_quit_clears_it
     assert session.loop is None
     assert answers == [True]
     assert rig.clipboard.held == SECRET
-    session.wind_down(late=False)  # Relaunch after granting Input Monitoring: the key goes with it
+    session.wind_down(late=False)  # A relaunch after granting Input Monitoring also clears the copied key.
     assert rig.clipboard.held == ""
 
 
 def test_a_recovery_copy_while_loading_is_handed_to_the_loop_which_clears_it(rig: Rig) -> None:
     session = rig.session()
-    session.prepare()  # loaded; `begin` waits on the main queue
+    session.prepare()  # Loaded, and `begin` waits on the main queue.
     answers: list[bool] = []
     session.copy_secret(SECRET, answers.append)
-    rig.screen.run_main()  # the answer, then `begin`
+    rig.screen.run_main()  # Runs the answer, then `begin`.
     try:
         assert answers == [True]
         assert session.running is not None
         assert session.before_loop.clipboard.pending is None
-        assert session.running.out.clipboard.pending is not None  # the loop's poll owns the clear now
+        assert session.running.out.clipboard.pending is not None  # The loop's poll owns the clear now.
         [(_delay_s, settle)] = rig.screen.timers
-        settle()  # the session's timer: nothing left for it
+        settle()  # The session's timer finds nothing left to do.
         assert rig.clipboard.held == SECRET
     finally:
         stop(session)
-    assert rig.clipboard.held == ""  # the loop's `finally` cleared it
+    assert rig.clipboard.held == ""  # The loop's `finally` cleared it.
 
 
 def test_a_late_quit_gives_back_the_clipboard_the_stuck_loop_still_owes_and_still_saves(
@@ -901,13 +902,13 @@ def test_a_late_quit_gives_back_the_clipboard_the_stuck_loop_still_owes_and_stil
         assert session.lock is not None
         clipboard = session.running.out.clipboard
         pasted = clipboard.paste("the dictated text", EDITOR, copy_reason="", restore_delay_s=3600.0)
-        assert pasted.outcome == "pasted"  # the loop hangs in the model before restoring
+        assert pasted.outcome == "pasted"  # The loop hangs in the model before restoring.
         assert rig.clipboard.held == "the dictated text"
         session.current = dictation.Entry("in-flight", "", text="the next text")
         closed: list[str] = []
         close = session.saver.close
         monkeypatch.setattr(session.saver, "close", lambda: closed.append("saver") or close())
-        session.interrupts.stop()  # as should_terminate does
+        session.interrupts.stop()  # As should_terminate does.
         session.wind_down(late=True)
         assert rig.clipboard.held == before
         assert clipboard.pending is None
@@ -926,17 +927,17 @@ def test_two_recovery_copies_with_no_loop_each_last_their_own_90_s(rig: Rig) -> 
     session.copy_secret(SECRET, lambda _copied: None)
     clock.sleep(60.0)
     session.copy_secret("ANOTHER-KEY", lambda _copied: None)
-    clock.sleep(CONCEALED_CLEAR_S - 60.0 + 1.0)  # the first one's 90 s
+    clock.sleep(CONCEALED_CLEAR_S - 60.0 + 1.0)  # The first copy's 90 s.
     for _delay_s, settle in rig.screen.timers[:]:
         settle()
     assert rig.clipboard.held == "ANOTHER-KEY"
-    clock.sleep(60.0)  # the second one's 90 s
+    clock.sleep(60.0)  # The second copy's 90 s.
     for _delay_s, settle in rig.screen.timers[:]:
         settle()
     assert rig.clipboard.held == ""
 
 
-WAIT_S = 5.0  # a stand-in step that has not happened by then never will
+WAIT_S = 5.0  # A stand-in step that has not happened by then never will.
 
 
 def wait_for(condition: Callable[[], bool]) -> None:
@@ -974,14 +975,14 @@ def dictate_once(rig: Rig, session: app.Session) -> dictation.Entry:
 
 
 def ask(session: app.Session, kind: RequestKind) -> None:
-    """A request as the hot key makes it."""
+    """Queue a request as the hot key makes it."""
     assert session.running is not None
     out = session.running.out
     session.requests.put(Request(kind, EDITOR, out.now() / 1e9, Via.HOTKEY))
 
 
 def test_paste_last_after_a_restart_pastes_the_last_dictation_read_from_the_history(rig: Rig) -> None:
-    logs.configure(Mode.APP)  # as cli.main does for the app
+    logs.configure(Mode.APP)  # As cli.main does for the app.
     first = rig.start()
     try:
         entry = dictate_once(rig, first)
@@ -989,7 +990,7 @@ def test_paste_last_after_a_restart_pastes_the_last_dictation_read_from_the_hist
         stop(first)
     rig.screen.queued.clear()
     rig.clipboard.pasted.clear()
-    second = rig.start()  # the next run: the store is read from dictations.jsonl
+    second = rig.start()  # The next run reads the store from dictations.jsonl.
     try:
         assert rig.clipboard is not None
         assert second.find_recent(None) is not None
@@ -1013,11 +1014,11 @@ def test_a_hot_key_before_the_loop_runs_is_dropped_with_its_line_not_served_late
         stop(first)
     rig.screen.queued.clear()
     second = rig.session()
-    second.prepare()  # loaded; `begin` waits on the main queue
-    second.requests.put(Request(RequestKind.PASTE, EDITOR, 0.0, Via.HOTKEY))  # Ctrl-Opt-V while Loading
+    second.prepare()  # Loaded, and `begin` waits on the main queue.
+    second.requests.put(Request(RequestKind.PASTE, EDITOR, 0.0, Via.HOTKEY))  # Ctrl-Opt-V while loading.
     rig.screen.run_main()
     try:
-        second.copy_text("after")  # served after anything queued before it
+        second.copy_text("after")  # Served after anything queued before it.
         wait_for(lambda: rig.clipboard.held == "after")
     finally:
         stop(second)
@@ -1038,7 +1039,7 @@ def test_copy_last_copies_the_dictation_just_made_without_reading_the_records_ag
         wait_for(lambda: bool(rig.clipboard and rig.clipboard.held == TEXT))
     finally:
         stop(session)
-    assert len(rig.clipboard.pasted) == 1  # the dictation's own paste only: a copy posts no Cmd+V
+    assert len(rig.clipboard.pasted) == 1  # Only the dictation's own paste, because a copy posts no Cmd+V.
 
 
 def test_a_dictation_deleted_in_history_is_never_pasted_or_copied_after_nor_after_a_restart(rig: Rig) -> None:
@@ -1061,7 +1062,7 @@ def test_a_dictation_deleted_in_history_is_never_pasted_or_copied_after_nor_afte
         writer.close()
         stop(first)
     assert rig.clipboard is not None
-    assert (rig.clipboard.pasted, rig.clipboard.held != TEXT) == ([TEXT], True)  # the dictation's own paste only
+    assert (rig.clipboard.pasted, rig.clipboard.held != TEXT) == ([TEXT], True)  # Only the dictation's own paste.
     lines = [json.loads(line) for line in rig.screen.said]
     asked = [(line["event"], line["outcome"]) for line in lines if line["event"].startswith("ui.")]
     assert asked == [("ui.paste_last", "none"), ("ui.copy_last", "none"), ("ui.recent_paste", "none")]
@@ -1091,7 +1092,7 @@ def test_a_store_that_cannot_be_read_leaves_paste_last_empty_and_the_start_goes_
 
 
 def test_a_hot_key_while_the_history_cannot_open_does_nothing(rig: Rig) -> None:
-    rig.keychain.fail[("read", KEY_ACCOUNT)] = -128  # the history stays shut: the start stops
+    rig.keychain.fail[("read", KEY_ACCOUNT)] = -128  # The history stays shut, so the start stops.
     session = rig.start()
     session.requests.put(Request(RequestKind.PASTE, EDITOR, 0.0, Via.HOTKEY))
     assert (session.phase, session.loop, session.find_recent(None)) == (app.Phase.STOPPED, None, None)
@@ -1111,7 +1112,7 @@ def test_an_error_out_of_the_main_loop_still_winds_down(rig: Rig, monkeypatch: p
     released: list[str] = []
     session = rig.session()
     session.parts = replace(session.parts, close_extras=lambda: released.append("hot keys"))
-    monkeypatch.setattr(session.interrupts, "install", lambda: None)  # no real signal handlers in a test
+    monkeypatch.setattr(session.interrupts, "install", lambda: None)  # No real signal handlers in a test.
     monkeypatch.setattr(session, "start_setup", lambda: None)
 
     def fails(_done: Callable[[], bool]) -> None:
@@ -1136,7 +1137,7 @@ def test_the_cues_go_around_the_pill_with_the_bundled_sounds_loaded() -> None:
     pill = Shown()
     cues = app.with_cues(pill, Live(Settings(sounds=False)))
     assert isinstance(cues, sounds.Cues)
-    cues.show(State.RECORDING)  # off: passed on, and nothing queued for the main thread
+    cues.show(State.RECORDING)  # With sounds off, the state is passed on and nothing is queued for the main thread.
     assert pill.states == [State.RECORDING]
     assert not cues.off
 
@@ -1149,7 +1150,7 @@ def test_sounds_that_do_not_load_leave_the_pill_alone_and_say_so(tmp_path: Path,
 
 @dataclass
 class Bar:
-    """Stand-ins for the grant watch's reads and the refreshes."""
+    """Stand in for the grant watch's reads and the refreshes."""
 
     accessibility: bool = True
     secure_input: bool = False
@@ -1206,7 +1207,7 @@ def test_a_history_that_cannot_open_shows_not_running_with_paste_and_copy_off(ri
 
 def test_while_the_restore_window_asks_the_menu_bar_says_loading(rig: Rig) -> None:
     support.history_in(rig.folder)
-    rig.keychain = FakeKeychain()  # the Keychain lost the key
+    rig.keychain = FakeKeychain()  # The Keychain lost the key.
     session, _ = with_windows(rig)
     session.prepare()
     rig.screen.run_main()
@@ -1216,7 +1217,7 @@ def test_while_the_restore_window_asks_the_menu_bar_says_loading(rig: Rig) -> No
 
 def test_while_the_restore_window_asks_home_says_the_history_is_locked_and_brings_it_back(rig: Rig) -> None:
     support.history_in(rig.folder)
-    rig.keychain = FakeKeychain()  # the Keychain lost the key
+    rig.keychain = FakeKeychain()  # The Keychain lost the key.
     session, windows = with_windows(rig)
     session.prepare()
     rig.screen.run_main()
@@ -1247,7 +1248,7 @@ def test_the_menus_open_goes_to_home_and_show_all_goes_to_history(rig: Rig) -> N
 
 def test_pause_carried_by_a_hang_relaunch_shows_loading_with_pause_checked(rig: Rig) -> None:
     session = rig.session()
-    session.paused = True  # take_left queues it before the model loads
+    session.paused = True  # take_left queues it before the model loads.
     assert session.menu_status() == menubar.Status(Shows.LOADING, paused=True)
 
 
@@ -1298,7 +1299,7 @@ def test_pause_refuses_each_key_down_before_the_microphone_opens_until_resume(ri
 def test_the_grant_watch_shows_accessibility_off_and_secure_input_and_refreshes_only_on_a_change(rig: Rig) -> None:
     session, bar = started(rig)
     try:
-        assert session.watch_grants() is False  # a repeat: never done
+        assert session.watch_grants() is False  # A repeating watch is never done.
         assert bar.refreshed == [Shows.READY]
         bar.accessibility = False
         session.watch_grants()
@@ -1345,14 +1346,14 @@ def test_the_grant_watch_reads_the_microphone_on_one_worker_at_a_time_and_shows_
     try:
         session.watch_grants()
         session.read_microphone()
-        assert len(jobs) == 1  # the read under way: the next starts none
-        rig.microphone = False  # revoked in System Settings
+        assert len(jobs) == 1  # A read is under way, so the next starts none.
+        rig.microphone = False  # Revoked in System Settings.
         job, done = jobs.pop()
         done(job())
         assert bar.refreshed[-1] is Shows.NEEDS_MICROPHONE
         session.read_microphone()
         _job, done = jobs.pop()
-        done(OSError())  # a read that fails counts as on
+        done(OSError())  # A read that fails counts as on.
         assert bar.refreshed[-1] is Shows.READY
     finally:
         stop(session)
@@ -1394,10 +1395,10 @@ def test_the_loop_sees_the_menu_open(rig: Rig) -> None:
 def test_a_microphone_chosen_from_the_menu_is_saved(rig: Rig) -> None:
     session, bar = started(rig)
     try:
-        assert session.microphone == ("", "")  # settings.toml's: the system default
+        assert session.microphone == ("", "")  # settings.toml's value, the system default.
         session.choose_microphone("uid-1", "Desk Mic")
         assert bar.saved == ["uid-1"]
-        assert state.load(rig.folder / "state.json").microphone_name == "Desk Mic"  # never settings.toml
+        assert state.load(rig.folder / "state.json").microphone_name == "Desk Mic"  # Never written to settings.toml.
     finally:
         stop(session)
 
@@ -1414,11 +1415,11 @@ def test_the_menus_microphone_is_the_next_dictations_once_written_even_after_a_q
     session.parts = replace(session.parts, settings=store, save_microphone=save)
     try:
         read = parse(file.read_text())
-        writer.submit(lambda: read, lambda _result: store.live.set(read))  # the Settings page's read, queued first
+        writer.submit(lambda: read, lambda _result: store.live.set(read))  # The Settings page's read, queued first.
         session.choose_microphone("uid-1", "Desk Mic")
     finally:
         writer.close()
-    for work in on_main:  # the main thread, in the writer's order
+    for work in on_main:  # Run the main thread's work in the writer's order.
         work()
     assert session.microphone == ("uid-1", "Desk Mic")
 
@@ -1473,7 +1474,7 @@ def test_a_state_write_on_the_file_writer_that_fails_is_reported_by_type(
 
 def test_a_saver_that_cannot_write_says_so_by_type_only(tmp_path: Path, said: Callable[[], list[str]]) -> None:
     file = tmp_path / "settings.toml"
-    file.write_text("dictation_key = 3\n")  # a file that does not load is never changed
+    file.write_text("dictation_key = 3\n")  # A file that does not load is never changed.
     writer = tomlfile.Writer(lambda work: work())
     try:
         app.microphone_saver(SettingsFile(file, writer.submit), Microphone(dictation.clock_ns))("uid-1")
@@ -1594,8 +1595,8 @@ say("start")
 say(f"exit {app.run_app(session)}")  # a signal's stop; a quit ends inside the loop, with no line
 """
 
-STAY_UP_S = 1.0  # a failed start is still running this long after its window line
-START_LIMIT_S = 20.0  # importing MLX for the model case takes a few seconds; this long means it hung
+STAY_UP_S = 1.0  # A failed start is still running this long after its window line.
+START_LIMIT_S = 20.0  # Importing MLX for the model case takes a few seconds. This long means it hung.
 
 
 def launch(folder: Path, case: str, quit_limit_s: float = runloop.QUIT_LIMIT_S) -> subprocess.Popen[str]:
@@ -1669,14 +1670,14 @@ def test_a_quit_mid_dictation_saves_the_record_and_ends_within_the_limit(tmp_pat
     child = launch(tmp_path, "quit")
     started = time.monotonic()
     said = read_until(child, "recording")
-    assert "hidden\n" in said  # every grant: hidden once, when ready
+    assert "hidden\n" in said  # With every grant, the app is hidden once, when ready.
     rest = child.communicate(timeout=runloop.QUIT_LIMIT_S + WAIT_S)[0].splitlines()
     assert time.monotonic() - started < runloop.QUIT_LIMIT_S
-    assert child.returncode == 0  # AppKit's exit after the reply
+    assert child.returncode == 0  # AppKit exits after the reply.
     assert rest[0].startswith("failed: stopped by Ctrl-C, the terminal closing or the app quitting  [")
     assert rest[1] == "tap and pill closed"
-    assert rest[2].startswith("0 dictations; ")  # as in the terminal: a stopped one is logged, not counted
-    assert len(rest) == 3  # no "exit" line: the quit ended the process inside the run loop
+    assert rest[2].startswith("0 dictations; ")  # As in the terminal, a stopped dictation is logged but not counted.
+    assert len(rest) == 3  # There is no "exit" line, because the quit ended the process inside the run loop.
     [entry] = records(tmp_path)
     assert support.audio_in(tmp_path, str(entry["id"])) is not None
 
@@ -1696,10 +1697,10 @@ def test_a_quit_whose_stop_cannot_finish_is_cut_off_at_the_limit_with_the_dictat
     assert entry["outcome"] == "failed"
     assert entry["reason"] == f"the app quit before this dictation finished, after {limit_s:.0f} s"
     assert (entry["mode"], entry["version"]) == ("terminal", {"commit": "0" * 40, "dirty": False, "app": None})
-    assert support.audio_in(tmp_path, str(entry["id"])) is not None  # its FLAC was kept before the model
+    assert support.audio_in(tmp_path, str(entry["id"])) is not None  # Its FLAC was kept before the model ran.
 
 
-QUIT_SLACK_S = 0.1  # the quit timer's first tick may come a poll after the line is read
+QUIT_SLACK_S = 0.1  # The quit timer's first tick may come a poll after the line is read.
 
 
 @dataclass
@@ -1760,7 +1761,7 @@ def test_a_confirmed_key_shows_no_window_and_a_later_start_never_gates(rig: Rig)
 
 def test_no_working_key_asks_for_the_recovery_key_and_the_start_goes_on_once_given(rig: Rig) -> None:
     support.history_in(rig.folder)
-    rig.keychain = FakeKeychain()  # the Keychain lost the key
+    rig.keychain = FakeKeychain()  # The Keychain lost the key.
     session, windows = with_windows(rig)
     session.prepare()
     rig.screen.run_main()
@@ -1776,13 +1777,14 @@ def test_no_working_key_asks_for_the_recovery_key_and_the_start_goes_on_once_giv
     session.interrupts.stop()
     assert state.load(rig.folder / "state.json").confirmed_fingerprint == dbkey.fingerprint(support.TEST_KEY)
     assert session.started is not None
-    assert session.started.since is not None  # Settings' "in use since": the restore wrote the key just now
+    # Settings' "in use since" is set, because the restore wrote the key just now.
+    assert session.started.since is not None
 
 
 @pytest.mark.parametrize("confirmed", [False, True])
 def test_start_over_with_no_recovery_key_sets_the_history_aside_and_starts_empty(rig: Rig, *, confirmed: bool) -> None:
     support.history_in(rig.folder)
-    rig.keychain = FakeKeychain()  # the Keychain lost the key, and so did the user
+    rig.keychain = FakeKeychain()  # The Keychain lost the key, and so did the user.
     session, windows = with_windows(rig, confirm=lambda _alert: confirmed)
     session.prepare()
     rig.screen.run_main()
@@ -1796,7 +1798,7 @@ def test_start_over_with_no_recovery_key_sets_the_history_aside_and_starts_empty
         return
     assert not window.shown
     [aside] = rig.folder.glob("set aside *")
-    store.probe(aside, support.TEST_KEY)  # the old history, whole, with its own key
+    store.probe(aside, support.TEST_KEY)  # The old history is whole and opens with its own key.
     wait_for(lambda: (rig.screen.run_main(), session.phase is app.Phase.READY)[1])
     session.interrupts.stop()
     assert session.started is not None
@@ -1818,14 +1820,14 @@ def test_show_recovery_key_asks_first_and_shows_the_key_only_when_the_user_passe
     session.show_recovery_key()
     assert len(windows) == 1
     windows[0].close()
-    session.show_recovery_key()  # no Touch ID and no password: a plain alert
+    session.show_recovery_key()  # With no Touch ID and no password, a plain alert shows.
     assert len(windows) == 2
     assert [f["result"] for _l, e, f in logged.lines if e == "dbkey.shown"] == ["denied", "passed", "passed"]
 
 
 @dataclass
 class OnboardingShown:
-    """The onboarding window's stand-in; `close` is Later."""
+    """Stand in for the onboarding window. `close` is Later."""
 
     flow: onboarding.Flow
     closed: Callable[[], None]
@@ -1868,15 +1870,15 @@ def test_a_first_run_shows_the_recovery_key_then_each_missing_grant_and_stops_be
     assert session.phase is app.Phase.STOPPED
     assert window.banner is not None
     assert window.banner.cause == "Input Monitoring is not granted to Stand-in, so the key cannot be heard."
-    assert window.opened == []  # onboarding shows that grant: the main window stays shut
+    assert window.opened == []  # Onboarding shows that grant, so the main window stays shut.
     assert (session.loop, rig.screen.hidden) == (None, 0)
     assert session.off_at_start == set(Grant)
     [key_window] = windows
     assert isinstance(key_window.model, recovery.RecoveryModel)
     assert key_window.model.progress == "1 of 6"
     assert session.gated()
-    assert shown == []  # the grants wait for the recovery key
-    key_window.close()  # Later, or confirmed
+    assert shown == []  # The grants wait for the recovery key.
+    key_window.close()  # Later, or confirmed.
     [first] = shown
     assert first.flow.screens == (
         Screen.RECOVERY,
@@ -1888,11 +1890,11 @@ def test_a_first_run_shows_the_recovery_key_then_each_missing_grant_and_stops_be
     )
     assert first.flow.screen is Screen.MICROPHONE
     assert first.flow.grants.off_at_start == frozenset(Grant)
-    first.close()  # Later
-    session.reopen()  # a Dock click brings the screen back, not History
+    first.close()  # Later.
+    session.reopen()  # A Dock click brings the screen back, not History.
     assert len(shown) == 2
     assert (shown[1].flow, shown[1].flow.screen, window.opened) == (first.flow, Screen.MICROPHONE, [])
-    session.set_up(Grant.INPUT_MONITORING)  # Set Up while the window shows brings it to the front
+    session.set_up(Grant.INPUT_MONITORING)  # Set Up while the window shows brings it to the front.
     assert (len(shown), shown[1].fronts) == (2, 1)
     session.interrupts.stop()
 
@@ -1907,11 +1909,11 @@ def test_try_it_completes_on_a_pasted_dictation_and_keeps_it_done(rig: Rig) -> N
         key_window.close()
         [practice] = shown
         assert practice.flow.screens == (Screen.RECOVERY, Screen.TRY_IT)
-        assert practice.flow.ready()  # the loop runs
+        assert practice.flow.ready()  # The loop runs.
         dictate_once(rig, session)
         rig.screen.run_main()
         assert practice.flow.pasted
-        assert practice.redraws >= 2  # the recording, then the outcome
+        assert practice.redraws >= 2  # The recording, then the outcome.
         assert state.load(rig.folder / "state.json").onboarding.done
     finally:
         stop(session)
@@ -1986,7 +1988,7 @@ def test_an_older_state_file_that_asked_for_a_new_key_opens_with_the_same_key_ev
     monkeypatch.setattr(state, "DEFAULT_FILE", file)
     monkeypatch.setattr(store, "DATA_FOLDER", tmp_path)
     monkeypatch.setattr(app, "keychain", stand_in)
-    assert state.load(file) == state.State(paused=True)  # unknown key ignored
+    assert state.load(file) == state.State(paused=True)  # The unknown key is ignored.
     for _ in range(2):
         started = app.open_history()
         assert (started.outcome, started.key, started.changed) == (dbkey.Outcome.OPEN, support.TEST_KEY, False)
@@ -2025,7 +2027,7 @@ def test_the_terminal_without_the_model_says_so_and_lets_the_lock_go(
     assert cli.dictate_command(Settings(pill=False)) == startup.EXIT_SETUP
     stops = [f for _l, e, f in logged.lines if e == "setup.stopped"]
     assert stops == [{"step": startup.Step.MODEL, "lines": ["get it with hf download"]}]
-    startup.take_lock(tmp_path, Mode.TERMINAL).close()  # released
+    startup.take_lock(tmp_path, Mode.TERMINAL).close()  # The lock was released.
 
 
 def test_the_terminal_opens_the_history_read_only_and_names_an_unsaved_recovery_key(tmp_path: Path) -> None:
@@ -2103,8 +2105,8 @@ def test_the_real_app_puts_its_menu_bar_up_registers_its_hot_keys_and_winds_them
     menu = [line for line in lines if line.startswith("menu |")]
     choices = " | Paste Last Dictation | Copy Last Dictation | Recent Dictations | Microphone | Pause Dictation"
     choices += " | Open Secretarybird | Settings… | Quit Secretarybird"
-    assert menu[0] == "menu | Loading the speech model…" + choices  # made at launch, before the setup thread
+    assert menu[0] == "menu | Loading the speech model…" + choices  # Made at launch, before the setup thread.
     assert menu[-1] == "menu | Not running. Open Secretarybird to see why." + choices
     assert lines[-1] == "exit 0"
     assert not [line for line in lines if line.startswith(("an error", "an uncaught"))]
-    assert not (tmp_path / "settings.toml").exists()  # nothing was chosen, so nothing was written
+    assert not (tmp_path / "settings.toml").exists()  # Nothing was chosen, so nothing was written.

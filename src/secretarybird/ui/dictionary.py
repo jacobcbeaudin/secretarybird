@@ -1,4 +1,4 @@
-"""The Dictionary page: the terms in a table, edited in place, with each term's matches in past dictations."""
+"""Show the Dictionary page: an editable table of terms, with each term's matches in past dictations."""
 
 from __future__ import annotations
 
@@ -25,21 +25,21 @@ if TYPE_CHECKING:
 
 
 EXAMPLES_WIDTH_PT = 360.0
-EXAMPLES_HEIGHT_PT = 420.0  # then the list scrolls
+EXAMPLES_HEIGHT_PT = 420.0  # Past this height the list scrolls.
 WRITTEN_WIDTH_PT = 150.0
 HEARD_MIN_PT = 140.0
-HEARD_WIDTH_PT = HEARD_MIN_PT  # grows into the slack, so the table always fits
+HEARD_WIDTH_PT = HEARD_MIN_PT  # The column grows into the slack, so the table always fits.
 COMMON_WIDTH_PT = 130.0
 MATCHES_WIDTH_PT = 70.0
-DELETE_KEYS = (51, 117)  # Delete and Forward Delete
+DELETE_KEYS = (51, 117)  # Delete and Forward Delete.
 MATCHES_THREAD = "dictionary-matches"
 
-# column ids
+# Column identifiers.
 WRITTEN = "written"
 HEARD = "heard"
 COMMON = "common"
 MATCHES = "matches"
-NEWEST = "newest"  # no header chosen
+NEWEST = "newest"  # Used when no column header is chosen for sorting.
 
 FOOTNOTE = (
     "Casing and spacing are fixed for every term. Heard-as forms replace words; a common word only when "
@@ -64,7 +64,7 @@ COUNTING = "…"
 
 
 def centred(view: Any) -> Any:
-    """A cell's control, full width and centred vertically, so every column's text shares one line."""
+    """Wrap a control in a table cell, full width and centred vertically, so every column's text shares one line."""
     cell = AppKit.NSTableCellView.alloc().init()
     cell.addSubview_(view)
     view.setTranslatesAutoresizingMaskIntoConstraints_(False)
@@ -78,24 +78,27 @@ def centred(view: Any) -> Any:
 
 
 class State(StrEnum):
-    LOADING = "loading"  # before the first read
+    LOADING = "loading"  # Before the first read finishes.
     READY = "ready"
-    FILE_ERROR = "file error"  # the last good dictionary shows, editing is off
+    FILE_ERROR = "file error"  # The last good dictionary shows, and editing is off.
 
 
 @dataclass(frozen=True)
 class Read:
-    """What a job on the writer saw: the Store's dictionary, its error, and what a save did."""
+    """Hold the store's dictionary and error as a job on the writer saw them, and what a save did."""
 
     dictionary: Dictionary
     error: str | None
     reloaded: bool = False
-    failed: str = ""  # why a save did not happen: a field and a reason, never text
+    failed: str = ""  # Why a save did not happen. It names a field and a reason, never any text.
 
 
 @dataclass(frozen=True)
 class Example:
-    """A past dictation a term matches, before and after; its No takes out `forms` and `replace_common_off`."""
+    """Show a past dictation that a term matches, before and after the change.
+
+    Answering No to it takes out `forms`, and turns Replace anyway off when `replace_common_off` is set.
+    """
 
     before: str = field(repr=False)
     after: str = field(repr=False)
@@ -109,29 +112,32 @@ class Example:
 
 @dataclass(frozen=True)
 class Matches:
-    """A dictionary's matches over the past dictations in memory."""
+    """Hold a dictionary's matches over the past dictations in memory."""
 
-    counts: dict[str, int]  # by written form, as if Replace anyway were ticked
+    counts: dict[str, int]  # Keyed by written form, counted as if Replace anyway were ticked.
     examples: dict[str, tuple[Example, ...]] = field(repr=False)
-    would_change: int = 0  # by the whole dictionary as saved
-    of: int = 0  # past dictations with text
+    would_change: int = 0  # How many past dictations the whole saved dictionary would change.
+    of: int = 0  # The number of past dictations with text.
 
 
 @dataclass(frozen=True)
 class Row:
     term: Term
     guarded: bool
-    matches: int | None = None  # None while counting
-    draft: bool = False  # the new row Cmd-N makes
+    matches: int | None = None  # None while the count runs.
+    draft: bool = False  # True for the new row that Cmd-N makes.
 
 
 def with_replace_common(terms: Iterable[Term]) -> Dictionary:
-    """The terms with Replace anyway ticked."""
+    """Return a dictionary of `terms` with Replace anyway ticked on each."""
     return Dictionary(tuple(replace(t, replace_common=True) for t in terms))
 
 
 def example(term: Term, text: str, heard: Iterable[str], after: str) -> Example:
-    """A past dictation `term` changed; its No takes out the forms `heard` matched, else Replace anyway."""
+    """Build the example for a past dictation that `term` changed.
+
+    Its No takes out the forms that `heard` matched, or else turns Replace anyway off.
+    """
     forms = tuple(dict.fromkeys(f for h in heard if (f := dictionary.form_of(term, h)) is not None))
     replace_common_off = (
         not forms and term.replace_common and any(dictionary.ordinary(dictionary.words(h)) for h in heard)
@@ -140,8 +146,11 @@ def example(term: Term, text: str, heard: Iterable[str], after: str) -> Example:
 
 
 def matches(saved: Dictionary, texts: Sequence[str]) -> Matches:
-    """Each term's matches and examples over `texts`, and how many the dictionary as saved would change."""
-    # one pass of the whole dictionary per text, so a term counts only where it wins its words
+    """Count each term's matches and collect its examples over `texts`.
+
+    Also count how many texts the dictionary as saved would change.
+    """
+    # Apply the whole dictionary once per text, so a term counts only where it wins its words.
     every = with_replace_common(saved.terms)
     terms = {t.written: t for t in saved.terms}
     alone = {w: with_replace_common((t,)) for w, t in terms.items()}
@@ -164,7 +173,10 @@ def matches(saved: Dictionary, texts: Sequence[str]) -> Matches:
 
 
 def revert(current: Dictionary, before: Dictionary, after: Dictionary) -> Dictionary:
-    """`current` with the edit from `before` to `after` undone; untouched terms keep later changes."""
+    """Return `current` with the edit from `before` to `after` undone.
+
+    Terms the edit did not touch keep any later changes.
+    """
     was = {t.written: t for t in before.terms}
     now = {t.written: t for t in after.terms}
     touched = {w for w, t in now.items() if was.get(w) != t} | {w for w, t in was.items() if now.get(w) != t}
@@ -179,7 +191,7 @@ _NUMBERED = re.compile(r"^term \d+: ")
 
 
 def message(error: DictionaryError) -> str:
-    """A refused edit in the page's words ("Already in the dictionary")."""
+    """Describe a refused edit in the page's words, such as "Already in the dictionary"."""
     text = _NUMBERED.sub("", str(error))
     return text[:1].upper() + text[1:]
 
@@ -194,12 +206,12 @@ def set_forms(current: Dictionary, written: str, forms: Sequence[str]) -> Dictio
 
 
 def add(current: Dictionary, written: str) -> Dictionary:
-    """A new term; unlike `dictionary.add_term`, one already there is refused."""
+    """Add a new term. Unlike `dictionary.add_term`, this refuses a term that is already there."""
     return dictionary.check((*current.terms, Term(written)))
 
 
 def refuse(current: Dictionary, written: str, wrong: Example) -> Dictionary:
-    """`current` without what made the change `wrong` shows."""
+    """Return `current` without whatever made the change that `wrong` shows."""
     term = current.find(written)
     if term is None:
         return current
@@ -216,20 +228,23 @@ def remove_all(current: Dictionary, written: Iterable[str]) -> Dictionary:
 
 
 class Submitter(Protocol):
-    """`tomlfile.Writer.submit`."""
+    """Match the `submit` method of `tomlfile.Writer`."""
 
     def submit(self, job: Callable[[], object], done: Callable[[object], None]) -> None: ...
 
 
 type Change = Callable[[Dictionary], Dictionary]
-type RegisterUndo = Callable[[Callable[[], None], str], None]  # (undo, action name)
+type RegisterUndo = Callable[[Callable[[], None], str], None]  # Called with (undo, action name).
 
 
 COUNT_WORKER = runloop.background(MATCHES_THREAD)
 
 
 class DictionaryModel:
-    """The page in plain Python: the dictionary as last read, edits, search, sort and matches."""
+    """Model the page in plain Python.
+
+    It holds the dictionary as last read, and handles edits, search, sort and matches.
+    """
 
     def __init__(
         self,
@@ -248,14 +263,14 @@ class DictionaryModel:
         self.state = State.LOADING
         self.dictionary = dictionary.EMPTY
         self.error: str | None = None
-        self.note = ""  # about the last save
+        self.note = ""  # A message about the last save.
         self.query = ""
         self.sort_key = NEWEST
         self.ascending = False
         self.drafting = False
-        self.texts: tuple[str, ...] | None = None  # past dictations, only while the page shows
+        self.texts: tuple[str, ...] | None = None  # Texts of past dictations, kept only while the page shows.
         self.matches: Matches | None = None
-        self._generation = 0  # drops a stale count
+        self._generation = 0  # Bumped so that a stale count is dropped.
 
     def open(self) -> None:
         """Read the file on the writer, and the past dictations on a worker."""
@@ -287,7 +302,7 @@ class DictionaryModel:
         elif self.sort_key == MATCHES:
             rows.sort(key=lambda r: -1 if r.matches is None else r.matches, reverse=not self.ascending)
         else:
-            rows.reverse()  # newest first
+            rows.reverse()  # Newest first.
         if self.drafting:
             rows.insert(0, Row(Term(""), guarded=False, draft=True))
         return rows
@@ -296,7 +311,10 @@ class DictionaryModel:
         return self.matches.examples.get(written, ()) if self.matches is not None else ()
 
     def subtitle(self) -> str:
-        """The count, then what the saved dictionary would change: "5 terms · changes 3 of 4 past dictations"."""
+        """Return the term count, then what the saved dictionary would change.
+
+        For example, "5 terms · changes 3 of 4 past dictations".
+        """
         count = len(self.dictionary.terms)
         terms = f"{count} term" if count == 1 else f"{count} terms"
         if self.matches is None or not self.matches.of:
@@ -304,7 +322,7 @@ class DictionaryModel:
         return f"{terms} · changes {self.matches.would_change} of {self.matches.of} past dictations"
 
     def lines(self) -> list[tuple[str, bool]]:
-        """The callouts under the table, each with whether it is a signal."""
+        """Return the callouts under the table, each with whether it is a signal."""
         if self.state is State.LOADING:
             return [(LOADING_LINE, False)]
         out: list[tuple[str, bool]] = []
@@ -323,7 +341,7 @@ class DictionaryModel:
         self.sort_key, self.ascending = key, ascending
         self.changed()
 
-    # edits return "" when taken, else why not
+    # Each edit returns "" when it is taken, or else the reason it was not.
 
     def start_draft(self) -> str:
         if not self.editable:
@@ -333,7 +351,7 @@ class DictionaryModel:
         return ""
 
     def commit_draft(self, written: str) -> str:
-        """Add the new row's term; an empty one drops the row."""
+        """Add the new row's term. An empty term drops the row instead."""
         if not written.strip():
             self.drafting = False
             self.changed()
@@ -362,7 +380,7 @@ class DictionaryModel:
         return self.edit(lambda d: remove_all(d, gone), name) if gone else ""
 
     def refuse(self, written: str, wrong: Example) -> str:
-        """No on one example: take out what made it."""
+        """Handle No on one example by taking out what made its change."""
         return self.edit(lambda d: refuse(d, written, wrong), "Not What I Said")
 
     def edit(self, change: Change, name: str) -> str:
@@ -389,14 +407,14 @@ class DictionaryModel:
             self.note = why
             self.changed()
 
-    # the Store on the writer, the past dictations on a worker
+    # The store is read and saved on the writer, and the past dictations are read on a worker.
 
     def _snapshot(self, *, reloaded: bool = False, failed: str = "") -> Read:
         return Read(self.store.dictionary, self.store.error, reloaded, failed)
 
     def _read_job(self) -> Read:
         self.store.reload()
-        dictionary.ordinary_words()  # load here so `guarded` is quick on the main thread
+        dictionary.ordinary_words()  # Load the word list here so `guarded` is quick on the main thread.
         return self._snapshot()
 
     def _save_job(self, change: Change) -> Read:
@@ -409,11 +427,11 @@ class DictionaryModel:
         return self._snapshot(reloaded=saved.reloaded)
 
     def _done(self, result: object) -> None:
-        """The writer's answer; errors are logged by type only, never with term or dictated text."""
+        """Take the writer's answer. Errors are logged by type only, never with a term or dictated text."""
         logs.guarded("dictionary.read", lambda: self._took(result))
 
     def _took(self, result: object) -> None:
-        if not isinstance(result, Read):  # the exception a job raised
+        if not isinstance(result, Read):  # The result is the exception a job raised.
             error = result if isinstance(result, Exception) else TypeError("not a Read")
             logs.report_error("dictionary.save", error)
             self.note = "Not saved: an error; the log names its type."
@@ -438,7 +456,7 @@ class DictionaryModel:
         self.run(lambda: self._count_job(texts, saved), lambda result: self._counted(generation, saved, result))
 
     def _count_job(self, texts: tuple[str, ...] | None, saved: Dictionary) -> tuple[tuple[str, ...], Matches]:
-        """On a worker: read the past dictations if needed and count the dictionary over them."""
+        """Read the past dictations if needed, and count the dictionary over them. This runs on a worker."""
         if texts is None:
             texts = tuple(d.text for d in self.reader.dictations().items if d.text.strip())
         return texts, matches(saved, texts)
@@ -451,7 +469,7 @@ class DictionaryModel:
             return
         self.texts, counted = result
         if self.state is State.LOADING:
-            return  # the file read's answer counts again
+            return  # The file read's answer starts another count.
         if saved != self.dictionary:
             self._recount()
             return
@@ -460,7 +478,7 @@ class DictionaryModel:
 
 
 class SBTermTable(AppKit.NSTableView):
-    """Delete and Forward Delete remove the selected terms."""
+    """Let Delete and Forward Delete remove the selected terms."""
 
     page: DictionaryPage
 
@@ -472,7 +490,7 @@ class SBTermTable(AppKit.NSTableView):
 
 
 class SBDictionaryTarget(AppKit.NSObject):
-    """Data source, delegate and control target; hands each call to the page."""
+    """Act as the table's data source, delegate and control target, and hand each call to the page."""
 
     page: DictionaryPage
 
@@ -500,27 +518,27 @@ class SBDictionaryTarget(AppKit.NSObject):
     def removeClicked_(self, _sender: object) -> None:
         self.page.guard("menu.remove", self.page.remove_clicked)
 
-    def noClicked_(self, sender: Any) -> None:  # tag: the example's index
+    def noClicked_(self, sender: Any) -> None:  # The sender's tag is the example's index.
         self.page.guard("examples.no", lambda: self.page.no_clicked(int(sender.tag())))
 
 
 class DictionaryPage(Page):
-    """The table, the empty state and the callouts, over a `DictionaryModel`."""
+    """Show the table, the empty state and the callouts for a `DictionaryModel`."""
 
     searchable = True
     can_add = True
 
     def __init__(self, make_model: Callable[[DictionaryPage], DictionaryModel]) -> None:
         self.shown_rows: list[Row] = []
-        self.invalid: dict[tuple[str, str], str] = {}  # refused edits: (column, written) to why
+        self.invalid: dict[tuple[str, str], str] = {}  # Maps each refused edit's (column, written) to the reason.
         self.table: Any = None
         self.popover: Any = None
-        self.shown_examples: tuple[str, tuple[Example, ...]] = ("", ())  # for the popover's No buttons
+        self.shown_examples: tuple[str, tuple[Example, ...]] = ("", ())  # Used by the popover's No buttons.
         self._view: Any = None
         self._scroll: Any = None
         self._empty: Any = None
         self._lines: Any = None
-        self._own_undo: Any = AppKit.NSUndoManager.alloc().init()  # until the view is in a window
+        self._own_undo: Any = AppKit.NSUndoManager.alloc().init()  # Used until the view is in a window.
         self.target: Any = SBDictionaryTarget.alloc().init()
         self.target.page = self
         self.model = make_model(self)
@@ -563,7 +581,7 @@ class DictionaryPage(Page):
         self.edit_written(0)
 
     def undo_manager(self) -> Any:
-        """The window's, or the page's own before it has a window."""
+        """Return the window's undo manager, or the page's own before it has a window."""
         window = self._view.window() if self._view is not None else None
         return window.undoManager() if window is not None else self._own_undo
 
@@ -652,7 +670,7 @@ class DictionaryPage(Page):
             line = ui_design.label(text, Style.CALLOUT, secondary=not signal, wrapping=True)
             if signal:
                 line.setTextColor_(ui_design.color(ui_design.SIGNAL))
-            line.setSelectable_(signal)  # an error's path can be copied
+            line.setSelectable_(signal)  # Lets the user copy the path in an error.
             self._lines.addArrangedSubview_(line)
         window = self._view.window()
         if window is not None and window.title() == DICTIONARY.title:
@@ -669,7 +687,7 @@ class DictionaryPage(Page):
         return centred(self._matches_cell(item))
 
     def _mark(self, view: Any, key: tuple[str, str]) -> None:
-        """A refused edit's red outline and tooltip."""
+        """Show a red outline and a tooltip on a refused edit, or clear them."""
         why = self.invalid.get(key)
         view.setWantsLayer_(True)
         layer = view.layer()
@@ -687,7 +705,7 @@ class DictionaryPage(Page):
         text.setPlaceholderString_("Written as")
         text.setTarget_(self.target)
         text.setAction_("writtenEdited:")
-        text.cell().setSendsActionOnEndEditing_(True)  # Tab and a click away commit too
+        text.cell().setSendsActionOnEndEditing_(True)  # Tab and clicking away commit the edit too.
         text.setAccessibilityLabel_("Written as")
         self._mark(text, (WRITTEN, item.term.written))
         return text
@@ -708,7 +726,7 @@ class DictionaryPage(Page):
         return tokens
 
     def _common_cell(self, item: Row) -> Any:
-        """Replace anyway, for a term of common words only."""
+        """Make the Replace anyway checkbox, shown only for a term of common words."""
         if not item.guarded:
             return AppKit.NSView.alloc().init()
         replace_common = AppKit.NSButton.checkboxWithTitle_target_action_(
@@ -758,7 +776,7 @@ class DictionaryPage(Page):
             return
         why = self.model.rename(item.term.written, text)
         self._took((WRITTEN, item.term.written), why)
-        if why:  # keep the refused text in the cell
+        if why:  # Keep the refused text in the cell.
             self._restore_text(WRITTEN, item.term.written, text)
 
     def heard_edited(self, sender: Any) -> None:
@@ -817,7 +835,7 @@ class DictionaryPage(Page):
         self.refresh()
 
     def edit_written(self, row: int) -> None:
-        """Put the row's Written as in edit."""
+        """Start editing the row's Written as field."""
         if self._view is None or not 0 <= row < len(self.shown_rows):
             return
         self.table.scrollRowToVisible_(row)
@@ -868,7 +886,7 @@ class DictionaryPage(Page):
         scroll.setDocumentView_(stack)
         scroll.setHasVerticalScroller_(size.height > EXAMPLES_HEIGHT_PT)
         scroll.setDrawsBackground_(False)
-        stack.scrollPoint_(Foundation.NSMakePoint(0, size.height))  # the first example at the top
+        stack.scrollPoint_(Foundation.NSMakePoint(0, size.height))  # Scroll so the first example is at the top.
         controller = AppKit.NSViewController.alloc().init()
         controller.setView_(scroll)
         popover = AppKit.NSPopover.alloc().init()
@@ -880,7 +898,7 @@ class DictionaryPage(Page):
             popover.showRelativeToRect_ofView_preferredEdge_(sender.bounds(), sender, AppKit.NSRectEdgeMinY)
 
     def no_clicked(self, number: int) -> None:
-        """An example's No: take out its change and close the list."""
+        """Handle an example's No by taking out its change and closing the list."""
         written, pairs = self.shown_examples
         if not 0 <= number < len(pairs):
             return

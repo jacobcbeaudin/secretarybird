@@ -15,13 +15,13 @@ if TYPE_CHECKING:
 
 _files = support.only_tmp_files
 
-KEY_SENTINEL = Key(bytes.fromhex("5ec1e7" * 10 + "5ec2"))  # the no-key tests look for its every form
+KEY_SENTINEL = Key(bytes.fromhex("5ec1e7" * 10 + "5ec2"))  # The no-key tests look for every form of this key.
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 BLOB = 8_000
 
 
 def seeded_keys(count: int, seed: int) -> list[Key]:
-    rng = random.Random(seed)  # reproducible, not secrets
+    rng = random.Random(seed)  # Seeded so the keys are reproducible. They are not secrets.
     return [Key(rng.randbytes(32)) for _ in range(count)]
 
 
@@ -34,7 +34,10 @@ def history(folder: Path, key: Key, rows: int = 5) -> None:
 
 
 def contents(folder: Path) -> dict[str, bytes]:
-    """The .db and -wal bytes, absent as empty: what a probe must never change (the -shm may)."""
+    """Return the .db and -wal bytes, with a missing file as empty.
+
+    A probe must never change these, though it may change the -shm.
+    """
     names = (store.DB_FILE, store.DB_FILE + store.WAL_SUFFIX)
     return {name: (folder / name).read_bytes() if (folder / name).exists() else b"" for name in names}
 
@@ -61,7 +64,7 @@ def test_a_recovery_key_round_trips_for_a_thousand_keys_however_it_is_typed() ->
 
 
 def test_every_one_character_change_and_adjacent_swap_and_seeded_two_character_changes_are_refused() -> None:
-    rng = random.Random(2)  # reproducible typos
+    rng = random.Random(2)  # Seeded so the typos are reproducible.
     for key in seeded_keys(10, 3):
         chars = dbkey.canonical(key.recovery())
         for at in range(len(chars)):
@@ -86,7 +89,7 @@ def test_a_wrong_length_or_a_non_canonical_last_body_character_is_refused() -> N
     assert dbkey.parse(chars[:-1]) is None
     assert dbkey.parse(chars + "A") is None
     valid = [c for c in ALPHABET if dbkey.parse(chars[:51] + c + chars[52:]) is not None]
-    assert valid == [chars[51]]  # of the 32 letters in the 52nd place, only the canonical one decodes
+    assert valid == [chars[51]]  # Of the 32 letters in the 52nd place, only the canonical one decodes.
 
 
 def test_a_key_shows_nothing_of_itself_in_its_repr_and_its_fingerprint_is_not_its_hex() -> None:
@@ -254,10 +257,10 @@ def test_no_form_of_the_key_reaches_a_line_an_exception_or_a_file(
     logged = support.Logged()
     raised: list[str] = []
     monkeypatch.setattr(Key, "new", classmethod(lambda _cls: KEY_SENTINEL))
-    keychain = FakeKeychain(tmp_path / "keychain.json")  # it alone may hold the key
-    assert dbkey.start(folder, keychain, app=True).outcome is Outcome.FIRST_RUN  # the sentinel is made
+    keychain = FakeKeychain(tmp_path / "keychain.json")  # Only this keychain may hold the key.
+    assert dbkey.start(folder, keychain, app=True).outcome is Outcome.FIRST_RUN  # This makes the sentinel key.
     keychain.delete(KEY_ACCOUNT)
-    typed = ("AAAA", other.recovery(), KEY_SENTINEL.recovery())  # typo, wrong, right
+    typed = ("AAAA", other.recovery(), KEY_SENTINEL.recovery())  # A typo, a wrong key and the right key.
     raised += [repr(dbkey.restore(folder, keychain, text)) for text in typed]
     keychain.update(KEY_ACCOUNT, other.hex())
     keychain.add(PENDING_ACCOUNT, KEY_SENTINEL.hex())

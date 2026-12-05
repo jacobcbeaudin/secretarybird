@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 class Broken:
-    """Every call raises; counts the calls."""
+    """Raise on every call and count the calls."""
 
     def __init__(self) -> None:
         self.calls = 0
@@ -94,7 +94,8 @@ def test_the_first_error_is_logged_once_and_the_indicator_stays_off(said: Callab
     guarded.show(State.REST)
     assert broken.calls == 1
     assert guarded.off
-    assert said() == ["the pill failed and is off for the rest of this run: RuntimeError"]  # its type, not its message
+    # The line gives the error's type, not its message.
+    assert said() == ["the pill failed and is off for the rest of this run: RuntimeError"]
 
 
 def test_errors_on_many_threads_are_logged_once(said: Callable[[], list[str]]) -> None:
@@ -127,16 +128,16 @@ def test_the_interface_does_not_import_appkit() -> None:
 def test_the_draw_slot_keeps_the_first_draw_after_each_arm_and_hands_it_over_once() -> None:
     times = iter([10, 20, 30, 40])
     slot = DrawSlot(lambda: next(times))
-    slot.drawn(Mark.DOWN)  # not armed: a draw of some other show
+    slot.drawn(Mark.DOWN)  # The slot is not armed, so this is a draw of some other show.
     assert slot.take(Mark.DOWN) is None
     slot.arm(Mark.DOWN)
     slot.drawn(Mark.DOWN)
-    slot.drawn(Mark.DOWN)  # a later frame: the first is kept
+    slot.drawn(Mark.DOWN)  # The slot keeps the first draw, not this later frame.
     assert slot.take(Mark.DOWN) == 10
-    slot.drawn(Mark.DOWN)  # after the take: left out
+    slot.drawn(Mark.DOWN)  # A draw after the take is left out.
     assert slot.take(Mark.DOWN) is None
     slot.arm(Mark.RELEASE)
-    assert slot.take(Mark.RELEASE) is None  # not drawn by the paste: null
+    assert slot.take(Mark.RELEASE) is None  # Nothing was drawn by the paste, so `take` returns None.
 
 
 def test_a_failing_microphone_name_is_logged_by_its_type_only(said: Callable[[], list[str]]) -> None:

@@ -17,16 +17,16 @@ if TYPE_CHECKING:
 
 _files = support.only_tmp_files
 
-A = Key(bytes(range(32)))  # made the history
-B = Key(bytes(range(100, 132)))  # opens nothing here
-ITEMS = ("A", "B", "bad", "absent", "error")  # "error": the read raises
+A = Key(bytes(range(32)))  # The key that made the history.
+B = Key(bytes(range(100, 132)))  # A key that opens nothing here.
+ITEMS = ("A", "B", "bad", "absent", "error")  # For "error", the Keychain read raises.
 STATES = ("absent", "absent+wal", "opens", "page1-flipped", "truncated", "foreign-wal")
 LOCKED = -25308
 WAL = store.DB_FILE + store.WAL_SUFFIX
 SHM = store.DB_FILE + store.SHM_SUFFIX
 KEYS = {"A": A, "B": B}
 
-OPENED_BY = {  # what a read-only probe with each key gives, per present state
+OPENED_BY = {  # Result of a read-only probe with each key, for each state that has a history.
     "opens": {"A": "opens", "B": "notadb"},
     "page1-flipped": {"A": "notadb", "B": "notadb"},
     "truncated": {"A": "fails", "B": "notadb"},
@@ -35,7 +35,7 @@ OPENED_BY = {  # what a read-only probe with each key gives, per present state
 
 
 def expected(m: str, p: str, d: str, *, app: bool) -> tuple[str, Outcome]:
-    """The row and its outcome, for main item `m`, pending item `p` and folder state `d`."""
+    """Return the table row and its outcome for main item `m`, pending item `p` and folder state `d`."""
     if m == "error":
         return "A1", Outcome.CANNOT_OPEN
     if d == "absent+wal":
@@ -73,7 +73,7 @@ def build(folder: Path, key: Key) -> None:
 
 @pytest.fixture(scope="module")
 def states(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Each folder state, built once; a case copies its files."""
+    """Build each folder state once. Each case copies its files."""
     root = tmp_path_factory.mktemp("states")
     made = {name: root / name for name in STATES}
     for folder in made.values():
@@ -89,14 +89,14 @@ def states(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     build(other, A)
     writer, reader = store.connect(other, A, write=True), store.connect(other, A, write=False)
     reader.execute("BEGIN")
-    reader.execute("SELECT count(*) FROM dictations").fetchone()  # holds a snapshot: the WAL is kept
+    reader.execute("SELECT count(*) FROM dictations").fetchone()  # The open read holds a snapshot, so the WAL is kept.
     store.add_dictation(writer, {"id": "w", "text": "in the WAL"}, b"x" * 8_000)
     foreign = (other / WAL).read_bytes()
     assert foreign
     (made["foreign-wal"] / store.DB_FILE).write_bytes(data)
     (made["foreign-wal"] / WAL).write_bytes(foreign)
     (made["absent+wal"] / WAL).write_bytes(foreign)
-    for name, keys in OPENED_BY.items():  # the fixture is what the table says it is
+    for name, keys in OPENED_BY.items():  # Check that the fixture is what the table says it is.
         for key_name, found in keys.items():
             error = dbkey.opens(made[name], KEYS[key_name])
             seen = "opens" if error is None else "notadb" if dbkey.not_a_database(error) else "fails"
@@ -120,7 +120,7 @@ def keychain_for(m: str, p: str) -> FakeKeychain:
 
 
 def snapshot(folder: Path) -> dict[str, str]:
-    """Each file's hash, without the -shm or an empty -wal (a read-only reader leaves one)."""
+    """Return each file's hash, skipping the -shm and an empty -wal, which a read-only reader leaves."""
     found = {}
     for path in folder.iterdir():
         if path.name == SHM or (path.name == WAL and not path.stat().st_size):
@@ -130,7 +130,7 @@ def snapshot(folder: Path) -> dict[str, str]:
 
 
 def main_opens(folder: Path, keychain: FakeKeychain) -> Key | None:
-    """The key in the main item, when it opens the history read-only."""
+    """Return the key in the main item if it opens the history read-only."""
     value = keychain.value(KEY_ACCOUNT)
     key = Key.from_hex(value) if value is not None else None
     return key if key is not None and dbkey.opens(folder, key) is None else None
@@ -159,12 +159,13 @@ def test_every_combination_has_its_rows_outcome_and_every_invariant_holds(
         if outcome in {Outcome.CANNOT_OPEN, Outcome.ASK}:
             assert snapshot(case) == before, where
         if pending_before is not None and keychain.value(PENDING_ACCOUNT) is None:
-            assert main_opens(case, keychain) is not None, where  # pending goes only once main opens
+            # The pending item goes only once the main item opens the history.
+            assert main_opens(case, keychain) is not None, where
         if outcome in {Outcome.OPEN, Outcome.FIRST_RUN}:
             assert result.key is not None, where
             assert main_opens(case, keychain) == result.key, where
         if not app:
-            assert keychain.writes == 0, where  # the terminal writes nothing
+            assert keychain.writes == 0, where  # The terminal writes nothing.
             assert snapshot(case) == before, where
         writes = keychain.writes
         again = dbkey.start(case, keychain, app=app)
@@ -173,10 +174,11 @@ def test_every_combination_has_its_rows_outcome_and_every_invariant_holds(
         else:
             assert again.outcome is outcome, where
         left = keychain.value(PENDING_ACCOUNT) is None and ("delete", PENDING_ACCOUNT) in keychain.calls
-        assert keychain.writes - writes <= int(left), where  # a first run leaves P; the next start clears it
+        # A first run leaves the pending item, and the next start clears it.
+        assert keychain.writes - writes <= int(left), where
         writes = keychain.writes
         dbkey.start(case, keychain, app=app)
-        assert keychain.writes == writes, where  # no loop: a third start writes nothing
+        assert keychain.writes == writes, where  # Starts never undo each other, so a third start writes nothing.
         changed = row in {"A5", "A11"}
         assert result.changed is changed, where
         for confirmed, login_start in itertools.product((True, False), repeat=2):

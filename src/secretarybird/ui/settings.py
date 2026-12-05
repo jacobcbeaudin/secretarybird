@@ -1,4 +1,4 @@
-"""The Settings page: the controls over settings.toml and the login item."""
+"""Build the Settings page, with the controls over settings.toml and the login item."""
 
 from __future__ import annotations
 
@@ -50,13 +50,13 @@ APPROVAL_LINE = "Allowed in Login Items is off."
 LOGIN_FAILED_LINE = "Open at login could not be changed."
 LOGIN_FIRST_LINE = "If Secretarybird is in Login Items already, remove it there first."
 NOT_CONNECTED = "(not connected)"
-DEFAULT_DEVICE = "default"  # the logged value for the system default microphone
+DEFAULT_DEVICE = "default"  # Value logged for the system default microphone.
 
 SHOW_IN_FINDER = "Show in Finder"
 SHOW_SETTINGS_FILE = "Show Settings File"
 KEY_MADE = "Encryption key made"
 SHOW_PREVIEWS = "Show text in Paste Recent"
-# bfloat16 is not shown to be faster
+# bfloat16 has not been shown to be faster, so its label claims only less memory.
 PRECISION_WORDS: dict[Precision, str] = {"float32": "Full", "bfloat16": "Less memory"}
 OPEN_LOG = "Open Log"
 SHOW_LOG = "Show Log in Finder"
@@ -71,11 +71,14 @@ ADVANCED = "Advanced"
 
 @dataclass(frozen=True)
 class Stepper:
-    """A number in settings.toml with a stepper and a field; the file's range is the model's."""
+    """Describe a number in settings.toml that has a stepper and a field.
+
+    The range allowed in the file comes from the settings model.
+    """
 
     name: str
     title: str
-    maximum: float  # the stepper's; a larger file value stays
+    maximum: float  # The stepper's maximum. A larger value in the file is kept.
     step: float
     decimals: int
     unit: str = "s"
@@ -95,7 +98,8 @@ MIC_WARNING = Stepper("mic_start_warning_s", "Warn if the microphone takes longe
 TYPING = Stepper("typing_wpm", "Typing speed", 150.0, 5.0, 0, "wpm")
 STEPPERS = (TAIL, LONGEST, MIC_WARNING, TYPING)
 STEPPER_LINES = {TAIL: TAIL_LINE, TYPING: TYPING_LINE}
-DECIMALS = {stepper.name: stepper.decimals for stepper in STEPPERS}  # so a 0.05 step writes 0.15, not a long float
+# Round so a 0.05 step writes 0.15, not a long float.
+DECIMALS = {stepper.name: stepper.decimals for stepper in STEPPERS}
 
 SETTINGS_EDITED = (
     "dictation_key",
@@ -108,10 +112,10 @@ SETTINGS_EDITED = (
     "menu_previews",
     "microphone",
     "typing_wpm",
-)  # restore_delay_s has no control: it is edited by hand
-LOGIN = "open_at_login"  # not in a file
+)  # restore_delay_s has no control, because it is edited by hand.
+LOGIN = "open_at_login"  # This setting is not stored in a file.
 
-# read by the running loop only at its start
+# The running loop reads these settings only when it starts.
 AFTER_START = {
     "dictation_key": "the dictation key",
     "release_tail_s": "the release tail",
@@ -131,7 +135,7 @@ def joined(names: Sequence[str]) -> str:
 
 
 def pending_line(names: Sequence[str]) -> str:
-    """One line for the settings that wait for a relaunch; "" when none do."""
+    """Return one line about the settings that wait for a relaunch, or "" when none do."""
     if not names:
         return ""
     text = joined([AFTER_START[name] for name in names])
@@ -145,7 +149,7 @@ def shown_path(path: Path) -> str:
 
 
 class Login(Protocol):
-    """`login_item.LoginItem`'s calls; each may block, so they run on the worker."""
+    """Describe the calls of `login_item.LoginItem`. Each may block, so they run on the worker."""
 
     def status(self) -> Status: ...
     def turn_on(self) -> Result: ...
@@ -153,13 +157,13 @@ class Login(Protocol):
 
 
 class KeySource(Protocol):
-    """Flags-changed events (key code, modifier flags) while the page shows."""
+    """Deliver flags-changed events (key code, modifier flags) while the page shows."""
 
     def start(self, handler: Callable[[int, int], None]) -> None: ...
     def stop(self) -> None: ...
 
 
-# runs a job off the main thread and hands `done` its result or exception on the main thread
+# A Worker runs a job off the main thread and hands `done` its result or exception on the main thread.
 type Worker = Callable[[Callable[[], object], Callable[[object], None]], None]
 WORKER_THREAD = "settings-read"
 
@@ -171,13 +175,13 @@ class Devices:
 
 
 def read_devices() -> Devices:
-    """The input devices and the default's UID; slow, so a worker's job."""
+    """Read the input devices and the default's UID. This is slow, so it runs on a worker."""
     return Devices(tuple(audio_devices.input_devices()), audio_devices.default_input_uid())
 
 
 @dataclass(frozen=True)
 class Parts:
-    """Everything the page reaches outside itself."""
+    """Hold everything the page reaches outside itself."""
 
     settings: settings.SettingsFile
     login: Login
@@ -185,22 +189,23 @@ class Parts:
     player: Player
     keys: KeySource
     devices: Callable[[], Devices] = read_devices
-    reveal: Callable[[Path], bool] = lambda _path: False  # show in Finder
+    reveal: Callable[[Path], bool] = lambda _path: False  # Shows a path in Finder.
     open_url: Callable[[str], bool] = lambda _url: False
-    page_shown: settings.Live[bool] | None = None  # while set and the app is in front, the loop ignores the key
+    # While this is set and the app is in front, the loop ignores the key.
+    page_shown: settings.Live[bool] | None = None
     data_folder: Path = store.DATA_FOLDER
     security: Security | None = None
-    unavailable: Callable[[], frozenset[str]] = frozenset  # keys.CHORDS names another app holds
-    microphone_name: Callable[[], str] = str  # the chosen input's, kept in state.json
+    unavailable: Callable[[], frozenset[str]] = frozenset  # Returns the keys.CHORDS names that another app holds.
+    microphone_name: Callable[[], str] = str  # Returns the chosen input's name, kept in state.json.
     name_microphone: Callable[[str], None] = lambda _name: None
 
 
 @dataclass(frozen=True)
 class Security:
-    """What the Security box shows and does; the key itself is never here."""
+    """Describe what the Security box shows and does. The key itself is never here."""
 
     confirmed: Callable[[], bool]
-    since: Callable[[], datetime | None]  # the Keychain item's mdat
+    since: Callable[[], datetime | None]  # The Keychain item's modification date (mdat).
     show_key: Callable[[], None]
 
 
@@ -219,14 +224,14 @@ def since_line(when: datetime | None) -> str:
 
 @dataclass(frozen=True)
 class Files:
-    """The file as last read; settings is None when it cannot be used."""
+    """Hold the file as last read. `settings` is None when the file cannot be used."""
 
     settings: settings.Settings | None
     settings_problem: str
 
 
 def read_files(settings_file: Path) -> Files:
-    """Read the file on the writer's worker; a file that cannot be used is never written."""
+    """Read the file on the writer's worker. A file that cannot be used is never written."""
     try:
         return Files(settings.parse(tomlfile.read(settings_file).text), "")
     except (tomlfile.TomlFileError, settings.SettingsError) as error:
@@ -235,13 +240,13 @@ def read_files(settings_file: Path) -> Files:
 
 @dataclass
 class SettingsModel:
-    """The page in plain Python. Main thread only; `changed` asks the view to draw."""
+    """Model the page in plain Python, on the main thread only. `changed` asks the view to draw."""
 
     parts: Parts
     files: Files | None = None
-    busy: set[str] = field(default_factory=set)  # a control stays off until its write answers
-    message: str = ""  # Reloaded, or why the last change was not saved
-    candidate: keys.Modifier | None = None  # a chosen key not yet confirmed by a press
+    busy: set[str] = field(default_factory=set)  # A control stays off until its write answers.
+    message: str = ""  # Says the file was reloaded, or why the last change was not saved.
+    candidate: keys.Modifier | None = None  # A chosen key that a press has not confirmed yet.
     held: bool = False
     devices: Devices | None = None
     login: Switch | None = None
@@ -250,7 +255,7 @@ class SettingsModel:
     changed: Callable[[], None] = lambda: None
 
     def shown(self) -> None:
-        """Read the file, the devices and the login item; start the key test; set the flag."""
+        """Read the file, the devices and the login item, start the key test and set the flag."""
         if self.parts.page_shown is not None:
             self.parts.page_shown.set(True)
         self.parts.keys.start(self.key_event)
@@ -259,7 +264,7 @@ class SettingsModel:
         self.parts.worker(self.parts.login.status, self._login_read)
 
     def hidden(self) -> None:
-        """Stop the key test, clear the flag, drop an unconfirmed key."""
+        """Stop the key test, clear the flag and drop an unconfirmed key."""
         self.parts.keys.stop()
         if self.parts.page_shown is not None:
             self.parts.page_shown.set(False)
@@ -304,15 +309,15 @@ class SettingsModel:
 
     @property
     def current(self) -> settings.Settings:
-        """The file's values, or the running loop's until the file is usable."""
+        """Return the file's values, or the running loop's until the file is usable."""
         return self.file_settings or self.parts.settings.launched
 
     def problem(self) -> str:
-        """Why the file's controls are off, or ""."""
+        """Return why the file's controls are off, or ""."""
         return "" if self.files is None else self.files.settings_problem
 
     def enabled(self, name: str) -> bool:
-        """Whether a control can be used: its file usable and no write of it waiting."""
+        """Return whether a control can be used, meaning its file is usable and no write of it is waiting."""
         if name in self.busy or self.files is None:
             return False
         if name in SETTINGS_EDITED:
@@ -322,7 +327,7 @@ class SettingsModel:
         return True
 
     def pending(self) -> list[str]:
-        """The settings whose file value differs from the running loop's."""
+        """Return the settings whose file value differs from the running loop's."""
         values = self.file_settings
         if values is None:
             return []
@@ -332,7 +337,7 @@ class SettingsModel:
         return name in self.pending()
 
     def key_shown(self) -> keys.Modifier:
-        """The chosen key waiting for its press, else the file's."""
+        """Return the chosen key that is waiting for its press, or else the file's key."""
         values = self.file_settings
         return self.candidate or (
             values.dictation_key if values is not None else self.parts.settings.launched.dictation_key
@@ -345,7 +350,7 @@ class SettingsModel:
         return FN_LINE if self.key_shown() == "fn" else ""
 
     def microphone_choices(self) -> list[tuple[str, str]]:
-        """The popup's (title, UID) pairs, with a chosen input that is not connected kept by its stored name."""
+        """Return the popup's (title, UID) pairs. A chosen input that is not connected keeps its stored name."""
         devices = self.devices or Devices()
         default = audio_devices.find(devices.inputs, devices.default_uid or "")
         system = audio_devices.SYSTEM_DEFAULT
@@ -357,7 +362,7 @@ class SettingsModel:
         return choices
 
     def choose_key(self, name: str) -> None:
-        """A key chosen in the popup; nothing is written until the key test sees it held."""
+        """Take a key chosen in the popup. Nothing is written until the key test sees it held."""
         key = keys.modifier(name)
         if key is None:
             raise ValueError(f"no key named {name}")
@@ -367,9 +372,9 @@ class SettingsModel:
         self.changed()
 
     def key_event(self, keycode: int, flags: int) -> None:
-        """Light the keycap; confirm a chosen key on its press."""
+        """Light the keycap, and confirm a chosen key when it is pressed."""
         key = DICTATION_KEYS[self.key_shown()]
-        # another key's event leaves it held while its side-blind flag is set
+        # An event for another key leaves this key held while its side-blind flag is set.
         held = bool(flags & key.mask) if keycode == key.keycode else self.held and bool(flags & key.poll_mask)
         if held == self.held:
             return
@@ -379,7 +384,7 @@ class SettingsModel:
         self.changed()
 
     def set_setting(self, name: str, value: object) -> None:
-        """A settings.toml value from an Advanced control."""
+        """Write a settings.toml value from an Advanced control."""
         stepper = next((s for s in STEPPERS if s.name == name), None)
         if name not in SETTINGS_EDITED or name == "dictation_key" or (name not in AFTER_START and stepper is None):
             raise ValueError(f"the page does not edit {name}")
@@ -404,7 +409,7 @@ class SettingsModel:
         self._write_app("menu_previews", {"menu_previews": on}, on)
 
     def choose_microphone(self, uid: str) -> None:
-        """A microphone chosen by its UID, "" for the system default."""
+        """Choose a microphone by its UID, or "" for the system default."""
         if uid == self.current.microphone:
             return
         devices = self.devices or Devices()
@@ -461,7 +466,7 @@ class SettingsModel:
         self._write(name, {name: value}, value)
 
     def _write_app(self, name: str, changes: dict[str, object], logged: object) -> None:
-        """An app-only setting, written at once unless its control is off or nothing changed."""
+        """Write an app-only setting at once, unless its control is off or nothing changed."""
         if self.enabled(name) and any(getattr(self.current, key) != value for key, value in changes.items()):
             self._write(name, changes, logged)
 
@@ -502,7 +507,7 @@ class SettingsModel:
 
 
 def _loggable(value: object) -> bool | int | float | str:
-    """A value `ui.settings_changed` may carry: never a path or a device name."""
+    """Return a value that `ui.settings_changed` may carry, which is never a path or a device name."""
     if isinstance(value, bool | int | float):
         return value
     text = str(value)
@@ -511,7 +516,7 @@ def _loggable(value: object) -> bool | int | float | str:
 
 
 class LocalFlags:
-    """Flags-changed events to this app's own windows, through a local NSEvent monitor (no grant needed)."""
+    """Watch flags-changed events to this app's own windows through a local NSEvent monitor, which needs no grant."""
 
     def __init__(self) -> None:
         self._monitor: Any = None
@@ -533,13 +538,13 @@ class LocalFlags:
             self._monitor = None
 
 
-CONTROL_MIN_PT = 180.0  # so a long device name does not push the label out
+CONTROL_MIN_PT = 180.0  # Keeps a long device name from pushing the label out.
 FIELD_PT = 64.0
 PATH_STYLE = Style.CALLOUT
 
 
 class SBSettingsTarget(AppKit.NSObject):
-    """Every control's target."""
+    """Act as the target of every control."""
 
     page: SettingsPage
 
@@ -591,7 +596,7 @@ class SBSettingsTarget(AppKit.NSObject):
 
 
 def _row(title: str, *controls: Any, description: str = "", lines: Sequence[Any] = ()) -> Any:
-    """`design.row` with any live lines under it."""
+    """Build a `design.row` with any live lines under it."""
     line = design.row(title, description, *controls)
     if not lines:
         return line
@@ -624,7 +629,7 @@ def _popup(target: Any, action: str, title: str) -> Any:
 
 
 def _fill(popup: Any, choices: Sequence[tuple[str, str]], chosen: str) -> None:
-    """The popup's items, rebuilt only when the choices changed: a redraw runs on every key press."""
+    """Fill the popup, rebuilding its items only when the choices changed, because a redraw runs on every key press."""
     held = [(str(item.title()), str(item.representedObject())) for item in popup.itemArray()]
     if held != [(title, value) for title, value in choices]:
         popup.removeAllItems()
@@ -644,7 +649,7 @@ class _Number:
 
 
 class SettingsPage(Page):
-    """The thin view: builds the controls once and draws the model into them."""
+    """Thin view that builds the controls once and draws the model into them."""
 
     def __init__(self, model: SettingsModel, shell: Shell) -> None:
         self.model, self.shell = model, shell
@@ -689,7 +694,7 @@ class SettingsPage(Page):
             self.model.set_login(on=on)
         elif name == "pill":
             self.model.set_setting("pill", on)
-        self.draw()  # a refused change puts the switch back
+        self.draw()  # Redraw so a refused change puts the switch back.
 
     def stepped(self, name: str, value: float) -> None:
         self.model.set_setting(name, value)
@@ -745,7 +750,7 @@ class SettingsPage(Page):
         self.lines["key_since"].setStringValue_(since_line(security.since()))
 
     def _security(self) -> list[Any]:
-        """The Security box: the recovery key's state and the key's age."""
+        """Build the Security box, which shows the recovery key's state and the key's age."""
         t = self.target
         state = design.label("", Style.BODY)
         since = design.label("", Style.BODY, secondary=True)
@@ -761,7 +766,7 @@ class SettingsPage(Page):
         return [design.section("Security"), box]
 
     def _shortcuts(self) -> list[Any]:
-        """The dictation key and the global shortcuts, read only, in keycaps."""
+        """Show the dictation key and the global shortcuts in keycaps, read only."""
         key = keys.name_of(self.model.parts.settings.launched.dictation_key)
         dictate = design.keycap(key.symbol, key.spoken)
         hold = design.label(HOLD, Style.CALLOUT, secondary=True)
@@ -836,7 +841,7 @@ class SettingsPage(Page):
         show_log = design.button(SHOW_LOG, t, "showLog:")
         self.controls |= {"reveal_settings": reveal, "open_log": log, "show_log": show_log}
         self.lines["report"] = report = _line(REPORT_LINE)
-        rows = [  # two rows, so the path and the buttons fit the narrowest window
+        rows = [  # Use two rows so the path and the buttons fit the narrowest window.
             design.horizontal([path, design.spacer(), reveal], spacing=SPACE_S),
             design.horizontal([design.spacer(), log, show_log], spacing=SPACE_S),
             report,
@@ -866,7 +871,7 @@ class SettingsPage(Page):
             control.setMaxValue_(stepper.maximum)
             control.setIncrement_(stepper.step)
             control.setValueWraps_(False)
-            control.setAutorepeat_(False)  # one write per click
+            control.setAutorepeat_(False)  # Write once per click.
             control.setTarget_(t)
             control.setAction_("stepped:")
             control.setAccessibilityLabel_(stepper.title)
@@ -969,6 +974,6 @@ class SettingsPage(Page):
 
 
 def page_factory(parts: Parts) -> PageFactory:
-    """The shell's factory for this page."""
+    """Return the shell's factory for this page."""
 
     return lambda shell: SettingsPage(SettingsModel(parts), shell)

@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-# the evaluation's 30 terms and their sounds like forms
+# The evaluation's 30 terms and their "sounds like" forms.
 TERMS: dict[str, tuple[str, ...]] = {
     "IM": ("I M",),
     "400 IM": ("four hundred I M",),
@@ -71,8 +71,8 @@ TERMS: dict[str, tuple[str, ...]] = {
     "LoRA": ("laura",),
 }
 
-# Parakeet's greedy text for each term sentence, and the term that must appear; four names were renamed
-# afterwards (Lyrebird, Weaverbird, SlideCast, Kowalczyk), keeping the shape of what Parakeet heard
+# Parakeet's greedy text for each term sentence, and the term that must appear. Four names were changed
+# afterwards (Lyrebird, Weaverbird, SlideCast, Kowalczyk), but each keeps the shape of what Parakeet heard.
 RECALL: list[tuple[str, str]] = [
     ("My best event is the IM, I swim at every meet.", "IM"),
     ("Today I swam the 400 I am in 5 minutes flat.", "400 IM"),
@@ -164,7 +164,7 @@ RECALL: list[tuple[str, str]] = [
     ("Whisper flow was slower at the 90th percentile.", "Wispr"),
     ("Ask Claude to review the pull request.", "Claude"),
     ("Train a LoRa adapter on the new data.", "LoRA"),
-    # Parakeet's greedy text for each near-miss sentence: none may change
+    # Parakeet's greedy text for each near-miss sentence. None of them may change.
 ]
 NEAR_MISS: list[str] = [
     "I am going to the store after lunch.",
@@ -217,12 +217,12 @@ NEAR_MISS: list[str] = [
     "Post the results in the channel.",
 ]
 
-LATENCY_RUNS = 20  # passes over the evaluation texts when timing apply
-LATENCY_P50_MS = 1.0  # generous: measured median 0.03 ms
+LATENCY_RUNS = 20  # Passes over the evaluation texts when timing `apply`.
+LATENCY_P50_MS = 1.0  # Generous, since the measured median is 0.03 ms.
 LATENCY_P90_MS = 5.0
 
 
-HELD_BACK = ("README", "Wispr", "LoRA")  # their sounds like is an ordinary phrase
+HELD_BACK = ("README", "Wispr", "LoRA")  # Their "sounds like" form is an ordinary phrase.
 
 
 def eval_dictionary(allowed: Callable[[str], bool] = lambda _: False) -> Dictionary:
@@ -230,7 +230,7 @@ def eval_dictionary(allowed: Callable[[str], bool] = lambda _: False) -> Diction
 
 
 def has(term: str, text: str) -> bool:
-    """The term, case-sensitive, as a whole word."""
+    """Return whether `text` contains the term, case-sensitive, as a whole word."""
     return re.search(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", text) is not None
 
 
@@ -242,7 +242,7 @@ def test_the_evaluation_set_is_the_synthetic_one() -> None:
     assert len(RECALL) == 90
     assert len(NEAR_MISS) == 48
     assert {term for _, term in RECALL} == set(TERMS)
-    assert sum(has(term, text) for text, term in RECALL) == 28  # greedy with no dictionary: 28/90
+    assert sum(has(term, text) for text, term in RECALL) == 28  # Greedy decoding with no dictionary gets 28 of 90.
 
 
 def test_a_missing_file_is_the_empty_dictionary(tmp_path: Path) -> None:
@@ -256,7 +256,7 @@ def test_the_loops_holder_parses_only_a_changed_file_tells_each_new_reason_once_
 ) -> None:
     file = tmp_path / "dictionary.toml"
     current = Current(DictionaryFile(file))
-    assert current.read() == (EMPTY, None)  # no file: the empty dictionary, nothing to tell
+    assert current.read() == (EMPTY, None)  # With no file, the dictionary is empty and there is nothing to report.
     parsed: list[str] = []
     real_parse = dictionary.parse
     monkeypatch.setattr(dictionary, "parse", lambda text: parsed.append(text) or real_parse(text))
@@ -264,11 +264,12 @@ def test_the_loops_holder_parses_only_a_changed_file_tells_each_new_reason_once_
     file.write_text(encode(good))
     assert current.read() == (good, None)
     assert current.read() == (good, None)
-    assert len(parsed) == 1  # the same bytes are not parsed again
-    assert "_keys" in vars(current.store.dictionary)  # ready to apply: built at the read
+    assert len(parsed) == 1  # The same bytes are not parsed again.
+    assert "_keys" in vars(current.store.dictionary)  # The keys are built at the read, so it is ready to apply.
     file.write_text("version = 2\n")
-    assert current.read() == (good, f"{file}: version must be 1")  # the last good one, and why
-    assert current.read() == (good, None)  # told once
+    # The last good dictionary, and why the file did not load.
+    assert current.read() == (good, f"{file}: version must be 1")
+    assert current.read() == (good, None)  # The reason is reported once.
     monkeypatch.setattr(dictionary, "parse", lambda _text: (_ for _ in ()).throw(RecursionError()))
     file.write_text("[[term]]\n")
     assert current.read() == (good, f"{file}: could not be read (RecursionError)")
@@ -293,7 +294,7 @@ def test_the_file_round_trips_through_encode_and_parse(tmp_path: Path) -> None:
 def test_the_schema() -> None:
     text = 'version = 1\n\n[[term]]\nwritten = "400 IM"\nheard = ["former IM", "four hundred I M"]\n'
     assert parse(text).terms == (Term("400 IM", ("former IM", "four hundred I M")),)
-    assert parse('[[term]]\nwritten = "NeMo"\n').terms == (Term("NeMo"),)  # the other keys are optional
+    assert parse('[[term]]\nwritten = "NeMo"\n').terms == (Term("NeMo"),)  # The other keys are optional.
     assert parse('[[term]]\nwritten = "Linear"\nreplace_common = true\n').terms == (
         Term("Linear", replace_common=True),
     )
@@ -362,7 +363,7 @@ def test_a_save_writes_the_whole_file_privately(tmp_path: Path) -> None:
     assert file.read_text() == encode(saved.dictionary)
     assert file.stat().st_mode & 0o777 == private.PRIVATE_FILE_MODE
     assert file.parent.stat().st_mode & 0o777 == private.PRIVATE_DIR_MODE
-    assert [p.name for p in file.parent.iterdir()] == ["dictionary.toml"]  # no temporary file left
+    assert [p.name for p in file.parent.iterdir()] == ["dictionary.toml"]  # No temporary file is left behind.
 
 
 def test_a_save_reloads_a_hand_edit_and_reapplies_the_one_change(tmp_path: Path) -> None:
@@ -381,8 +382,8 @@ def test_a_save_reloads_a_hand_edit_and_reapplies_the_one_change(tmp_path: Path)
 def test_form_of_names_the_sounds_like_form_a_change_came_from() -> None:
     term = Term("README", ("read me", "redmi"))
     assert dictionary.form_of(term, "Read  me") == "read me"
-    assert dictionary.form_of(term, "red mi") == "redmi"  # a form of one word, heard run apart
-    assert dictionary.form_of(term, "readme") is None  # the written form itself: casing
+    assert dictionary.form_of(term, "red mi") == "redmi"  # A one-word form, heard as separate words.
+    assert dictionary.form_of(term, "readme") is None  # The written form itself is only a casing fix.
     assert dictionary.form_of(Term("NeMo"), "Nemo") is None
 
 
@@ -406,7 +407,7 @@ COMMENT = re.compile(r"#.*")
 
 
 def saved_text(tmp_path: Path, change: Callable[[Dictionary], Dictionary], text: str = COMMENTED) -> str:
-    """The file after one save of `change`."""
+    """Return the file's text after one save of `change`."""
     file = tmp_path / "dictionary.toml"
     file.write_text(text)
     store = DictionaryFile(file)
@@ -441,11 +442,12 @@ def test_an_edit_changes_only_its_own_lines(tmp_path: Path) -> None:
 
 def test_a_removed_term_takes_the_comments_above_it_and_an_undo_puts_them_back(tmp_path: Path) -> None:
     text = saved_text(tmp_path, lambda d: dictionary.remove(d, "400 IM"))
-    assert comments(text) == ["# my terms", "# the app", "# python"]  # the next terms' comments stay with them
+    # The comments of the following terms stay with them.
+    assert comments(text) == ["# my terms", "# the app", "# python"]
     original = parse(COMMENTED)
-    back = saved_text(tmp_path, lambda _d: original, text)  # Undo: the term back where it was
+    back = saved_text(tmp_path, lambda _d: original, text)  # Undo puts the term back where it was.
     assert [t.written for t in parse(back).terms] == ["400 IM", "Linear", "pytest"]
-    assert comments(back) == ["# my terms", "# the app", "# python"]  # its own comments went with it
+    assert comments(back) == ["# my terms", "# the app", "# python"]  # The removed term's own comments left with it.
 
 
 def test_removing_terms_apart_keeps_the_comments_of_the_one_left(tmp_path: Path) -> None:
@@ -455,13 +457,13 @@ def test_removing_terms_apart_keeps_the_comments_of_the_one_left(tmp_path: Path)
 
 def test_removing_the_last_term_keeps_the_comments_at_the_end_of_the_file(tmp_path: Path) -> None:
     text = saved_text(tmp_path, lambda d: dictionary.remove(d, "pytest"), COMMENTED + "# end of file notes\n")
-    assert comments(text) == [*comments(COMMENTED)[:-1], "# end of file notes"]  # "# python" went with its term
+    assert comments(text) == [*comments(COMMENTED)[:-1], "# end of file notes"]  # "# python" left with its term.
     assert text.endswith("replace_common = true  # the app\n\n# end of file notes\n")
 
 
 def test_a_commented_file_the_edit_cannot_handle_is_refused_and_left_as_it_is(tmp_path: Path) -> None:
     file = tmp_path / "dictionary.toml"
-    text = '# mine\nterm = [{written = "400 IM"}]\n'  # an inline array of tables: no [[term]] header
+    text = '# mine\nterm = [{written = "400 IM"}]\n'  # An inline array of tables has no [[term]] header.
     file.write_text(text)
     store = DictionaryFile(file)
     store.reload()
@@ -573,7 +575,8 @@ def test_tier_2_takes_the_sounds_like_the_spaced_and_the_joined_forms() -> None:
     assert apply(d, "I swam the 400 im today.").text == "I swam the 400 IM today."
     assert apply(d, "Add it to decode greedy.").text == "Add it to decode_greedy."
     assert apply(d, "I swam the former IM.").changes == (Change(11, 20, "former IM", "400 IM", 2),)
-    assert apply(check([Term("FastAPI")]), "a fast A P I app").text == "a FastAPI app"  # a term of one word only
+    # This also works for a term that is only one word.
+    assert apply(check([Term("FastAPI")]), "a fast A P I app").text == "a FastAPI app"
 
 
 def test_the_longest_run_wins_and_a_run_never_crosses_punctuation() -> None:
@@ -608,9 +611,9 @@ def test_the_word_list_is_ordinary_english_and_ships_with_its_licence() -> None:
 def test_ordinary() -> None:
     assert ordinary(("read", "me"))
     assert ordinary(("two", "hundred"))
-    assert ordinary(("400",))  # a numeral is ordinary text
+    assert ordinary(("400",))  # A numeral counts as ordinary text.
     assert not ordinary(("former", "im"))
-    assert not ordinary(("i", "m"))  # a spelled letter is not a word
+    assert not ordinary(("i", "m"))  # A spelled-out letter is not a word.
 
 
 def test_a_casing_term_for_an_ordinary_word_is_held_until_allowed() -> None:
@@ -619,7 +622,7 @@ def test_a_casing_term_for_an_ordinary_word_is_held_until_allowed() -> None:
     assert all(guarded(t) for t in d.terms)
     d = set_replace_common(d, "Linear", replace_common=True)
     assert apply(d, "the linear issue on two pages").text == "the Linear issue on two pages"
-    assert guarded(d.terms[0])  # still shown as Held, with Allow ticked
+    assert guarded(d.terms[0])  # The term is still shown as Held, with Allow ticked.
     assert d.terms[0].replace_common
 
 
@@ -632,8 +635,8 @@ def test_a_casing_term_that_is_not_ordinary_applies_at_once() -> None:
 def test_an_ordinary_sounds_like_is_held_until_allowed() -> None:
     d = check([Term("README", ("read me",)), Term("400 IM", ("former IM",))])
     assert apply(d, "Read me the first line.").text == "Read me the first line."
-    assert apply(d, "I swam the former IM.").text == "I swam the 400 IM."  # "IM" is not ordinary
-    assert apply(d, "Update the readme.").text == "Update the README."  # casing of a word that is not ordinary
+    assert apply(d, "I swam the former IM.").text == "I swam the 400 IM."  # "IM" is not ordinary.
+    assert apply(d, "Update the readme.").text == "Update the README."  # A casing fix for a word that is not ordinary.
     assert guarded(d.terms[0])
     assert not guarded(d.terms[1])
     d = set_replace_common(d, "README", replace_common=True)
@@ -650,7 +653,7 @@ def test_a_joined_term_of_ordinary_words_is_held_until_allowed() -> None:
 
 
 def test_a_joined_term_heard_as_short_ordinary_words_is_held() -> None:
-    d = check([Term("README")])  # a casing fix saved from "read me": no sounds like
+    d = check([Term("README")])  # A casing fix saved from "read me", with no "sounds like" form.
     assert guarded(d.terms[0])
     assert apply(d, "Read me the first line.").text == "Read me the first line."
     assert apply(d, "Update the readme.").text == "Update the README."
@@ -658,14 +661,14 @@ def test_a_joined_term_heard_as_short_ordinary_words_is_held() -> None:
         apply(set_replace_common(d, "README", replace_common=True), "Read me the first line.").text
         == "README the first line."
     )
-    assert guarded(Term("NeMo"))  # "ne mo" is two ordinary words: held, like "read me"
-    assert not guarded(Term("uv"))  # "u v" is two spelled letters, not words
+    assert guarded(Term("NeMo"))  # "ne mo" is two ordinary words, so it is held like "read me".
+    assert not guarded(Term("uv"))  # "u v" is two spelled-out letters, not words.
     assert not guarded(Term("IM"))
-    assert apply(check([Term("FastAPI")]), "a fast A P I app").text == "a FastAPI app"  # "p" is not a word
+    assert apply(check([Term("FastAPI")]), "a fast A P I app").text == "a FastAPI app"  # "p" is not a word.
 
 
 def runs_of(term: Term) -> set[str]:
-    """Every run of words that could match `term`, with each split of a one-word key."""
+    """Return every run of words that could match `term`, including each split of a one-word key."""
     keys = [dictionary.words(term.written), *(dictionary.words(f) for f in term.heard)]
     keys.append(("".join(dictionary.words(term.written)),))
     runs = {" ".join(key) for key in keys}
@@ -678,7 +681,7 @@ def runs_of(term: Term) -> set[str]:
 
 
 def skipped(term: Term) -> bool:
-    """Whether Allow off leaves some run that Allow on replaces."""
+    """Return whether turning Allow off leaves some run that Allow on would replace."""
     off, on = check([replace(term, replace_common=False)]), check([replace(term, replace_common=True)])
     texts = [f"say {variant} now" for run in runs_of(term) for variant in (run.lower(), run.upper())]
     return any(apply(off, text).text != apply(on, text).text for text in texts)
@@ -748,8 +751,9 @@ def test_add_sounds_like_grows_a_term_or_makes_one() -> None:
     assert d.terms == (Term("400 IM", ("former IM",)),)
     d = add_heard(d, "400 IM", "four hundred I M")
     assert d.terms == (Term("400 IM", ("former IM", "four hundred I M")),)
-    assert add_heard(d, "400 IM", "Former  im").terms == d.terms  # the same form is not added twice
-    assert add_heard(EMPTY, "FastAPI", "Fast API").terms == (Term("FastAPI"),)  # case and spaces only
+    assert add_heard(d, "400 IM", "Former  im").terms == d.terms  # The same form is not added twice.
+    # A form that differs only in case and spaces is not added.
+    assert add_heard(EMPTY, "FastAPI", "Fast API").terms == (Term("FastAPI"),)
 
 
 def test_add_sounds_like_is_at_most_fix_max_words() -> None:
@@ -777,31 +781,32 @@ def near_misses_edited(d: Dictionary) -> int:
 
 def test_with_every_entry_allowed_the_evaluations_recall_and_nine_near_miss_edits() -> None:
     d = eval_dictionary(lambda _: True)
-    assert recall(d) == 72  # tiers 1 and 2, every sounds like, 72/90
-    assert near_misses_edited(d) == 9  # 9/48, all from README, Wispr and LoRA
+    assert recall(d) == 72  # Tiers 1 and 2 with every "sounds like" form give 72 of 90.
+    assert near_misses_edited(d) == 9  # 9 of 48, all from README, Wispr and LoRA.
     assert near_misses_edited(eval_dictionary(lambda written: written in HELD_BACK)) == 9
 
 
 def test_the_guard_as_the_evaluation_ran_it_edits_no_near_miss_and_keeps_the_recall() -> None:
     d = eval_dictionary(lambda written: written not in HELD_BACK)
-    assert near_misses_edited(d) == 0  # 0/48
-    # 66, not the evaluation's 68: this guard also holds the casing of an ordinary word ("lora")
+    assert near_misses_edited(d) == 0  # 0 of 48.
+    # This is 66, not the evaluation's 68, because this guard also holds the casing of an ordinary word ("lora").
     assert recall(d) == 66
     lost = [text for text, term in RECALL if term == "LoRA" and not has(term, apply(d, text).text)]
     lora, laura = "Train a LoRa adapter on the new data.", "Train a Laura adapter on the new data."
-    assert lost == [lora, laura, lora]  # the evaluation's run lost the "Laura" one too: its sounds like is held
+    # The evaluation's run also lost the "Laura" sentence, because its "sounds like" form is held.
+    assert lost == [lora, laura, lora]
 
 
 def test_with_nothing_allowed_no_near_miss_is_edited() -> None:
     d = eval_dictionary()
     assert near_misses_edited(d) == 0
-    assert recall(d) == 44  # casing of non-ordinary words and forms with a non-ordinary word only
+    assert recall(d) == 44  # Only casing of non-ordinary words and forms containing a non-ordinary word apply.
 
 
 def test_apply_is_fast() -> None:
     d = eval_dictionary()
     texts = [text for text, _ in RECALL] + NEAR_MISS
-    for text in texts:  # warm the caches
+    for text in texts:  # Warm the caches.
         apply(d, text)
     ms = []
     for _ in range(LATENCY_RUNS):

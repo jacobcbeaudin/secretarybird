@@ -1,4 +1,4 @@
-"""Stand-in grants for the Permissions page demo; nothing asks macOS."""
+"""Provide fake permission grants for the Permissions page demo, so the demo never asks macOS."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ DEMO_APP = "Secretarybird.app"
 
 
 class DemoGrants:
-    """Grants in memory that a click turns on; each action is printed."""
+    """Keep grants in memory. A click turns a grant on, and each action prints a line."""
 
     def __init__(self) -> None:
         self.on = {Grant.MICROPHONE: True, Grant.ACCESSIBILITY: False, Grant.INPUT_MONITORING: True}
@@ -51,7 +51,7 @@ class DemoGrants:
 
 
 def demo_page(folder: Path) -> PageFactory:
-    """The page on stand-in grants, with an empty bundle folder in `folder`."""
+    """Return the Permissions page backed by fake grants, with an empty app bundle created in `folder`."""
     app = folder / DEMO_APP
     app.mkdir(exist_ok=True)
     grants = DemoGrants()

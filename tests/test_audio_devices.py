@@ -15,13 +15,13 @@ if TYPE_CHECKING:
 
 _files = support.only_tmp_files
 
-# real device names hold a curly apostrophe
+# Real device names contain a curly apostrophe.
 IPHONE = "Alex’s iPhone Microphone"  # noqa: RUF001
 
 
 @dataclass
 class StandIn:
-    """Core Audio as a table: per device id, its strings, numbers and input channels."""
+    """Stand in for Core Audio with tables of each device id's strings, numbers and input channels."""
 
     strings: dict[tuple[int, str], str] = field(default_factory=dict)
     numbers: dict[tuple[int, str], int] = field(default_factory=dict)
@@ -49,7 +49,7 @@ def device(core: StandIn, ident: int, uid: str, name: str, transport: str, chann
 
 def mac() -> StandIn:
     core = StandIn()
-    device(core, 72, "BuiltInSpeakerDevice", "MacBook Pro Speakers", "bltn", 0)  # an output: left out
+    device(core, 72, "BuiltInSpeakerDevice", "MacBook Pro Speakers", "bltn", 0)  # An output device, which is left out.
     device(core, 80, "BuiltInMicrophoneDevice", "MacBook Pro Microphone", "bltn", 1)
     device(core, 91, "56352CE8-06BC-44EC-B328-157300000003", IPHONE, "ccwd", 1)
     device(core, 95, "AA-BB:input", "AirPods Pro", "blue", 1)
@@ -80,7 +80,8 @@ def test_a_device_whose_uid_cannot_be_read_is_left_out_and_no_default_is_none() 
 def test_names_match_portaudios_exactly_and_the_first_of_two_wins() -> None:
     portaudio = [IPHONE, "MacBook Pro Microphone", "Desk Mic", "Desk Mic"]
     assert audio_devices.portaudio_index(IPHONE, portaudio) == 0
-    assert audio_devices.portaudio_index("Alex's iPhone Microphone", portaudio) is None  # a straight apostrophe
+    # This name has a straight apostrophe.
+    assert audio_devices.portaudio_index("Alex's iPhone Microphone", portaudio) is None
     assert audio_devices.portaudio_index("macbook pro microphone", portaudio) is None
     assert audio_devices.portaudio_index("Desk Mic", portaudio) == 2
 
@@ -129,7 +130,7 @@ def test_the_watch_reads_at_launch_on_its_worker_and_again_after_each_change() -
     wait_for_reads(watch, 1)
     assert [d.name for d in watch.devices()][:2] == ["MacBook Pro Microphone", IPHONE]
     assert watch.default_uid() == "BuiltInMicrophoneDevice"
-    core.numbers[SYSTEM_OBJECT, audio_devices.DEFAULT_INPUT] = 95  # the AirPods became the default
+    core.numbers[SYSTEM_OBJECT, audio_devices.DEFAULT_INPUT] = 95  # The AirPods became the default.
     assert listener.changed is not None
     listener.changed()
     wait_for_reads(watch, 2)
@@ -161,7 +162,7 @@ def test_a_failed_read_keeps_the_last_list_and_is_logged_by_its_type_only() -> N
 
 
 def test_the_real_listener_registers_on_core_audio_and_comes_off_again() -> None:
-    """A property listener on the system object asks for no permission."""
+    """Check that a property listener on the system object asks for no permission."""
     listener = audio_devices.CoreAudioListener()
     assert listener.start(lambda: None)
     listener.stop()

@@ -33,13 +33,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-SENTINEL = "ZEBRA-QUARTZ-SENTINEL"  # the dictated text
-CHANGED = "Zebra-QUARTZ-SENTINEL"  # the sentinel after the dictionary's "Zebra" term
-CLIPBOARD = "OTTER-BASALT-SENTINEL"  # the clipboard before the dictation
-MICROPHONE = "HERON-FLINT-SENTINEL"  # the input device's name
+SENTINEL = "ZEBRA-QUARTZ-SENTINEL"  # The dictated text.
+CHANGED = "Zebra-QUARTZ-SENTINEL"  # The sentinel after the dictionary's "Zebra" term applies.
+CLIPBOARD = "OTTER-BASALT-SENTINEL"  # The clipboard's contents before the dictation.
+MICROPHONE = "HERON-FLINT-SENTINEL"  # The input device's name.
 LEVELS = {"debug", "info", "warning", "error", "exception", "critical"}
-TINY_LIMIT_S = 0.05  # a watchdog limit that trips at once in these tests
-SLOW_S = 0.3  # a stand-in call that outlasts TINY_LIMIT_S
+TINY_LIMIT_S = 0.05  # A watchdog limit that trips at once in these tests.
+SLOW_S = 0.3  # A stand-in call takes this long, which outlasts TINY_LIMIT_S.
 
 
 def tone(seconds: float) -> np.ndarray:
@@ -48,7 +48,7 @@ def tone(seconds: float) -> np.ndarray:
 
 
 class Path_:
-    """One dictation on stand-ins; `run` dictates once."""
+    """Set up one dictation on stand-ins. `run` dictates once."""
 
     def __init__(self, folder: Path) -> None:
         self.out, self.clock, self.keys, self.mic, self.clipboard = stand_ins(tone(5.0), lambda _s: SENTINEL)
@@ -82,7 +82,7 @@ def pasted(p: Path_, _mp: pytest.MonkeyPatch) -> None:
 
 
 def copied(p: Path_, _mp: pytest.MonkeyPatch) -> None:
-    p.desktop(own_bundle_id=EDITOR.bundle_id)  # "itself is frontmost": copied
+    p.desktop(own_bundle_id=EDITOR.bundle_id)  # Secretarybird "itself is frontmost", so the text is copied.
     p.run()
 
 
@@ -114,7 +114,7 @@ def ctrl_c(p: Path_, _mp: pytest.MonkeyPatch) -> None:
     interrupts = Interrupts()
 
     def stopped(_samples: np.ndarray) -> str:
-        interrupts.stop()  # a stop during the model call: it lands just after, with the text back
+        interrupts.stop()  # A stop during the model call lands just after it, once the text is back.
         return SENTINEL
 
     p.out = replace(p.out, transcribe=stopped, check_stop=interrupts.check, shield=interrupts.shield)
@@ -143,7 +143,7 @@ def close_hangs(p: Path_, mp: pytest.MonkeyPatch) -> None:
 
 def raises_in_dictate(p: Path_, mp: pytest.MonkeyPatch) -> None:
     def broken(_clipboard: object, text: str, *_args: object, **_kwargs: object) -> None:
-        raise RuntimeError(f"the paste broke on {text}")  # the text in a local and in the message
+        raise RuntimeError(f"the paste broke on {text}")  # The text is in a local and in the message.
 
     mp.setattr(paste.Clipboard, "paste", broken)
     p.run()
@@ -155,7 +155,7 @@ def indicator_raises(p: Path_, _mp: pytest.MonkeyPatch) -> None:
     class Telling:
         def show(self, state: State) -> None:
             if state is State.REST and entries:
-                raise ValueError(repr(entries[0]))  # the entry's repr: no text in it
+                raise ValueError(repr(entries[0]))  # The entry's repr has no text in it.
 
         def level(self, value: float) -> None:
             pass
@@ -168,7 +168,8 @@ def indicator_raises(p: Path_, _mp: pytest.MonkeyPatch) -> None:
 
     p.out = replace(p.out, indicator=Telling(), track=lambda entry: entries.append(entry) if entry else None)
     p.run()
-    p.out = replace(p.out, indicator=Guarded(Telling()))  # the pill as the tool wraps it: off after a line
+    # Wrap the pill as the tool does, which turns it off after a line.
+    p.out = replace(p.out, indicator=Guarded(Telling()))
     p.run()
 
 
@@ -184,7 +185,7 @@ def tag_raises(p: Path_, _mp: pytest.MonkeyPatch) -> None:
 
 def crash_after_the_text(p: Path_, _mp: pytest.MonkeyPatch) -> None:
     def broken(kept: dict[str, Any], _flac: bytes | None) -> BaseException | None:
-        raise ValueError(f"cannot keep {kept['text']}")  # raised, not returned: it ends the dictation's thread
+        raise ValueError(f"cannot keep {kept['text']}")  # Raised, not returned, so it ends the dictation's thread.
 
     p.out = replace(p.out, save=broken)
     worker = threading.Thread(target=p.run, name="dictation")
@@ -197,7 +198,7 @@ def nothing(*_args: object) -> None:
 
 
 def stand_in_session(**given: Any) -> app.Session:
-    """A session whose parts do nothing but those given."""
+    """Make a session whose parts do nothing, except those given."""
     parts: dict[str, Any] = {f.name: nothing for f in fields(app.Parts)} | given
     return app.Session(app.Parts(**parts))
 
@@ -208,8 +209,8 @@ def quit_cut_off(p: Path_, _mp: pytest.MonkeyPatch) -> None:
     blocked = p.folder / "a file"
     blocked.parent.mkdir(parents=True, exist_ok=True)
     blocked.write_text("")
-    session.current, session.saver = entry, Saver(blocked, support.TEST_KEY)  # not a folder: the save fails
-    logs.scrub.texts = (SENTINEL,)  # the dictation was in flight
+    session.current, session.saver = entry, Saver(blocked, support.TEST_KEY)  # `blocked` is a file, so the save fails.
+    logs.scrub.texts = (SENTINEL,)  # The dictation was in flight.
     session.wind_down(late=True)
     logs.scrub.texts = ()
 
@@ -217,11 +218,12 @@ def quit_cut_off(p: Path_, _mp: pytest.MonkeyPatch) -> None:
 def dictionary_changes(p: Path_, _mp: pytest.MonkeyPatch) -> None:
     terms = dictionary.check([dictionary.Term("Zebra", replace_common=True)])
     p.out = replace(p.out, dictionary=lambda: (terms, None))
-    p.desktop(own_bundle_id=EDITOR.bundle_id)  # copied: the terminal shows the pasted text under its line
+    # The text is copied, so the terminal shows the pasted text under its line.
+    p.desktop(own_bundle_id=EDITOR.bundle_id)
     p.run()
 
     def broken(kept: dict[str, Any], _flac: bytes | None) -> BaseException | None:
-        raise ValueError(f"cannot keep {kept['text']} pasted as {CHANGED}")  # both texts, in a crash line
+        raise ValueError(f"cannot keep {kept['text']} pasted as {CHANGED}")  # The crash line carries both texts.
 
     p.out = replace(p.out, save=broken)
     worker = threading.Thread(target=p.run, name="dictation")
@@ -229,7 +231,7 @@ def dictionary_changes(p: Path_, _mp: pytest.MonkeyPatch) -> None:
     worker.join()
 
 
-KEY_SENTINEL = Key(bytes.fromhex("5ec2e7" * 10 + "5ec3"))  # no form of it may be in a line
+KEY_SENTINEL = Key(bytes.fromhex("5ec2e7" * 10 + "5ec3"))  # No form of this key may appear in a line.
 
 
 def key_forms(key: Key) -> list[str]:
@@ -238,7 +240,7 @@ def key_forms(key: Key) -> list[str]:
 
 
 def key_paths(p: Path_, mp: pytest.MonkeyPatch) -> None:
-    """Key events: create, restore, promote, Keychain error, copy."""
+    """Log the key events: create, restore, promote, Keychain error and copy."""
     folder, other = p.folder / "history", Key(bytes(range(32)))
     mp.setattr(Key, "new", classmethod(lambda _cls: KEY_SENTINEL))
     keychain = FakeKeychain()
@@ -258,7 +260,7 @@ def key_paths(p: Path_, mp: pytest.MonkeyPatch) -> None:
 
 
 def window_paths(p: Path_, _mp: pytest.MonkeyPatch) -> None:
-    """A page error that holds the text, and History's Copy with and without the loop."""
+    """Raise a page error that holds the text, and run History's Copy with and without the loop."""
 
     def look_up() -> None:
         raise KeyError(SENTINEL)
@@ -293,7 +295,7 @@ PATHS = [
     key_paths,
     window_paths,
 ]
-SHOWN = f"{logs.TEXT_INDENT}{SENTINEL}"  # the one line allowed the text: under a dictation not pasted
+SHOWN = f"{logs.TEXT_INDENT}{SENTINEL}"  # The only line allowed the text, under a dictation that was not pasted.
 
 
 def run_every_path(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -317,17 +319,18 @@ def test_no_line_on_any_path_holds_the_dictated_text_or_the_earlier_clipboard(
     lines = out.splitlines()
     shown = [n for n, line in enumerate(lines) if SENTINEL in line]
     assert all(lines[n] == SHOWN for n in shown)
-    assert all(lines[n - 1].startswith(("copied: ", "failed: ")) for n in shown)  # right under its head line
-    # terminal mode scrubs messages; app mode writes none
+    assert all(lines[n - 1].startswith(("copied: ", "failed: ")) for n in shown)  # Right under its head line.
+    # Terminal mode scrubs messages, and app mode writes none.
     assert (logs.SCRUBBED in out) is (mode is Mode.TERMINAL)
     changed = [line for line in lines if CHANGED in line]
-    assert all(line == f"{logs.TEXT_INDENT}{CHANGED}" for line in changed)  # the pasted text: only under its line
+    # The pasted text appears only under its line.
+    assert all(line == f"{logs.TEXT_INDENT}{CHANGED}" for line in changed)
     if mode is Mode.TERMINAL:
-        assert shown  # each dictation that was copied or failed after the text, under its line
+        assert shown  # Each dictation that was copied, or failed after the text, shows it under its line.
         assert changed
         return
     assert shown == changed == []
-    events = {json.loads(line)["event"] for line in lines}  # every line is JSON
+    events = {json.loads(line)["event"] for line in lines}  # Every line is JSON.
     assert {"dictation", "crash", "hang", "ui.error", "pill.failed", "history.write_failed"} <= events
 
 
@@ -376,7 +379,7 @@ def test_no_mode_uses_the_console_renderer(mode: Mode) -> None:
 
 
 class Odd:
-    """A value no line expects."""
+    """Stand in for a value that no line expects."""
 
 
 @pytest.mark.parametrize("event", sorted(logs.LINES))
@@ -442,7 +445,7 @@ def test_a_hang_whose_line_cannot_be_logged_still_exits(monkeypatch: pytest.Monk
 
 
 def logged_events() -> set[str]:
-    """Every event a log call in src/ or tools/ names."""
+    """Return every event that a log call in src/ or tools/ names."""
     found: set[str] = set()
     demos = [path.read_text() for path in sorted((support.REPO / "tools").rglob("*.py"))]
     for source in [*support.sources().values(), *demos]:
@@ -796,7 +799,8 @@ def test_the_scrub_blanks_both_texts_the_model_text_and_the_pasted_text() -> Non
     logs.scrub.texts = ("ship the former IM fix", "ship the 400 IM fix")
     line = logs.scrub('model "ship the former IM fix" pasted ship the 400 IM fix.')
     assert line == f'model "{logs.SCRUBBED}" pasted {logs.SCRUBBED}.'
-    logs.scrub.texts = ("the read me", "fix the read me now")  # one holds the other: the longer goes whole
+    # One text holds the other, so the longer one is scrubbed whole.
+    logs.scrub.texts = ("the read me", "fix the read me now")
     assert logs.scrub("fix the read me now") == logs.SCRUBBED
 
 
@@ -806,7 +810,7 @@ def test_a_short_text_is_not_scrubbed() -> None:
 
 
 class Closable:
-    """A microphone whose close logs lines."""
+    """Stand in for a microphone whose close logs lines."""
 
     closed = False
 
@@ -971,4 +975,4 @@ def test_a_start_that_stops_names_its_step(tmp_path: Path) -> None:
 def test_the_checks_run_on_stand_ins_logs_no_line_of_its_own(said: Callable[[], list[str]]) -> None:
     entry = standins.dictate_clip(tone(1.0), lambda _s: "Hello.", lambda: None, Settings())
     assert entry.outcome == "pasted"
-    assert said() == []  # the check's own `dictation` result line reports it
+    assert said() == []  # The check's own `dictation` result line reports it.

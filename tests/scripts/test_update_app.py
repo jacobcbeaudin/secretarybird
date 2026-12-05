@@ -1,4 +1,4 @@
-"""update-app against a scratch repository and worktree, with a stand-in pixi."""
+"""Test update-app against a scratch repository and worktree, with a stand-in pixi."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def commit(repo: Path, files: dict[str, str]) -> str:
 
 @pytest.fixture
 def scratch(tmp_path: Path) -> tuple[Path, Path]:
-    """A repository on main, and an app worktree detached at its first commit."""
+    """Make a repository on main, and an app worktree detached at its first commit."""
     repo, worktree = tmp_path / "repo", tmp_path / "app"
     repo.mkdir()
     git(repo, "init", "--quiet", "--initial-branch", "main")
@@ -72,7 +72,7 @@ def test_a_lock_change_installs_and_a_packaging_change_builds(scratch: tuple[Pat
     ran = Ran()
     update_app.update(worktree, ran, lambda _line: None)
     assert ran.calls == [(update_app.INSTALL, worktree)]
-    assert update_app.INSTALL[-1] == "--locked"  # the app's env is pixi.lock's, never a fresh solve
+    assert update_app.INSTALL[-1] == "--locked"  # The app's env comes from pixi.lock, never from a fresh solve.
     commit(repo, {"packaging/launcher.swift": "two\n"})
     ran = Ran()
     update_app.update(worktree, ran, lambda _line: None)
@@ -84,7 +84,7 @@ def test_a_version_bump_builds(scratch: tuple[Path, Path]) -> None:
     commit(repo, {"pyproject.toml": 'version = "0.2.0"\n'})
     ran = Ran()
     update_app.update(worktree, ran, lambda _line: None)
-    assert ran.calls == [(update_app.BUILD, worktree)]  # the app's version is baked into Info.plist
+    assert ran.calls == [(update_app.BUILD, worktree)]  # The app's version is baked into Info.plist.
 
 
 def test_a_failed_install_puts_head_back_so_the_next_run_installs(scratch: tuple[Path, Path]) -> None:
@@ -128,6 +128,6 @@ def test_a_git_directory_set_by_a_hook_or_a_rebase_never_redirects_it(
 ) -> None:
     repo, worktree = scratch
     head = commit(repo, {"src/a.py": "two\n"})
-    monkeypatch.setenv("GIT_DIR", str(repo / ".git"))  # as git sets it for a hook
+    monkeypatch.setenv("GIT_DIR", str(repo / ".git"))  # Git sets it like this for a hook.
     assert update_app.update(worktree, Ran(), lambda _line: None) == 0
     assert git(worktree, "rev-parse", "HEAD") == head

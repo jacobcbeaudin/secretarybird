@@ -1,6 +1,7 @@
-"""Update your app worktree to main: check out, then install and rebuild only when needed.
+"""Update your app worktree to main, then install and rebuild only when needed.
 
-Usage: pixi run update-app [-- --worktree PATH]. Quit Secretarybird first; refuses on uncommitted changes.
+Usage: pixi run update-app [-- --worktree PATH]. Quit Secretarybird first. The script refuses to run when the
+worktree has uncommitted changes.
 """
 
 from __future__ import annotations
@@ -15,18 +16,19 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-APP_WORKTREE = Path(__file__).resolve().parents[1].parent / "secretarybird-app"  # beside the main checkout
+APP_WORKTREE = Path(__file__).resolve().parents[1].parent / "secretarybird-app"  # It sits beside the main checkout.
 BRANCH = "main"
 LOCK_FILE = "pixi.lock"
 PACKAGING = "packaging/"
-PYPROJECT = "pyproject.toml"  # its version is baked into Info.plist
-INSTALL = ("pixi", "reinstall", "--locked")  # pixi.lock exactly; install keeps a wheel whose version did not change
+PYPROJECT = "pyproject.toml"  # Its version is baked into Info.plist.
+# Reinstall from pixi.lock exactly, because install keeps a wheel whose version did not change.
+INSTALL = ("pixi", "reinstall", "--locked")
 BUILD = ("pixi", "run", "build-app")
 EX_REFUSED = 1
-INHERITED = ("GIT_", "PIXI_", "CONDA_")  # inherited, these point git or pixi at another repository
+INHERITED = ("GIT_", "PIXI_", "CONDA_")  # If inherited, these point git or pixi at another repository.
 QUIT_FIRST = "Quit Secretarybird before this update, and open it again after."
 
-type Run = Callable[[Sequence[str], Path], None]  # runs a command in a folder, raises on failure
+type Run = Callable[[Sequence[str], Path], None]  # Run a command in a folder and raise on failure.
 
 
 def own_environment() -> dict[str, str]:
@@ -44,7 +46,7 @@ def run_in(argv: Sequence[str], folder: Path) -> None:
 
 
 def update(worktree: Path, run: Run = run_in, say: Callable[[str], None] = print) -> int:
-    """Check `worktree` out at main, then install and build only for what changed."""
+    """Check out `worktree` at main, then install and build only for what changed."""
     say(QUIT_FIRST)
     if git(worktree, "status", "--porcelain"):
         say(f"Refused: {worktree} has uncommitted changes. Nothing was changed.")
@@ -72,7 +74,7 @@ def update(worktree: Path, run: Run = run_in, say: Callable[[str], None] = print
             else:
                 say(f"Skipped `{' '.join(argv)}`: nothing it needs changed.")
     except BaseException:
-        git(worktree, "checkout", "--quiet", "--detach", before)  # so the next run tries again
+        git(worktree, "checkout", "--quiet", "--detach", before)  # Go back so the next run tries again.
         raise
     say("Done. Open Secretarybird again.")
     return 0

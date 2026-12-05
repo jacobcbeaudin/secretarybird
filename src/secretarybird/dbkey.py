@@ -18,21 +18,25 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 KEY_ACCOUNT = "secretarybird.db"
-PENDING_ACCOUNT = "secretarybird.db pending"  # written by key rotation in 0.1.0
-REPLACED_ACCOUNT = "secretarybird.db replaced"  # the main value a restore replaced; never read by the app
+PENDING_ACCOUNT = "secretarybird.db pending"  # Key rotation in 0.1.0 wrote this account.
+REPLACED_ACCOUNT = "secretarybird.db replaced"  # Holds the main value that a restore replaced. The app never reads it.
 KEY_BYTES = 32
 GROUP_CHARS = 4
-CHECK_CHARS = 4  # the last group: base32(sha256(key))
-BODY_CHARS = 52  # base32 of 32 bytes, unpadded
+CHECK_CHARS = 4  # The last group is base32(sha256(key)).
+BODY_CHARS = 52  # Length of 32 bytes in unpadded base32.
 GROUPS_PER_LINE = 7
-LOOKALIKES = str.maketrans({"0": "O", "1": "I", "8": "B"})  # digits not in base32, read as letters
+# Read digits that base32 lacks as the letters they look like.
+LOOKALIKES = str.maketrans({"0": "O", "1": "I", "8": "B"})
 FINGERPRINT_CONTEXT = b"secretarybird confirmed"
-FINGERPRINT_BYTES = 4  # short, so it says nothing useful about the key
+FINGERPRINT_BYTES = 4  # Kept short so it says nothing useful about the key.
 
 
 @dataclass(frozen=True)
 class Key:
-    """The history's 32-byte key in memory; its hex goes only to the pragma and the Keychain, never to a log."""
+    """Hold the history's 32-byte key in memory.
+
+    Its hex goes only to the pragma and the Keychain, never to a log.
+    """
 
     raw: bytes = field(repr=False)
 
@@ -50,7 +54,7 @@ class Key:
         return self.raw.hex()
 
     def recovery(self) -> str:
-        """Base32 of the key plus a checksum, in dashed groups of four."""
+        """Return the key in base32 plus a checksum, in dashed groups of four."""
         body = base64.b32encode(self.raw).decode("ascii").rstrip("=")
         check = base64.b32encode(hashlib.sha256(self.raw).digest()).decode("ascii")[:CHECK_CHARS]
         chars = body + check
@@ -65,12 +69,12 @@ class Key:
 
 
 def canonical(text: str) -> str:
-    """Typed text as recovery key characters."""
+    """Normalize typed text to recovery key characters."""
     return re.sub(r"[^A-Z2-7]", "", text.upper().translate(LOOKALIKES))
 
 
 def parse(text: str) -> Key | None:
-    """The key a typed recovery key stands for; None for a typo."""
+    """Return the key that a typed recovery key encodes, or None for a typo."""
     chars = canonical(text)
     if len(chars) != BODY_CHARS + CHECK_CHARS:
         return None
@@ -80,13 +84,14 @@ def parse(text: str) -> Key | None:
     except ValueError:
         return None
     key = Key(raw)
-    if len(raw) != KEY_BYTES or canonical(key.recovery()) != chars:  # also catches the 52nd character's spare bit
+    # Re-encoding also catches a wrong spare bit in the 52nd character.
+    if len(raw) != KEY_BYTES or canonical(key.recovery()) != chars:
         return None
     return key
 
 
 def fingerprint(key: Key) -> str:
-    """Hash prefix of a confirmed key, for state.json."""
+    """Return a short hash prefix of a confirmed key to store in state.json."""
     return hashlib.sha256(FINGERPRINT_CONTEXT + key.raw).digest()[:FINGERPRINT_BYTES].hex()
 
 
@@ -104,11 +109,11 @@ STATUS_NAMES = {
 @dataclass(frozen=True)
 class Item:
     value: str = field(repr=False)
-    modified: datetime | None = None  # the item's mdat
+    modified: datetime | None = None  # The item's modification date (mdat).
 
 
 class KeychainError(Exception):
-    """A failed Keychain call: the status, never a value."""
+    """Report a failed Keychain call. The error carries the status, never a value."""
 
     def __init__(self, status: int) -> None:
         self.status = status
@@ -126,7 +131,7 @@ class Keychain(Protocol):
 class Outcome(StrEnum):
     OPEN = "open"
     FIRST_RUN = "first_run"
-    ASK = "ask"  # no Keychain key opens the history
+    ASK = "ask"  # No key in the Keychain opens the history.
     CANNOT_OPEN = "cannot_open"
 
 
@@ -141,8 +146,8 @@ NOT_A_KEY = "The Keychain item is not a Secretarybird encryption key."
 class Started:
     outcome: Outcome
     key: Key | None = None
-    reason: str = ""  # cannot open: why, and what to do
-    changed: bool = False  # key was created or promoted, so a saved recovery key may be stale
+    reason: str = ""  # For CANNOT_OPEN, why the history cannot open and what to do.
+    changed: bool = False  # True when the key was created or promoted, so a saved recovery key may be stale.
     since: datetime | None = None
 
 
@@ -161,7 +166,7 @@ def history_failed(error: BaseException) -> Started:
 
 
 def opens(folder: Path, key: Key) -> BaseException | None:
-    """None when `key` opens the history read-only, else the error."""
+    """Return None if `key` opens the history read-only, otherwise return the error."""
     try:
         store.probe(folder, key)
     except (store.Error, store.SchemaError, OSError) as error:
@@ -174,7 +179,10 @@ def not_a_database(error: BaseException) -> bool:
 
 
 def start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
-    """Decide how the history opens; never raises. With `app=False` it never writes the Keychain or a file."""
+    """Decide how the history opens, without raising.
+
+    With `app=False` it never writes to the Keychain or to a file.
+    """
     try:
         return _start(folder, keychain, app=app)
     except KeychainError as error:
@@ -189,7 +197,8 @@ def _start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
     main_key = Key.from_hex(main.value) if main is not None else None
     db, wal = store.db_path(folder), store.wal_path(folder)
     if not db.exists():
-        if wal.exists() and wal.stat().st_size:  # a read-only reader leaves an empty one
+        # A read-only reader leaves an empty WAL, so only a non-empty one is a leftover.
+        if wal.exists() and wal.stat().st_size:
             return cannot(LEFTOVER_WAL)
         if not app:
             return cannot(OPEN_THE_APP_ONCE)
@@ -221,12 +230,15 @@ def _start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
 
 
 def first_run(folder: Path, keychain: Keychain, main: Item | None, main_key: Key | None) -> Started:
-    """Make the key if there is none (add-only, read back), then the history."""
+    """Create the key if there is none, then create the history.
+
+    A new key is only added, never written over an existing item, and is read back to check it.
+    """
     changed = main_key is None
     since = main.modified if main is not None else None
     if main_key is None:
         made = Key.new()
-        keychain.add(KEY_ACCOUNT, made.hex())  # add-only: never overwrite an item the read missed
+        keychain.add(KEY_ACCOUNT, made.hex())  # Only add, so an item that the read missed is never overwritten.
         back = keychain.read(KEY_ACCOUNT)
         if back is None or back.value != made.hex():
             return cannot(
@@ -247,7 +259,7 @@ def clear_pending(keychain: Keychain) -> None:
 
 
 def promoted(keychain: Keychain, main: Item | None, key: Key) -> Started:
-    """Make the pending key, which opens the history, the main item."""
+    """Promote the pending key, which opens the history, to the main item."""
     if main is None:
         keychain.add(KEY_ACCOUNT, key.hex())
     else:
@@ -270,11 +282,11 @@ class Restored(StrEnum):
 class Restore:
     result: Restored
     key: Key | None = None
-    error: str = ""  # the error's name
+    error: str = ""  # Name of the error.
 
 
 def restore(folder: Path, keychain: Keychain, typed: str) -> Restore:
-    """Put a recovery key back in the Keychain, only once it opens the history."""
+    """Put a recovery key back in the Keychain, but only after checking that it opens the history."""
     key = parse(typed)
     if key is None:
         return done(Restore(Restored.TYPO))
@@ -299,7 +311,7 @@ def restore(folder: Path, keychain: Keychain, typed: str) -> Restore:
 
 
 def keep(keychain: Keychain, value: str) -> None:
-    """Keep the main value a restore replaces, as one extra item."""
+    """Save the main value that a restore replaces in one extra Keychain item."""
     if keychain.read(REPLACED_ACCOUNT) is None:
         keychain.add(REPLACED_ACCOUNT, value)
     else:
@@ -312,7 +324,7 @@ def done(restored: Restore) -> Restore:
 
 
 def show_recovery(started: Started, confirmed: str, *, login_start: bool) -> bool:
-    """Whether the recovery window opens."""
+    """Return whether the recovery window should open."""
     if started.key is None or started.outcome not in {Outcome.OPEN, Outcome.FIRST_RUN}:
         return False
     return confirmed != fingerprint(started.key) and (not login_start or started.changed)

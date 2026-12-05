@@ -18,7 +18,7 @@ from secretarybird.keys import (
 
 RIGHT_OPTION = DICTATION_KEYS["right_option"]
 HELD = OPTION | RIGHT_OPTION.mask
-POSTED = (0, -1)  # the combined session state and a private state, which pasting apps post from
+POSTED = (0, -1)  # The combined session state and a private state, which apps that paste post from.
 
 
 def event(event_type: int, keycode: int, flags: int, source: int = HID_SYSTEM_STATE) -> KeyKind | None:
@@ -39,7 +39,7 @@ def test_left_option_is_another_key() -> None:
 @pytest.mark.parametrize("source", POSTED)
 def test_events_posted_by_software_are_ignored(source: int) -> None:
     assert event(FLAGS_CHANGED, RIGHT_OPTION.keycode, HELD, source) is None
-    assert event(KEY_DOWN, 0x09, 0, source) is None  # another tool's Cmd+V is not a chord
+    assert event(KEY_DOWN, 0x09, 0, source) is None  # Another tool's Cmd+V is not a chord.
 
 
 def test_a_letter_while_held_is_a_chord_and_its_release_means_nothing() -> None:
@@ -86,7 +86,7 @@ def test_every_key_has_its_three_names() -> None:
     assert keys.NAMES["right_control"].spoken == "Right Control"
     assert keys.NAMES["left_shift"].popup == "Left ⇧ (Shift)"
     assert keys.NAMES["fn"] == keys.KeyName("Fn", "Fn", "Fn")
-    assert not any("⌥" in n.spoken or "⌘" in n.spoken for n in keys.NAMES.values())  # VoiceOver gets words
+    assert not any("⌥" in n.spoken or "⌘" in n.spoken for n in keys.NAMES.values())  # VoiceOver gets words.
 
 
 def test_a_key_the_table_lacks_is_named_by_its_own_words() -> None:
@@ -98,7 +98,7 @@ def test_a_key_the_table_lacks_is_named_by_its_own_words() -> None:
     [
         (("command",), "v", "⌘V"),
         (("control", "option"), "v", "⌃⌥V"),
-        (("option", "control"), "c", "⌃⌥C"),  # always in macOS's order, whatever order it is given in
+        (("option", "control"), "c", "⌃⌥C"),  # Always in macOS's order, whatever order the modifiers are given in.
         (("command", "shift"), "g", "⇧⌘G"),
         (("command",), ".", "⌘."),
     ],

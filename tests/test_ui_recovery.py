@@ -21,7 +21,7 @@ KEY = Key(bytes(range(32)))
 
 
 class Seen:
-    """Records copies, fingerprints written and closes."""
+    """Record copies, written fingerprints and closes."""
 
     def __init__(self, *, copies: bool = True) -> None:
         self.copies, self.copied, self.confirmed, self.closed = copies, [], [], 0
@@ -123,7 +123,7 @@ def test_the_restore_window_puts_the_key_back_through_dbkey(tmp_path: Path) -> N
 def test_the_recovery_window_builds_offscreen_out_of_capture_and_forgets_the_key_when_closed() -> None:
     seen = Seen()
     window = recovery.RecoveryWindow(RecoveryModel(KEY, seen.actions()))
-    assert not window.shown  # never shown: it gates nothing
+    assert not window.shown  # The window is never shown, because it gates nothing.
     assert window.window.sharingType() == AppKit.NSWindowSharingNone
     assert not window.window.isRestorable()
     assert str(window.key.stringValue()) == "\n".join(KEY.recovery_lines())
@@ -174,10 +174,10 @@ def test_the_buttons_sit_at_their_own_widths_with_the_default_last() -> None:
     saved = row.arrangedSubviews()[-1]
     assert str(saved.keyEquivalent()) == "\r"
     window.window.contentView().layoutSubtreeIfNeeded()
-    assert saved.frame().size.width < row.frame().size.width / 2  # its own width, not the window's
+    assert saved.frame().size.width < row.frame().size.width / 2  # The button has its own width, not the window's.
     window.close()
     actions = RestoreActions(lambda _typed: Restore(Restored.TYPO), lambda _key: None, lambda: None, lambda: "")
     restore = recovery.RestoreWindow(RestoreModel(actions))
     rows = [v for v in restore.window.contentView().arrangedSubviews() if v.isKindOfClass_(AppKit.NSStackView)]
-    assert button_titles(rows[-1]) == ["Start Over…", "Quit", "Restore"]  # Start Over leads; Restore is last
+    assert button_titles(rows[-1]) == ["Start Over…", "Quit", "Restore"]  # Start Over leads and Restore is last.
     restore.close()

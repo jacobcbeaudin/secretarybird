@@ -15,7 +15,7 @@ from tests.support import FakeKeychain
 
 _files = support.only_tmp_files
 
-REPO = Path(__file__).resolve().parents[1]  # the child imports tests from here
+REPO = Path(__file__).resolve().parents[1]  # The child process imports tests from here.
 OLD = Key(bytes(range(32)))
 NEW = Key(bytes(range(50, 82)))
 ROWS = 30
@@ -25,7 +25,10 @@ DIED = 9
 
 
 class Stop(FakeKeychain):
-    """The stand-in Keychain, stopped (exit in a child, else a raise) before or after its `nth` (call, account)."""
+    """Stop the stand-in Keychain before or after its `nth` (call, account).
+
+    In a child process it stops by exiting, and otherwise by raising.
+    """
 
     def __init__(self, path: Path | None, stop: tuple[str, str, str, int], *, exits: bool, **kwargs: object) -> None:
         super().__init__(path, **kwargs)  # ty: ignore[invalid-argument-type]
@@ -72,14 +75,14 @@ class Stop(FakeKeychain):
 
 
 MAIN, PENDING = KEY_ACCOUNT, PENDING_ACCOUNT
-# crash points in a 0.1.0 rotation
+# Crash points in a 0.1.0 rotation.
 STEPS = {
     "C1": ("after", "add", MAIN, 1),
-    "C2": ("after", "read", MAIN, 2),  # the read-back
+    "C2": ("after", "read", MAIN, 2),  # The read-back.
     "P1": ("after", "update", MAIN, 1),
     "P2": ("after", "delete", PENDING, 1),
-    "X1": ("before", "read", MAIN, 1),  # after the probe, before any write
-    "X2": ("after", "add", MAIN, 1),  # no main item: the restore adds it
+    "X1": ("before", "read", MAIN, 1),  # After the probe, before any write.
+    "X2": ("after", "add", MAIN, 1),  # There is no main item, so the restore adds it.
     "X3": ("after", "delete", PENDING, 1),
 }
 
@@ -140,7 +143,7 @@ def child(folder: Path, keychain: Path, sequence: str, *extra: str) -> subproces
 
 
 def recovered(folder: Path, keychain: FakeKeychain, kept: list[tuple[str, bytes]]) -> dbkey.Started:
-    """The next start after the fault: open with the main item, no pending one, every row there."""
+    """Check the next start after the fault: it opens with the main item, no pending item, and every row there."""
     started = dbkey.start(folder, keychain, app=True)
     assert started.outcome in {Outcome.OPEN, Outcome.FIRST_RUN}, started
     assert started.key is not None
@@ -175,11 +178,14 @@ def test_a_crash_at_any_creation_step_leaves_a_start_that_builds_or_opens(tmp_pa
 def test_a_failure_at_a_creation_step_leaves_a_start_that_builds_or_opens(tmp_path: Path, stop: str) -> None:
     keychain = Stop(None, STEPS[stop], exits=False)
     assert dbkey.start(tmp_path, keychain, app=True).outcome is Outcome.CANNOT_OPEN
-    recovered(tmp_path, keychain, [])  # its stop is past: the next start runs through
+    recovered(tmp_path, keychain, [])  # Its stop is already past, so the next start runs through.
 
 
 def stopped_rotation(tmp_path: Path) -> tuple[Path, Path, list[tuple[str, bytes]]]:
-    """A 0.1.0 rotation crashed after the rekey: the history uses NEW, the main Keychain item is still OLD."""
+    """Set up a 0.1.0 rotation that crashed after the rekey.
+
+    The history uses NEW, but the main Keychain item is still OLD.
+    """
     folder, keychain_file = tmp_path / "data", tmp_path / "keychain.json"
     kept = history(folder, NEW)
     FakeKeychain(keychain_file, items={KEY_ACCOUNT: OLD.hex(), PENDING_ACCOUNT: NEW.hex()})
@@ -210,7 +216,7 @@ def test_a_stop_at_any_restore_step_asks_again_or_opens(tmp_path: Path, stop: st
     else:
         dbkey.restore(folder, Stop(keychain_file, STEPS[stop], exits=False), OLD.recovery())
     keychain = FakeKeychain(keychain_file)
-    if dbkey.start(folder, keychain, app=True).outcome is Outcome.ASK:  # nothing was written yet
+    if dbkey.start(folder, keychain, app=True).outcome is Outcome.ASK:  # Nothing was written yet.
         assert stop == "X1"
         assert dbkey.restore(folder, keychain, OLD.recovery()).result is dbkey.Restored.OK
     assert recovered(folder, keychain, kept).key == OLD

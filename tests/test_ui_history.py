@@ -72,10 +72,10 @@ def item(text: str, fixes: tuple[Correction, ...] = (), ident: str = "d-1") -> u
 
 
 def answer_now(work: Callable[[], object], done: Callable[[object], None]) -> None:
-    """A worker that runs each job at once on the calling thread."""
+    """Act as a worker that runs each job at once on the calling thread."""
     try:
         result = work()
-    except Exception as error:  # handed on, as the real workers do
+    except Exception as error:  # Pass the exception on, as the real workers do.
         result = error
     done(result)
 
@@ -222,7 +222,7 @@ def test_a_dictation_finished_while_open_goes_on_top_and_one_during_a_read_is_no
     assert [i.id for i in model.items] == ["b", "a"]
     model.dictated(dictation("c", "newest"))
     assert [i.id for i in model.items] == ["c", "b", "a"]
-    assert model.selected == "b"  # the selection the user had stays
+    assert model.selected == "b"  # The user's selection stays.
 
 
 def test_drop_forgets_every_text() -> None:
@@ -241,7 +241,7 @@ def test_the_row_and_detail_words() -> None:
     pasted = item("one")
     assert (ui_history.badge(copied), ui_history.badge(pasted)) == ("Copied", "")
     assert ui_history.meta_line(copied) == "Copied: the app changed."
-    assert ui_history.meta_line(pasted) == "Pasted into Slack"  # its release-to-paste time stays in the log
+    assert ui_history.meta_line(pasted) == "Pasted into Slack"  # Its release-to-paste time stays in the log.
     assert ui_history.detail_header(pasted) == ("Slack", f"Fri 27 Nov, {ui_history.row_time(NOW)} · 1 word")
     assert ui_history.row_time(None) == ""
     undated = ui_history.make_item(Dictation("u", None, "Notes", "", "pasted", "", "two words"), (), "No date")
@@ -260,7 +260,7 @@ def test_the_fix_hint_shows_with_no_words_selected_and_hides_with_some(tmp_path:
     assert s.page.fix_hint.isHidden()
     empty = stand(tmp_path / "empty", [])
     empty.page.draw_buttons()
-    assert empty.page.fix_hint.isHidden()  # no dictation open: nothing to fix
+    assert empty.page.fix_hint.isHidden()  # With no dictation open, there is nothing to fix.
 
 
 def test_a_day_row_draws_no_rule_and_a_dictations_row_is_the_tables_own(tmp_path: Path) -> None:
@@ -292,25 +292,26 @@ def test_utf16_offsets_round_trip_around_characters_outside_the_basic_plane() ->
     assert [ui_history.to_utf16(text, i) for i in range(len(text) + 1)] == [0, 1, 3, 4, 5, 6, 7, 8, 9]
     for index in range(len(text) + 1):
         assert ui_history.from_utf16(text, ui_history.to_utf16(text, index)) == index
-    assert ui_history.from_utf16(text, 2) == 2  # inside the pair: the next character
+    assert ui_history.from_utf16(text, 2) == 2  # An offset inside the surrogate pair maps to the next character.
 
 
 def test_a_selection_snaps_to_whole_words_and_maps_to_the_models_text() -> None:
     fixed = item("the engine dot pie file is former IM", (Correction("d-1", 11, 18, "dot pie", ".py"),))
     shown = fixed.fixed.text
     assert shown == "the engine .py file is former IM"
-    start = shown.index("ormer")  # a part of a word
+    start = shown.index("ormer")  # Start inside a word.
     found = fix_target(fixed, start, start + len("ormer I"))
     assert isinstance(found, Target)
     assert found.heard == "former IM"
-    assert fixed.dictation.text[found.start : found.end] == "former IM"  # model offsets, after the shorter fix
+    # Offsets into the model's text, after the shorter fix.
+    assert fixed.dictation.text[found.start : found.end] == "former IM"
     assert (found.shown_start, found.shown_end) == (shown.index("former"), len(shown))
 
 
 def test_a_caret_or_punctuation_opens_nothing_and_says_nothing() -> None:
     plain = item("Hello, world.")
     assert fix_target(plain, 3, 3) == Refused()
-    assert fix_target(plain, 5, 6) == Refused()  # ", " holds no word
+    assert fix_target(plain, 5, 6) == Refused()  # ", " holds no word.
 
 
 def test_more_than_six_words_or_a_corrected_span_are_refused_with_a_reason() -> None:
@@ -330,7 +331,7 @@ def draft_for(text: str, heard: str, wanted: str) -> FixDraft:
 def test_a_casing_only_fix_is_a_term_of_its_own_with_no_sounds_like() -> None:
     draft = draft_for("I use nemo daily", "nemo", "NeMo")
     assert draft.casing_only
-    assert draft.guard_title(dictionary.EMPTY) == GUARD_HEARD  # "nemo" is not ordinary, but "ne mo" is held
+    assert draft.guard_title(dictionary.EMPTY) == GUARD_HEARD  # "nemo" is not ordinary, but "ne mo" is held.
     assert draft.change(dictionary.EMPTY).terms == (Term("NeMo"),)
 
 
@@ -340,7 +341,7 @@ def test_a_casing_fix_of_an_ordinary_word_offers_everywhere_off_and_saves_a_held
     assert not draft.replace_common
     held = draft.change(dictionary.EMPTY)
     assert held.terms == (Term("Linear", replace_common=False),)
-    assert dictionary.apply(held, "open linear now").text == "open linear now"  # the guard holds it
+    assert dictionary.apply(held, "open linear now").text == "open linear now"  # The guard leaves it unchanged.
     draft.replace_common = True
     assert draft.change(dictionary.EMPTY).terms == (Term("Linear", replace_common=True),)
 
@@ -391,7 +392,7 @@ def test_the_base_rate_counts_the_past_dictations_the_entry_would_change() -> No
     assert found.count == 2
     assert [m.after for m in found.shown] == ["the 400 IM fix", "400 IM again, and 400 IM"]
     held = ui_history.matches(Term("README", ("read me",)), texts)
-    assert held.count == 0  # the guard holds ordinary words until the user allows them
+    assert held.count == 0  # The guard leaves ordinary words unchanged until the user allows them.
     assert ui_history.matches(Term("README", ("read me",), replace_common=True), texts).count == 1
     many = ui_history.matches(Term("x1", ("former IM",)), ["former IM " + "word " * 20] * 9)
     assert many.count == 9
@@ -414,7 +415,7 @@ def test_a_save_writes_the_dictionary_then_the_correction(tmp_path: Path) -> Non
     assert ui_history.save_fix(terms, reader(tmp_path), text, draft) is True
     assert terms.reload().terms == (Term("400 IM", ("former IM",)),)
     assert reader(tmp_path).corrections().items == (draft.correction(),)
-    assert ui_history.save_fix(terms, reader(tmp_path), text, draft) is False  # not new
+    assert ui_history.save_fix(terms, reader(tmp_path), text, draft) is False  # The fix is not new.
 
 
 def test_a_fix_keeps_the_dictionarys_comments(tmp_path: Path) -> None:
@@ -450,7 +451,7 @@ def test_a_correction_that_no_longer_fits_changes_neither_file(tmp_path: Path) -
 
 
 def test_the_table_enables_a_menu_item_it_does_not_handle(tmp_path: Path) -> None:
-    # NSTableView has no validateMenuItem: of its own, so asking it raised while AppKit built a menu
+    # NSTableView has no validateMenuItem: of its own, so calling it raised while AppKit built a menu.
     item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Select All", "selectAll:", "a")
     assert stand(tmp_path).page.table.validateMenuItem_(item)
 
@@ -458,26 +459,26 @@ def test_the_table_enables_a_menu_item_it_does_not_handle(tmp_path: Path) -> Non
 def test_the_fix_flow_takes_five_actions_and_saves_both_files_and_one_event(tmp_path: Path) -> None:
     s = stand(tmp_path)
     page = s.page
-    page.shown(focus=True)  # 1: the user's own open selects the newest dictation
+    page.shown(focus=True)  # Step 1: the user's own open selects the newest dictation.
     assert page.model.selected == "d-1"
     assert str(page.text.string()) == "We ship the former IM fix after lunch."
-    select_words(page, "former I")  # 2: part of a word is enough
+    select_words(page, "former I")  # Step 2: selecting part of a word is enough.
     assert page.can_fix
     bar = ui_window.main_menu(s.shell.target)
     fix_item = ui_window.menu_named(bar, "Edit").itemWithTitle_(ui_history.FIX_TITLE)
     assert s.shell.target.validateMenuItem_(fix_item)
-    s.shell.target.addToDictionary_(fix_item)  # 3: Cmd-D
+    s.shell.target.addToDictionary_(fix_item)  # Step 3: Cmd-D.
     fix = page.fix
     assert fix is not None
-    assert str(page.text.string())[slice(*_range(page.text.selectedRange()))] == "former IM"  # snapped
+    assert str(page.text.string())[slice(*_range(page.text.selectedRange()))] == "former IM"  # Snapped to words.
     s.clock[0] += 6.3
     fix.field.setStringValue_("400 IM")
-    page.target.controlTextDidChange_(_note(fix.field))  # 4: type
+    page.target.controlTextDidChange_(_note(fix.field))  # Step 4: type.
     assert support.wait_until(lambda: fix.counted, ui_history.MATCH_DEBOUNCE_S + 5.0)
     assert str(fix.matches_label.stringValue()) == "Matches 1 past dictation"
     assert fix.guard_box.isHidden()
     assert fix.save.keyEquivalent() == "\r"
-    fix.save.performClick_(None)  # 5: Return
+    fix.save.performClick_(None)  # Step 5: Return.
     assert s.store.reload().terms == (Term("400 IM", ("former IM",)),)
     assert reader(tmp_path).corrections().items == (Correction("d-1", 12, 21, "former IM", "400 IM"),)
     assert s.log.lines == [
@@ -523,7 +524,7 @@ def test_more_than_six_words_say_so_and_open_no_popover(tmp_path: Path) -> None:
     page = s.page
     page.shown(focus=True)
     select_words(page, "one two three four five six seven")
-    assert page.can_fix  # Cmd-D answers, with the reason
+    assert page.can_fix  # Cmd-D still responds, and shows the reason.
     page.add_to_dictionary()
     assert page.fix is None
     assert str(page.status.stringValue()) == TOO_MANY_WORDS
@@ -556,7 +557,7 @@ def test_copy_takes_the_selection_or_the_whole_fixed_text_and_a_failure_logs_onl
     page.table.copy_(None)
     select_words(page, "there")
     page.text.copy_(None)
-    page.table.copy_(None)  # from the list: the whole dictation, whatever the text's selection
+    page.table.copy_(None)  # Copying from the list copies the whole dictation, whatever the text's selection.
     assert s.copied == [f"hello there {SENTINEL}", "there", f"hello there {SENTINEL}"]
     assert str(page.status.stringValue()) == ui_history.COPIED_LINE
 
@@ -575,7 +576,7 @@ def test_a_rows_copy_button_copies_its_dictation_and_shows_the_checkmark(tmp_pat
     s = stand(tmp_path, [record("a", "older words", NOW - timedelta(days=1)), record("b", "newest words")])
     page = s.page
     cell = page.cell(page.table, page.model.row_of("a"))
-    assert cell.copy_button.isHidden()  # it shows on hover
+    assert cell.copy_button.isHidden()  # It shows on hover.
     cell.copy_button.performClick_(None)
     assert s.copied == ["older words"]
     assert str(page.status.stringValue()) == ui_history.COPIED_LINE
@@ -597,7 +598,8 @@ def test_the_list_has_floating_day_rows_that_cannot_be_selected_and_badges_that_
     assert str(page.cell(table, 0).textField().stringValue()) == "Today"
     cell = page.cell(table, 1)
     assert str(cell.badge.stringValue()) == "Copied"
-    assert cell.badge.textColor() == AppKit.NSColor.secondaryLabelColor()  # not a problem: never SIGNAL
+    # This is not a problem, so it is never SIGNAL.
+    assert cell.badge.textColor() == AppKit.NSColor.secondaryLabelColor()
     assert not cell.badge_symbol.isHidden()
     cell.setBackgroundStyle_(AppKit.NSBackgroundStyleEmphasized)
     assert cell.badge.textColor() == AppKit.NSColor.alternateSelectedControlTextColor()
@@ -646,7 +648,8 @@ def test_a_correction_shows_underlined_with_the_heard_words_as_its_tooltip(tmp_p
     tip, span = storage.attribute_atIndex_effectiveRange_(AppKit.NSToolTipAttributeName, at, None)
     assert str(tip) == "Heard as: dot pie"
     assert (span.location, span.length) == (at, 3)
-    select_words(s.page, "file")  # after the emoji and the correction: UTF-16 offsets turned into str indexes
+    # After the emoji and the correction, so UTF-16 offsets must be turned into str indexes.
+    select_words(s.page, "file")
     s.page.add_to_dictionary()
     assert s.page.fix is not None
     assert s.page.fix.draft.target.heard == "file"
@@ -658,7 +661,7 @@ def test_hidden_drops_every_text_and_a_read_answered_after_it_is_ignored(tmp_pat
     page = s.page
     assert page.model.state is State.LOADING
     page.hidden()
-    later.run_all()  # the read started by `prepare` answers after the page was hidden
+    later.run_all()  # The read started by `prepare` answers after the page was hidden.
     assert page.model.items == []
     page.shown(focus=False)
     later.run_all()
@@ -762,7 +765,7 @@ def test_cmd_d_opens_the_popover_at_the_selection_with_the_field_focused(tmp_pat
     assert not shell.is_open
 
 
-def key_down(code: int) -> Any:  # an NSEvent, never posted
+def key_down(code: int) -> Any:  # Returns an NSEvent that is never posted.
     return AppKit.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(  # noqa: E501
         AppKit.NSEventTypeKeyDown, (0, 0), 0, 0, 0, None, "\x7f", "\x7f", False, code
     )
@@ -770,7 +773,7 @@ def key_down(code: int) -> Any:  # an NSEvent, never posted
 
 @dataclass
 class Asked:
-    """The delete alert, answered without showing it."""
+    """Answer the delete alert without showing it."""
 
     choose: bool
     windows: list[Any] = field(default_factory=list)
@@ -801,7 +804,7 @@ def test_the_delete_key_asks_then_deletes_the_dictation_everywhere_and_selects_t
     assert reader(tmp_path).corrections().items == ()
     assert s.recent.find("b") is None
     assert [item.id for item in page.model.items] == ["c", "a"]
-    assert page.model.selected == "a"  # the row below
+    assert page.model.selected == "a"  # The row below is selected.
     assert s.shell.window.subtitle() == "2 dictations"
     assert s.log.lines == [("info", "ui.history_delete", {"dictation_id": "b", "found": True})]
     no_sentinel_in_lines(s.log)
@@ -848,7 +851,7 @@ def test_a_delete_that_fails_says_so_keeps_the_row_and_logs_only_the_type(tmp_pa
 
 
 def test_the_delete_alert_names_what_goes_and_cancel_is_the_default(tmp_path: Path) -> None:
-    alert = ui_history.delete_alert()  # built, never shown
+    alert = ui_history.delete_alert()  # Built but never shown.
     assert (str(alert.messageText()), str(alert.informativeText())) == (
         "Delete this dictation?",
         "Its text and audio are removed from this Mac.",
@@ -887,8 +890,8 @@ def test_a_delete_the_history_refuses_still_takes_the_dictation_out_of_paste_las
 def test_a_delete_lets_an_unsaved_dictation_go_so_a_later_retry_never_writes_it(tmp_path: Path) -> None:
     saver = support.history_in(tmp_path)
     (tmp_path / store.DB_FILE).chmod(0o400)
-    assert saver.save(record("u", SENTINEL), None) is not None  # held in memory
-    for path in tmp_path.glob(f"{store.DB_FILE}*"):  # the -wal and -shm took the read-only mode too
+    assert saver.save(record("u", SENTINEL), None) is not None  # Held in memory.
+    for path in tmp_path.glob(f"{store.DB_FILE}*"):  # The -wal and -shm took the read-only mode too.
         path.chmod(0o600)
     assert ui_history.delete_dictation(reader(tmp_path), saver, None, "u")
     assert saver.close() == 0

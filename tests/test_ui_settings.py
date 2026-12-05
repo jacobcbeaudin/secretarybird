@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 _files = support.only_tmp_files
 SCREEN_S = 0.5
-WAIT_S = 5.0  # a real writer's answer arrives well within this
+WAIT_S = 5.0  # A real writer's answer arrives well within this time.
 
 HAND_WRITTEN = """\
 # My settings: comments and order stay.
@@ -43,7 +43,7 @@ release_tail_s = 0.3
 
 pill = true
 """
-APOSTROPHE_NAME = "Alex\u2019s AirPods Pro"  # a curly apostrophe, as device names hold
+APOSTROPHE_NAME = "Alex\u2019s AirPods Pro"  # A curly apostrophe, as device names have.
 BUILT_IN = Device("BuiltInMicrophoneDevice", "MacBook Pro Microphone", "bltn", 1)
 AIRPODS = Device("airpods-uid", APOSTROPHE_NAME, "blue", 1)
 DEVICES = Devices((BUILT_IN, AIRPODS), BUILT_IN.uid)
@@ -124,7 +124,7 @@ class Stand:
 def sync_worker(job: Callable[[], object], done: Callable[[object], None]) -> None:
     try:
         result = job()
-    except Exception as error:  # as the real worker
+    except Exception as error:  # Pass the exception on, as the real worker does.
         result = error
     done(result)
 
@@ -172,7 +172,7 @@ def shown(tmp_path: Path, **kwargs: Any) -> Stand:
 def test_showing_reads_the_file_the_devices_and_the_login_item(tmp_path: Path) -> None:
     s = stand(tmp_path)
     s.model.shown()
-    assert s.model.files is None  # the read waits on the writer's worker, behind any write
+    assert s.model.files is None  # The read waits on the writer's worker, behind any write.
     assert not s.model.enabled("dictation_key")
     s.settle()
     assert s.model.file_settings == settings.parse(HAND_WRITTEN)
@@ -207,7 +207,7 @@ def test_a_settings_file_that_does_not_load_turns_its_controls_off_and_is_never_
     s.keys.press("fn")
     s.settle()
     assert s.settings_file.read_bytes() == before
-    assert not s.model.enabled("sounds")  # one file: its app settings wait for it too
+    assert not s.model.enabled("sounds")  # The app settings are in the same file, so they wait for it too.
     assert s.model.enabled(LOGIN)
 
 
@@ -237,13 +237,13 @@ def test_choosing_a_key_writes_nothing_until_it_is_seen_held(tmp_path: Path) -> 
     assert s.text() == HAND_WRITTEN
     assert s.model.key_prompt() == ui_settings.PRESS_TO_CONFIRM
     assert s.model.fn_line() == ui_settings.FN_LINE
-    s.keys.press("right_option")  # the old key: no confirmation
+    s.keys.press("right_option")  # Pressing the old key needs no confirmation.
     s.keys.press("left_option")
     s.settle()
     assert s.text() == HAND_WRITTEN
     s.keys.press("fn")
     assert s.model.held
-    assert not s.model.enabled("dictation_key")  # disabled until the write answers
+    assert not s.model.enabled("dictation_key")  # Disabled until the write answers.
     s.settle()
     assert 'dictation_key = "fn"   # the key\n' in s.text()
     assert s.text().startswith("# My settings: comments and order stay.\n")
@@ -259,7 +259,7 @@ def test_the_keycap_lights_while_held_and_goes_out_on_release(tmp_path: Path) ->
     s.keys.press("right_option", down=False)
     assert not s.model.held
     s.settle()
-    assert s.text() == HAND_WRITTEN  # trying the current key writes nothing
+    assert s.text() == HAND_WRITTEN  # Trying the current key writes nothing.
 
 
 def test_another_modifier_while_held_keeps_it_held_until_its_side_blind_flag_clears(tmp_path: Path) -> None:
@@ -308,7 +308,7 @@ def test_the_settings_page_shown_flag_is_set_while_it_shows(tmp_path: Path) -> N
 
 def test_a_stepper_value_is_written_with_its_decimals_and_comments_stay(tmp_path: Path) -> None:
     s = shown(tmp_path)
-    s.model.set_setting("release_tail_s", 0.1 + 0.05)  # 0.15000000000000002 from a 0.05 stepper
+    s.model.set_setting("release_tail_s", 0.1 + 0.05)  # A 0.05 stepper gives 0.15000000000000002.
     s.settle()
     assert "release_tail_s = 0.15\n" in s.text()
     assert s.model.after_relaunch("release_tail_s")
@@ -369,7 +369,7 @@ def test_a_control_stays_disabled_until_its_write_answers(tmp_path: Path) -> Non
     s = shown(tmp_path)
     s.model.set_setting("pill", False)
     assert not s.model.enabled("pill")
-    s.model.set_setting("pill", True)  # a second click while it waits is dropped
+    s.model.set_setting("pill", True)  # A second click while it waits is dropped.
     assert len(s.writer.jobs) == 1
     s.settle()
     assert s.model.enabled("pill")
@@ -416,7 +416,7 @@ def test_an_older_checkout_reads_every_file_the_page_writes(tmp_path: Path) -> N
     for stepper in ui_settings.STEPPERS:
         s.model.set_setting(stepper.name, stepper.minimum + stepper.step)
         s.settle()
-    loaded = settings.load(s.settings_file)  # the loader every checkout has
+    loaded = settings.load(s.settings_file)  # The loader that every checkout has.
     assert loaded.dictation_key == "left_command"
     assert loaded.release_tail_s == ui_settings.TAIL.step
 
@@ -431,7 +431,7 @@ def test_the_file_written_is_private(tmp_path: Path) -> None:
 def test_turning_sounds_on_plays_the_start_cue_once_and_off_plays_nothing(tmp_path: Path) -> None:
     s = shown(tmp_path)
     s.model.set_sounds(on=True)
-    assert s.player.played == []  # the cue follows the saved switch
+    assert s.player.played == []  # The cue plays only once the switch is saved.
     s.settle()
     assert s.player.played == [Cue.START]
     assert settings.parse(s.text()).sounds is True
@@ -507,7 +507,7 @@ def test_turning_open_at_login_on_and_off_goes_through_the_login_item(tmp_path: 
     assert ("info", "ui.settings_changed", {"setting": LOGIN, "value": True}) in s.log.lines
     s.model.set_login(on=False)
     assert s.model.login == Switch(on=False, needs_approval=False)
-    assert s.text() == HAND_WRITTEN  # not a setting in a file
+    assert s.text() == HAND_WRITTEN  # Login is not a setting in a file.
 
 
 def test_a_login_item_waiting_for_approval_shows_its_line_and_the_pane(tmp_path: Path) -> None:
@@ -580,7 +580,7 @@ def test_the_pending_line_names_each_setting_once() -> None:
 
 
 def test_with_the_real_writer_a_change_is_written_off_the_main_thread_and_answers_on_it(tmp_path: Path) -> None:
-    import threading  # only this test looks at threads
+    import threading  # Only this test looks at threads.
 
     answered: list[Callable[[], None]] = []
     writer = tomlfile.Writer(answered.append, name="test-writer")
@@ -608,11 +608,11 @@ def test_with_the_real_writer_a_change_is_written_off_the_main_thread_and_answer
         writer.close()
     assert seen
     assert set(seen) == {"test-writer"}
-    assert settings.parse(s.text()).release_tail_s == 0.25  # the value set above
+    assert settings.parse(s.text()).release_tail_s == 0.25  # The value set above.
 
 
 def stand_in_shell(page_factory: Callable[[Shell], ui_window.Page]) -> tuple[Shell, list[str]]:
-    """A shell with this one page; Relaunch and Open Log record into the list."""
+    """Return a shell with only this page, and a list that Relaunch and Open Log record into."""
     said: list[str] = []
     actions = Actions(
         relaunch=lambda: said.append("relaunch") or "",
@@ -654,10 +654,10 @@ def test_a_redraw_keeps_the_microphone_popups_items_until_the_devices_change(tmp
     try:
         popup = page.controls["microphone"]
         before = list(popup.itemArray())
-        for _ in range(100):  # a burst of key presses in the key test redraws the page each time
+        for _ in range(100):  # A burst of key presses in the key test redraws the page each time.
             s.keys.press("right_option")
             s.keys.press("right_option", down=False)
-        assert list(popup.itemArray()) == before  # the same items: no menu rebuilt per redraw
+        assert list(popup.itemArray()) == before  # The same items, so no menu is rebuilt per redraw.
         s.model.devices = Devices((BUILT_IN,), BUILT_IN.uid)
         page.draw()
         assert len(popup.itemArray()) == len(before) - 1
@@ -680,7 +680,7 @@ def test_every_control_fits_at_the_minimum_window_with_advanced_open(tmp_path: P
                 continue
             frame = control.convertRect_toView_(control.bounds(), column)
             assert frame.origin.x >= 0, name
-            assert frame.origin.x + frame.size.width <= width + 0.5, name  # not cut at the column's edge
+            assert frame.origin.x + frame.size.width <= width + 0.5, name  # Not cut off at the column's edge.
             assert control.intrinsicContentSize().width <= frame.size.width + 1, name
     finally:
         shell.close()
@@ -766,7 +766,7 @@ def test_the_security_box_shows_the_keys_state_and_age_and_its_one_button_acts(t
     assert isinstance(page, SettingsPage)
     try:
         assert str(page.lines["key_state"].stringValue()) == ui_settings.NOT_CONFIRMED
-        assert not page.lines["key_warning"].isHidden()  # a triangle as well as the signal colour
+        assert not page.lines["key_warning"].isHidden()  # A triangle shows as well as the signal colour.
         assert page.lines["key_warning"].image().accessibilityDescription() == ui_settings.NOT_CONFIRMED
         assert str(page.lines["key_since"].stringValue()) == "27 Nov 2026"
         assert "rotate_key" not in page.controls
@@ -827,7 +827,7 @@ def test_the_controls_actions_reach_the_model_and_the_shell(tmp_path: Path) -> N
         sounds = page.controls["sounds"]
         sounds.setState_(1)
         page.target.switched_(sounds)
-        assert not sounds.isEnabled()  # until the write answers
+        assert not sounds.isEnabled()  # Disabled until the write answers.
         s.settle()
         assert sounds.isEnabled()
         assert s.player.played == [Cue.START]
@@ -835,7 +835,7 @@ def test_the_controls_actions_reach_the_model_and_the_shell(tmp_path: Path) -> N
         stepper.setDoubleValue_(0.35)
         page.target.stepped_(stepper)
         s.settle()
-        assert settings.parse(s.text()).release_tail_s == 0.35  # the value set above
+        assert settings.parse(s.text()).release_tail_s == 0.35  # The value set above.
         assert page.numbers["release_tail_s"].field.stringValue() == "0.35 s"
         page.target.advanced_(None)
         assert s.model.advanced_open
@@ -863,7 +863,7 @@ def test_a_view_error_is_logged_by_type_and_the_page_goes_on(tmp_path: Path) -> 
     page, _s, shell, _ = built(tmp_path)
     try:
         log = support.Logged()
-        page.target.keyChosen_(None)  # no sender: an AttributeError inside the action
+        page.target.keyChosen_(None)  # With no sender, the action raises an AttributeError.
         assert log.lines[-1] == (
             "error",
             "ui.error",

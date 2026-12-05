@@ -1,4 +1,4 @@
-"""Stand-in settings file, login item, devices and cue player for the Settings page demo."""
+"""Provide a stand-in settings file, login item, devices and cue player for the Settings page demo."""
 
 from __future__ import annotations
 

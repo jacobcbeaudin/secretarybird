@@ -1,4 +1,4 @@
-"""The recovery key's windows: save and check it, or enter it when the Keychain has no key."""
+"""Show the recovery key windows, which save and check the key or let the user enter it when the Keychain has none."""
 
 from __future__ import annotations
 
@@ -67,8 +67,9 @@ class Phase(StrEnum):
 
 @dataclass(frozen=True)
 class RecoveryActions:
-    copy: Callable[[str, Callable[[bool], None]], None]  # concealed; the callback runs on the main thread
-    confirmed: Callable[[str], None]  # writes the confirmed key's fingerprint
+    # Copies the key as concealed data. The callback runs on the main thread.
+    copy: Callable[[str, Callable[[bool], None]], None]
+    confirmed: Callable[[str], None]  # Writes the confirmed key's fingerprint.
     close: Callable[[], None]
 
 
@@ -76,8 +77,8 @@ class RecoveryActions:
 class RecoveryModel:
     key: dbkey.Key
     actions: RecoveryActions
-    confirmed: bool = False  # confirmed already: Done, no check
-    progress: str = ""  # onboarding's "1 of 5", or ""
+    confirmed: bool = False  # When already confirmed, show Done and skip the check.
+    progress: str = ""  # Onboarding's step, such as "1 of 5", or "".
     phase: Phase = Phase.SHOW
     copy_line: str = ""
     missed: bool = False
@@ -97,7 +98,7 @@ class RecoveryModel:
         self.changed()
 
     def saved_it(self) -> None:
-        """I Saved It, or Done when confirmed already."""
+        """Handle I Saved It, or Done when the key is already confirmed."""
         if self.confirmed:
             self.actions.close()
             return
@@ -123,9 +124,10 @@ class RecoveryModel:
 @dataclass(frozen=True)
 class RestoreActions:
     restore: Callable[[str], dbkey.Restore]
-    restored: Callable[[dbkey.Key], None]  # write the fingerprint, close, go on with the start
+    restored: Callable[[dbkey.Key], None]  # Writes the fingerprint, closes, and continues the start.
     quit: Callable[[], None]
-    start_over: Callable[[], str] = lambda: ""  # sets the history aside, never deletes it; returns why not, or ""
+    # Sets the history aside without deleting it. Returns why it could not, or "".
+    start_over: Callable[[], str] = lambda: ""
 
 
 @dataclass
@@ -149,7 +151,7 @@ class RestoreModel:
 
 
 class SBRecoveryTarget(AppKit.NSObject):
-    """Both windows' buttons, the field's Return, and the window's close."""
+    """Receive actions from both windows' buttons, the field's Return key and the window closing."""
 
     view: Any
 
@@ -188,12 +190,12 @@ def _window(title: str, target: Any) -> Any:
         AppKit.NSBackingStoreBuffered,
         False,
     )
-    window.setTitle_(title)  # hidden, but VoiceOver and the Window menu read it
+    window.setTitle_(title)  # The title is hidden, but VoiceOver and the Window menu read it.
     window.setTitleVisibility_(AppKit.NSWindowTitleHidden)
     window.setTitlebarAppearsTransparent_(True)
     window.setRestorable_(False)
     window.setReleasedWhenClosed_(False)
-    window.setSharingType_(AppKit.NSWindowSharingNone)  # out of screenshots and screen sharing
+    window.setSharingType_(AppKit.NSWindowSharingNone)  # Keep the window out of screenshots and screen sharing.
     window.setDelegate_(target)
     return window
 
@@ -206,7 +208,7 @@ def _primary(title: str, target: Any, action: str) -> Any:
 
 
 def _button_row(leading: list[Any], trailing: list[Any]) -> Any:
-    """Buttons at their own widths, `leading` at the start and `trailing` at the end."""
+    """Lay out buttons at their own widths, with `leading` at the start and `trailing` at the end."""
     return design.horizontal([*leading, design.spacer(), *trailing], spacing=SPACE_M)
 
 
@@ -225,7 +227,7 @@ def _monospaced(field: Any) -> None:
 
 
 class RecoveryWindow:
-    """The recovery window; `shown` is true from a show until it closes."""
+    """The recovery window. `shown` is true from when it is shown until it closes."""
 
     def __init__(self, model: RecoveryModel, on_closed: Callable[[], None] = lambda: None) -> None:
         self.model, self.on_closed = model, on_closed
@@ -299,7 +301,7 @@ class RecoveryWindow:
 
     def closed(self) -> None:
         self.shown = False
-        self.key.setStringValue_("")  # the key's text lives only while the window shows
+        self.key.setStringValue_("")  # Keep the key's text only while the window shows.
         self.check.setStringValue_("")
         self.on_closed()
 
@@ -308,7 +310,7 @@ class RecoveryWindow:
 
 
 class RestoreWindow:
-    """The restore window: a field for the recovery key, Restore and Quit."""
+    """The restore window, with a field for the recovery key and Restore and Quit buttons."""
 
     def __init__(self, model: RestoreModel) -> None:
         self.model = model
@@ -316,7 +318,7 @@ class RestoreWindow:
         self.target = SBRecoveryTarget.alloc().init()
         self.target.view = self
         self.window = _window(RESTORE_TITLE, self.target)
-        self.field = AppKit.NSSecureTextField.alloc().init()  # Secure Event Input while the key is typed
+        self.field = AppKit.NSSecureTextField.alloc().init()  # Turns on Secure Event Input while the key is typed.
         _monospaced(self.field)
         self.field.setPlaceholderString_("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX")
         self.field.setAccessibilityLabel_("Recovery key")
@@ -324,7 +326,7 @@ class RestoreWindow:
         self.line.setTextColor_(design.color(design.SIGNAL))
         t = self.target
         self.quit = design.button("Quit", t, "quit:", "q")
-        self.quit.setKeyEquivalentModifierMask_(AppKit.NSEventModifierFlagCommand)  # Cmd-Q, never a bare q
+        self.quit.setKeyEquivalentModifierMask_(AppKit.NSEventModifierFlagCommand)  # Cmd-Q, never a bare q.
         self.start_over = design.button("Start Over…", t, "startOver:")
         _fill(
             self.window,

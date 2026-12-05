@@ -1,4 +1,4 @@
-"""Run in the event-tracking mode, so no menu or window is needed."""
+"""Test timers by running the run loop in the event-tracking mode, so no menu or window is needed."""
 
 from __future__ import annotations
 
@@ -18,12 +18,12 @@ if TYPE_CHECKING:
 DEFAULT_MODE_TIMER = re.compile(r"scheduledTimerWithTimeInterval")
 TIMER_MADE = re.compile(r"timerWithTimeInterval")
 MAKERS = support.existing({"macos.timers"})
-WAIT_S = 2.0  # earlier UI tests can leave the run loop busy for a while
+WAIT_S = 2.0  # Earlier UI tests can leave the run loop busy for a while.
 
 
 @pytest.fixture(autouse=True)
 def app() -> None:
-    """The shared application adds the event-tracking mode to the common modes."""
+    """Create the shared application, which adds the event-tracking mode to the common modes."""
     AppKit.NSApplication.sharedApplication()
 
 
@@ -41,12 +41,12 @@ def test_a_timer_from_here_fires_while_a_menu_tracks_and_a_default_mode_timer_do
     fired: list[str] = []
     ours = timers.after(0.02, lambda: fired.append("ours"))
     default = AppKit.NSTimer.timerWithTimeInterval_repeats_block_(0.02, False, lambda _t: fired.append("default"))
-    AppKit.NSRunLoop.mainRunLoop().addTimer_forMode_(default, AppKit.NSDefaultRunLoopMode)  # what scheduledTimer does
+    AppKit.NSRunLoop.mainRunLoop().addTimer_forMode_(default, AppKit.NSDefaultRunLoopMode)  # As scheduledTimer does.
     try:
         assert support.wait_until(lambda: fired, WAIT_S, run=tracking)
-        tracking(0.05)  # the default-mode timer was due as long
+        tracking(0.05)  # The default-mode timer has been due for as long as ours.
         assert fired == ["ours"]
-        assert not ours.active  # a one-shot timer is done once it has fired
+        assert not ours.active  # A one-shot timer is done once it has fired.
     finally:
         default.invalidate()
 
@@ -60,7 +60,7 @@ def test_repeat_ticks_until_the_tick_says_stop() -> None:
 
     timer = timers.repeat(0.01, tick)
     assert support.wait_until(lambda: not timer.active, WAIT_S, run=tracking)
-    tracking(0.05)  # and no tick after it stopped
+    tracking(0.05)  # No tick arrives after it stopped.
     assert len(ticks) == 3
 
 

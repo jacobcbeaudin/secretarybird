@@ -1,4 +1,4 @@
-"""The clipboard rule: it ends as it was or holding the text, on every path."""
+"""Test the clipboard rule: on every path, the clipboard ends as it was or holding the text."""
 
 from __future__ import annotations
 
@@ -46,7 +46,10 @@ SECOND = 1_000_000_000
 
 @dataclass
 class Board:
-    """Fake clipboard that clears on write or restore, like NSPasteboard. `fail`, `then`, `stop` name a call."""
+    """Fake a clipboard that clears on write or restore, like NSPasteboard.
+
+    `fail`, `then` and `stop` each name a call.
+    """
 
     interrupts: Interrupts = field(default_factory=Interrupts)
     held: object = ORIGINAL
@@ -54,14 +57,14 @@ class Board:
     front: App | None = EDITOR
     granted: bool = True
     fail: str = ""
-    then: str = ""  # fails after `fail` has failed
+    then: str = ""  # This call fails next, after `fail` has failed.
     stop: str = ""
     access_behavior: int = ACCESS_DEFAULT
     concealed_saved: bool = False
     own_bundle_id: str | None = None
     calls: list[str] = field(default_factory=list)
-    copied: bool = False  # the user copied something
-    transient: list[bool] = field(default_factory=list)  # each write's transient flag
+    copied: bool = False  # True once the user has copied something.
+    transient: list[bool] = field(default_factory=list)  # Each write's transient flag.
     t: int = 0
     clipboard: Clipboard = field(init=False)
 
@@ -102,7 +105,7 @@ class Board:
         self.transient.append(transient)
         self.changes, self.held = self.changes + 1, None
         self._call("write")
-        text.encode("utf-8")  # NSPasteboard refuses a string UTF-8 cannot encode (ValueError)
+        text.encode("utf-8")  # NSPasteboard refuses a string that UTF-8 cannot encode, raising ValueError.
         self.held = text
         return self.changes
 
@@ -153,7 +156,7 @@ def test_a_paste_saves_writes_posts_and_returns_leaving_the_restore_for_its_dead
     board = Board()
     assert board.paste() == Pasted(Outcome.PASTED, "", 0)
     assert board.calls == ["access", "save", "frontmost", "accessibility", "write", "post", "posted"]
-    assert board.held == TEXT  # nothing waits: the restore is due later
+    assert board.held == TEXT  # Nothing waits, because the restore is due later.
     assert board.clipboard.due_in() == DELAY_S
     board.wait(DELAY_S / 2)
     assert board.held == TEXT
@@ -164,10 +167,10 @@ def test_a_paste_saves_writes_posts_and_returns_leaving_the_restore_for_its_dead
 
 
 def test_each_restore_is_logged_with_how_late_and_whether_it_was_still_ours(said: Callable[[], list[str]]) -> None:
-    logs.configure(Mode.APP)  # every line as JSON, as in the app's log
+    logs.configure(Mode.APP)  # Write every line as JSON, as in the app's log.
     board = Board()
     board.paste()
-    board.wait(DELAY_S + 0.25)  # the loop's poll came a quarter second after the deadline
+    board.wait(DELAY_S + 0.25)  # The loop's poll comes a quarter second after the deadline.
     board.paste()
     board.wait(0.1)
     board.user_copies()
@@ -193,9 +196,9 @@ def test_two_pastes_before_the_deadline_give_back_the_clipboard_from_before_the_
     board.paste()
     board.wait(0.5)
     board.paste(text="the second text")
-    assert board.calls.count("save") == 1  # the second inherits the first's save
+    assert board.calls.count("save") == 1  # The second paste inherits the first one's save.
     board.wait(0.5)
-    assert board.held == "the second text"  # the first's deadline no longer counts
+    assert board.held == "the second text"  # The first paste's deadline no longer counts.
     board.wait(0.5)
     assert board.held == ORIGINAL
 
@@ -204,7 +207,7 @@ def test_a_copy_between_two_pastes_is_saved_afresh_and_given_back() -> None:
     board = Board()
     board.paste()
     board.wait(0.2)
-    board.user_copies()  # a stand-in Cmd-C between the two
+    board.user_copies()  # Simulate a Cmd-C between the two pastes.
     board.paste(text="the second text")
     assert board.calls.count("save") == 2
     board.wait(DELAY_S)
@@ -216,7 +219,7 @@ def test_a_text_copied_rather_than_pasted_drops_the_pending_restore() -> None:
     board.paste()
     board.paste(text="late text", copy_reason="late")
     board.wait(DELAY_S)
-    assert board.held == "late text"  # the copy is meant to stay
+    assert board.held == "late text"  # The copied text is meant to stay.
     assert board.clipboard.pending is None
 
 
@@ -228,8 +231,8 @@ def test_give_back_now_gives_back_at_once_and_never_raises() -> None:
     board.paste()
     board.fail = "count"
     board.clipboard.restore_now()
-    assert board.held == TEXT  # the count could not be read: left as it is
-    board.clipboard.restore_now()  # nothing pending: nothing done
+    assert board.held == TEXT  # The count could not be read, so the clipboard is left as it is.
+    board.clipboard.restore_now()  # Nothing is pending, so nothing is done.
 
 
 def test_give_back_now_from_another_thread_waits_for_a_clipboard_call_in_flight_then_gives_up(
@@ -292,9 +295,9 @@ def test_a_secret_is_copied_transient_and_cleared_after_its_time_if_still_ours()
 
 def test_a_secret_is_left_once_the_user_has_copied_since_and_a_pending_restore_goes_first() -> None:
     board = Board()
-    board.paste()  # a dictation's restore is pending
+    board.paste()  # A dictation's restore is pending.
     assert board.clipboard.copy_concealed("RECOVERY-KEY")
-    assert board.calls.index("restore") < len(board.calls) - 1  # given back before the secret's write
+    assert board.calls.index("restore") < len(board.calls) - 1  # The restore happens before the secret is written.
     assert board.held == "RECOVERY-KEY"
     board.user_copies()
     board.wait(CONCEALED_CLEAR_S)
@@ -312,7 +315,8 @@ def test_a_hang_exit_with_a_concealed_item_gives_it_back_then_clears_it() -> Non
     board = Board(concealed_saved=True)
     board.paste()
     board.clipboard.restore_now()
-    assert board.calls[-4:] == ["restore", "count", "count", "clear"]  # the count it left, then the clear
+    # The calls end with the restore, the count it left, and then the clear.
+    assert board.calls[-4:] == ["restore", "count", "count", "clear"]
     assert board.clipboard.pending is None
 
 
@@ -369,7 +373,7 @@ def test_text_that_must_not_be_pasted_is_left_on_the_clipboard(board: Board, rea
 
 def test_a_dictation_while_the_app_itself_is_frontmost_is_copied_never_pasted_into_it() -> None:
     board = Board(front=OURS, own_bundle_id=OURS.bundle_id)
-    pasted = board.paste(target=OURS)  # the hub was in front at the key-down too
+    pasted = board.paste(target=OURS)  # The hub was in front at the key-down too.
     assert pasted == Pasted(Outcome.COPIED, "Secretarybird itself is frontmost, so the text is not pasted into it")
     assert board.held == TEXT
     assert "post" not in board.calls
@@ -377,7 +381,7 @@ def test_a_dictation_while_the_app_itself_is_frontmost_is_copied_never_pasted_in
 
 @pytest.mark.parametrize("front", [EDITOR, App("Unnamed", "")])
 def test_without_a_bundle_id_of_its_own_no_app_counts_as_itself(front: App) -> None:
-    board = Board(front=front, own_bundle_id=None)  # terminal mode: the process runs unbundled
+    board = Board(front=front, own_bundle_id=None)  # In terminal mode the process runs unbundled.
     assert board.paste(target=front).outcome == Outcome.PASTED
 
 
@@ -416,7 +420,7 @@ def test_a_failed_write_whose_put_back_fails_too_says_the_clipboard_is_left_empt
     assert board.held is None
     [line] = events(said(), "clipboard.left_empty")
     assert (line["after"], line["error_type"], line["second_error_type"]) == ("write", "OSError", "OSError")
-    assert "failed" not in "".join(said())  # the type, never the message
+    assert "failed" not in "".join(said())  # Only the type is logged, never the message.
 
 
 def test_a_failed_restore_whose_rewrite_fails_too_says_the_clipboard_is_left_empty(
@@ -455,7 +459,7 @@ def test_an_unreadable_count_or_access_behaviour_is_logged_by_its_type(
     assert board.paste(text="the second text").outcome == Outcome.PASTED
     [line] = events(said(), event)
     assert (line["level"], line["error_type"]) == ("warning", "OSError")
-    assert f"{fail} failed" not in str(line)  # the type, never the message
+    assert f"{fail} failed" not in str(line)  # Only the type is logged, never the message.
 
 
 def test_a_failed_restore_leaves_the_text() -> None:
@@ -478,7 +482,7 @@ def test_a_text_utf8_cannot_encode_is_written_with_replacement_characters_and_th
 ) -> None:
     pasted = board.paste(text="one \ud800 two \udcff")
     assert pasted.outcome == outcome
-    assert board.held == "one \ufffd two \ufffd"  # left on the clipboard: the write and the rewrite are both cleaned
+    assert board.held == "one \ufffd two \ufffd"  # Left on the clipboard, with the write and rewrite both cleaned.
     assert note in pasted.reason
     assert pasted.reason.endswith(
         "; 2 characters of the text could not be encoded as UTF-8 and were written to the clipboard as U+FFFD"
@@ -493,7 +497,7 @@ def test_the_clipboard_ends_as_it_was_or_with_the_text_whatever_fails() -> None:
     for front, granted, fail, stop, copies, copy_reason, wait_s in cases:
         board = Board(front=front, granted=granted, fail=fail, stop=stop)
         stopped = False
-        with contextlib.suppress(KeyboardInterrupt, OSError):  # the rule holds whether it returns or raises
+        with contextlib.suppress(KeyboardInterrupt, OSError):  # The rule holds whether the paste returns or raises.
             try:
                 try:
                     board.paste(copy_reason=copy_reason)
@@ -504,7 +508,7 @@ def test_the_clipboard_ends_as_it_was_or_with_the_text_whatever_fails() -> None:
                     board.user_copies()
                 board.wait(wait_s)
             finally:
-                board.clipboard.restore_now()  # as the loop's end does, on every way out
+                board.clipboard.restore_now()  # The loop's end does this on every way out.
         where = f"calls {board.calls}, clipboard {board.held!r}"
         if board.copied:
             assert board.held == USER_COPY, where
@@ -548,5 +552,6 @@ def test_only_macos_desktop_calls_the_clipboard_and_no_module_with_a_timer_touch
     for name, source in support.sources().items():
         if name != CLIPBOARD_OWNER:
             assert not re.search(r"\bclipboard_(save|write|count|restore|clear|access|concealed)\b", source), name
-        if TIMER_MODULE in support.imported(source):  # a timer's callback could reach the clipboard only so
+        # A timer's callback could reach the clipboard only through such a module.
+        if TIMER_MODULE in support.imported(source):
             assert not re.search(r"\.clipboard\b|\bClipboard\b|\bdesktop\.desktop\b", source), name

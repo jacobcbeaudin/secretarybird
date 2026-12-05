@@ -72,7 +72,7 @@ def test_no_error_shows_a_value(text: str) -> None:
         parse(text)
     assert "Alex’s" not in str(raised.value)  # noqa: RUF001
     assert "AirPods" not in str(raised.value)
-    assert raised.value.__context__ is None  # no ValidationError, which holds the values, rides along
+    assert raised.value.__context__ is None  # No ValidationError is chained, because it would hold the values.
 
 
 def test_the_pill_is_on_and_recent_previews_off_unless_the_file_turns_them_over(tmp_path: Path) -> None:
@@ -94,7 +94,7 @@ def test_parse_is_the_files_loader_without_the_default_file() -> None:
 
 
 def saved(file: Path, changes: dict[str, object]) -> tuple[settings.SettingsFile, list[object]]:
-    """`changes` saved through the real writer, its answers run."""
+    """Save `changes` through the real writer and run its answers."""
     answers: list[Callable[[], None]] = []
     writer = tomlfile.Writer(answers.append)
     store = settings.SettingsFile(file, writer.submit)

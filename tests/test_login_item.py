@@ -1,4 +1,4 @@
-"""Against a stand-in service; nothing registers for real."""
+"""Test the login item against a stand-in service, so nothing registers for real."""
 
 from __future__ import annotations
 
@@ -28,11 +28,11 @@ class StandInError:
 
 @dataclass
 class StandInService:
-    """An SMAppService that records each call and moves the status as macOS would."""
+    """Fake an SMAppService that records each call and changes the status as macOS would."""
 
     value: int = Status.NOT_FOUND
     fail: StandInError | None = None
-    approval: bool = False  # register leaves it waiting for approval
+    approval: bool = False  # When True, register leaves the service waiting for approval.
     calls: list[str] = field(default_factory=list)
 
     def status(self) -> int:
@@ -145,7 +145,7 @@ def test_open_login_items_opens_the_login_items_pane() -> None:
 
 
 def test_the_two_calls_get_the_out_parameter_metadata_so_the_error_reaches_python() -> None:
-    """PyObjC's metadata has no out modifier; ours does."""
+    """PyObjC's own metadata lacks the out modifier, so the app adds it."""
     service = login_item.service()
     for name in ("registerAndReturnError_", "unregisterAndReturnError_"):
         assert getattr(service, name).__metadata__()["arguments"][2]["type"] == b"o^@"

@@ -34,7 +34,7 @@ MODEL = Manifest("stand-in/parakeet", REVISION, (entry("model.safetensors", WEIG
 
 @dataclass
 class Served:
-    """One GET's answer: the bytes, in reads of `read_bytes`, and where it fails."""
+    """Answer one GET with the bytes, in reads of `read_bytes`, failing at `fail_after` if it is set."""
 
     status: int
     data: bytes
@@ -54,11 +54,11 @@ class Served:
 
 @dataclass
 class Hub:
-    """huggingface.co as the download sees it: Range honoured unless `ignores_range`."""
+    """Stand in for huggingface.co as the download sees it. It honours Range unless `ignores_range` is set."""
 
     files: dict[str, bytes] = field(default_factory=lambda: {"model.safetensors": WEIGHTS, "config.json": CONFIG})
     ignores_range: bool = False
-    drop_after: int | None = None  # bytes of the next GET before the connection drops
+    drop_after: int | None = None  # Bytes the next GET sends before the connection drops.
     asked: list[tuple[str, int]] = field(default_factory=list)
 
     @contextmanager
@@ -194,9 +194,9 @@ def test_the_engine_reads_the_download_once_complete_else_the_users_cache_at_the
         engine.snapshot()
     assert not engine.present()
     cache.mkdir(parents=True)
-    assert engine.snapshot() == cache  # the user's cache
+    assert engine.snapshot() == cache  # The user's cache is used.
     assert asked[-1] == {"repo": engine.REPO, "revision": model_files.MODEL.revision, "local_files_only": True}
     downloaded.mkdir(parents=True)
     (downloaded / model_files.COMPLETE).touch()
-    assert engine.snapshot() == downloaded  # the app's own download wins once complete
-    assert engine.snapshot().name == model_files.MODEL.revision  # the record's model stamp
+    assert engine.snapshot() == downloaded  # The app's own download wins once complete.
+    assert engine.snapshot().name == model_files.MODEL.revision  # The folder name is the record's model stamp.

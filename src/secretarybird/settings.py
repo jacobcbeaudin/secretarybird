@@ -1,4 +1,7 @@
-"""The settings: defaults, then settings.toml. An unknown or bad value stops the load."""
+"""Load the settings from settings.toml on top of the defaults.
+
+An unknown setting or a bad value stops the load.
+"""
 
 from __future__ import annotations
 
@@ -30,7 +33,8 @@ class Settings(BaseModel):
     model_config = ConfigDict(
         frozen=True,
         extra="forbid",
-        strict=True,  # a TOML int is a float; a bool or a string is never a number
+        # A TOML int is accepted as a float, but a bool or a string is never accepted as a number.
+        strict=True,
         allow_inf_nan=False,
         validate_default=True,
         hide_input_in_errors=True,
@@ -64,7 +68,7 @@ class SettingsError(ValueError):
 
 
 def bounds(name: str) -> tuple[float, float]:
-    """A number setting's lowest and highest value."""
+    """Return a number setting's lowest and highest allowed values."""
     meta = Settings.model_fields[name].metadata
     low = next(m.ge for m in meta if isinstance(m, Ge))
     high = next(m.le for m in meta if isinstance(m, Le))
@@ -98,7 +102,8 @@ def _settings(values: Mapping[str, object]) -> Settings:
     try:
         return Settings.model_validate(values)
     except ValidationError as error:
-        errors = error.errors(include_input=False, include_url=False)  # never a value, so never a device name
+        # Leave out the input values so that an error never shows a value such as a device name.
+        errors = error.errors(include_input=False, include_url=False)
     unknown = sorted(str(e["loc"][0]) for e in errors if e["type"] == "extra_forbidden")
     if unknown:
         raise SettingsError(
@@ -108,7 +113,7 @@ def _settings(values: Mapping[str, object]) -> Settings:
 
 
 def load(path: Path) -> Settings:
-    """The defaults, then `path`; only the default file may be missing."""
+    """Load the defaults, then the values in `path`. Only the default file may be missing."""
     values: dict[str, object] = {}
     if path != DEFAULT_FILE or path.exists():
         try:
@@ -126,12 +131,12 @@ def parse(text: str) -> Settings:
 
 
 def parse_values(text: str) -> dict[str, Any]:
-    """`parse` as the file writer's loader."""
+    """Run `parse` in the form that the file writer expects of its loader."""
     return parse(text).model_dump()
 
 
 class Live[T]:
-    """A value shared across threads; reads never block on I/O."""
+    """Hold a value shared across threads. Reads never block on I/O."""
 
     def __init__(self, value: T) -> None:
         self._value = value
@@ -147,15 +152,18 @@ class Live[T]:
 
 
 class SettingsFile:
-    """settings.toml through the one file writer: what this run started with and what was saved since."""
+    """Read and write settings.toml through the single file writer.
+
+    Keep both the settings this run started with and the settings saved since.
+    """
 
     def __init__(self, path: Path, submit: Callable[[Callable[[], object], Callable[[object], None]], None]) -> None:
-        self.path, self.submit = path, submit  # the file writer's
-        self.launched = Settings()  # saved changes wait for a relaunch
+        self.path, self.submit = path, submit  # `submit` belongs to the file writer.
+        self.launched = Settings()  # Saved changes take effect only after a relaunch.
         self.live = Live(Settings())
 
     def load(self) -> None:
-        """The launch read; SettingsError when the file cannot be used."""
+        """Read the file at launch. Raise SettingsError when the file cannot be used."""
         self.launched = load(self.path)
         self.live.set(self.launched)
 
@@ -165,7 +173,10 @@ class SettingsFile:
     def save(
         self, changes: Mapping[str, object], done: Callable[[object], None], decimals: Mapping[str, int] | None = None
     ) -> None:
-        """Write `changes`; once written, in the writer's order, the live value takes them and `done` the result."""
+        """Write `changes` through the file writer.
+
+        Once the write finishes, in the writer's order, the live value takes the changes and `done` gets the result.
+        """
 
         def written(result: object) -> None:
             if not isinstance(result, BaseException):

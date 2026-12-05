@@ -34,7 +34,7 @@ def no_real_requests(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class Stand:
-    """An offscreen window over a flow: worker starts held, main hops run at once."""
+    """An offscreen window over a flow. Worker starts are held, and work sent to the main thread runs at once."""
 
     def __init__(self, flow: Flow) -> None:
         self.started: list[Callable[[], None]] = []
@@ -84,7 +84,7 @@ def test_a_screen_shows_its_count_title_steps_and_buttons_with_their_keys() -> N
         COMMAND,
     )
     assert "⌘." in str(leave.toolTip())
-    assert stand.view.parts["add"].isHidden()  # the Microphone list has no +
+    assert stand.view.parts["add"].isHidden()  # The Microphone list has no + button.
     assert stand.view.parts["recovery"].isHidden()
 
 
@@ -93,10 +93,10 @@ def test_the_primary_button_keeps_its_own_width_trailing_with_the_way_out_beside
     stand.view.column.layoutSubtreeIfNeeded()
     primary, leave = stand.view.parts["primary"], stand.view.parts["leave"]
     width = primary.frame().size.width
-    assert onboarding.PRIMARY_MIN_PT <= width < onboarding.TEXT_PT  # its fitting width, not the column's
+    assert onboarding.PRIMARY_MIN_PT <= width < onboarding.TEXT_PT  # Its fitting width, not the column's.
     row = primary.superview()
-    assert list(row.arrangedSubviews())[-2:] == [leave, primary]  # Later, then the primary at the trailing edge
-    drawn = primary.alignmentRectForFrame_(primary.frame())  # the bezel, without the shadow's inset
+    assert list(row.arrangedSubviews())[-2:] == [leave, primary]  # Later, then the primary button at the trailing edge.
+    drawn = primary.alignmentRectForFrame_(primary.frame())  # The bezel, without the shadow's inset.
     assert drawn.origin.x + drawn.size.width == pytest.approx(row.frame().size.width, abs=1)
     assert stand.view.column.frame().size.width == onboarding.WIDTH_PT
     assert onboarding.WIDTH_PT - 2 * onboarding.SIDE_PT == onboarding.TEXT_PT <= 520
@@ -106,7 +106,7 @@ def test_escape_leaves_the_screen_as_command_period_does() -> None:
     stand = first_run(Rig())
     left: list[str] = []
     stand.view.flow.leave = lambda: left.append("leave")
-    assert stand.view.window.tryToPerform_with_("cancelOperation:", None)  # Escape reaches the window's delegate
+    assert stand.view.window.tryToPerform_with_("cancelOperation:", None)  # Escape reaches the window's delegate.
     assert left == ["leave"]
 
 
@@ -127,7 +127,7 @@ def test_a_grant_ticks_its_steps_is_announced_then_the_next_screen_comes_to_the_
     assert stand.view.parts["primary"].isHidden()
     rig.clock.ms(onboarding.ADVANCE_DELAY_S * 1000 + 1)
     stand.view.poll()
-    assert len(stand.started) == 1  # one read started on the worker
+    assert len(stand.started) == 1  # One read started on the worker.
     assert stand.text("title") == onboarding.TITLE[Screen.TRY_IT]
     assert stand.calls == ["front"]
 
@@ -145,7 +145,7 @@ def test_the_recovery_lines_show_with_their_command_and_its_key() -> None:
     assert not box.isHidden()
     views = list(box.arrangedSubviews())
     command_box, button = views[-2], views[-1]
-    [command] = command_box.contentView().arrangedSubviews()  # the command in its monospaced box, as on Permissions
+    [command] = command_box.contentView().arrangedSubviews()  # The command in its monospaced box, as on Permissions.
     assert str(command.stringValue()) == "tccutil reset ListenEvent local.secretarybird"
     assert command.font().isFixedPitch()
     assert (str(button.title()), str(button.keyEquivalent())) == ("Copy Command", "t")
@@ -167,7 +167,7 @@ def test_closing_by_any_path_is_later_and_a_finished_flow_closes_the_window() ->
     stand = Stand(flow)
     stand.view.closed()
     assert (flow.finished, flow.left, stand.calls) == (True, True, ["finished"])
-    stand.view.close()  # a second close by another path changes nothing
+    stand.view.close()  # A second close by another path changes nothing.
     assert stand.calls == ["finished"]
     practice = Stand(rig.flow((Screen.TRY_IT,), ALL_ON))
     practice.view.act("leave", practice.view.flow.leave)  # Skip Practice
@@ -175,7 +175,7 @@ def test_closing_by_any_path_is_later_and_a_finished_flow_closes_the_window() ->
 
 
 def test_the_window_closing_itself_after_the_flow_finished_closes_once_without_an_error() -> None:
-    # the redraw in act sees the finished flow and closes the window again
+    # The redraw in `act` sees the finished flow and closes the window again.
     stand = Stand(Rig().flow((Screen.MICROPHONE,)))
     log = support.Logged()
     assert stand.view.act("closed", stand.view.closed)

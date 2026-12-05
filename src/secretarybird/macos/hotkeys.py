@@ -1,4 +1,4 @@
-"""Global hot keys through Carbon; a registered key is system-wide, so only the app (or a test) registers."""
+"""Register global hot keys through Carbon. A key is system-wide, so only the app or a test registers one."""
 
 from __future__ import annotations
 
@@ -32,9 +32,10 @@ HOT_KEY_RELEASED = 6  # kEventHotKeyReleased
 DIRECT_OBJECT = "----"  # kEventParamDirectObject
 HOT_KEY_ID_TYPE = "hkid"  # typeEventHotKeyID
 SIGNATURE = "SBhk"
-INSTALL_FAILED = "handler"  # logged key name when the handler failed to install
-# Carbon repeats Pressed while a key is held; a Pressed this long after the last one for a held id is a new
-# press, so a lost Released cannot stick a key. Longer than the slowest "Delay until repeat" (about 2 s).
+INSTALL_FAILED = "handler"  # Key name to log when the handler fails to install.
+# Carbon repeats Pressed while a key is held. A Pressed this long after the last one for a held id counts as a
+# new press, so a lost Released cannot leave a key stuck. The gap is longer than the slowest "Delay until repeat"
+# setting (about 2 s).
 REPEAT_GAP_S = 2.5
 
 
@@ -56,7 +57,7 @@ def hot_key(chord: Chord, kind: RequestKind) -> HotKey:
 
 PASTE_LAST = hot_key(keys.PASTE_LAST, RequestKind.PASTE)
 COPY_LAST = hot_key(keys.COPY_LAST, RequestKind.COPY)
-HOT_KEYS = (PASTE_LAST, COPY_LAST)  # menu order; each id is its index plus one
+HOT_KEYS = (PASTE_LAST, COPY_LAST)  # Listed in menu order. Each key's id is its index plus one.
 
 
 class _EventTypeSpec(ctypes.Structure):
@@ -116,17 +117,20 @@ def carbon_library() -> ctypes.CDLL:
 
 
 def secure_input_on() -> bool:
-    """A tap still hears modifiers under secure input, but not typed keys."""
+    """Return whether secure input is on. Under secure input an event tap still hears modifiers, but not typed keys."""
     return bool(carbon_library().IsSecureEventInputEnabled())
 
 
 class Carbon(Protocol):
     def install(self, hot_key: Callable[[int, bool], None]) -> tuple[int, object]:
-        """`hot_key` gets each key id, and True when pressed or False when released. Returns (status, handler ref)."""
+        """Install the event handler and return (status, handler ref).
+
+        `hot_key` gets each key id, and True when pressed or False when released.
+        """
         ...
 
     def register(self, key: HotKey, ident: int) -> tuple[int, object]:
-        """Returns (status, key ref)."""
+        """Register `key` under `ident` and return (status, key ref)."""
         ...
 
     def unregister(self, ref: object) -> None: ...
@@ -134,11 +138,11 @@ class Carbon(Protocol):
 
 
 class CarbonEvents:
-    """Main thread only."""
+    """Call Carbon's hot-key functions. Use it only on the main thread."""
 
     def __init__(self) -> None:
         self._lib = carbon_library()
-        self._handler: object = None  # keep a reference: carbon holds a raw pointer to it
+        self._handler: object = None  # Keep a reference, because Carbon holds a raw pointer to it.
 
     def install(self, hot_key: Callable[[int, bool], None]) -> tuple[int, object]:
         lib = self._lib
@@ -156,7 +160,7 @@ class CarbonEvents:
             )
             if status == NO_ERR and hot.signature == four(SIGNATURE):
                 hot_key(int(hot.id), lib.GetEventKind(event) == HOT_KEY_PRESSED)
-            return NO_ERR  # always, and never raise into carbon
+            return NO_ERR  # Always return NO_ERR, and never raise into Carbon.
 
         self._handler = HANDLER(handle)
         keyboard = four(KEYBOARD_CLASS)
@@ -190,7 +194,10 @@ class CarbonEvents:
 
 
 class HotKeys:
-    """Each press, however long, posts one hot-key request; keys that fail to register are named in `unavailable`."""
+    """Post one hot-key request for each press, however long it is held.
+
+    Keys that fail to register are named in `unavailable`.
+    """
 
     def __init__(
         self,
@@ -207,7 +214,7 @@ class HotKeys:
         self._handler: object = None
         self._registered: list[object] = []
         self._unavailable: set[str] = set()
-        self._held: dict[int, float] = {}  # id -> time of its last Pressed
+        self._held: dict[int, float] = {}  # Maps each id to the time of its last Pressed.
 
     @property
     def unavailable(self) -> frozenset[str]:
@@ -230,7 +237,7 @@ class HotKeys:
                 log.warning("ui.hotkey_unavailable", shortcut=key.name, status=status)
 
     def stop(self) -> None:
-        """Safe to call twice."""
+        """Unregister the keys and remove the handler. It is safe to call twice."""
         if self._carbon is None:
             return
         for ref in self._registered:
@@ -249,6 +256,6 @@ class HotKeys:
         at, last = self._now(), self._held.get(ident)
         self._held[ident] = at
         if last is not None and at - last <= REPEAT_GAP_S:
-            return  # a repeat of a held key
+            return  # Ignore a repeat of a held key.
         key = self._keys[ident - 1]
         self._post(Request(key.kind, self._frontmost(), at, Via.HOTKEY))

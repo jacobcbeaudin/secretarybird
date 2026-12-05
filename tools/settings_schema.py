@@ -1,4 +1,4 @@
-"""docs/settings.schema.json from the Settings model."""
+"""Write docs/settings.schema.json from the Settings model."""
 
 import json
 from pathlib import Path

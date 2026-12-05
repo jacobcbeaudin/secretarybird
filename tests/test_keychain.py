@@ -19,7 +19,7 @@ LOCKED = -25308
 
 
 class StandIn:
-    """The Security names keychain.py uses; each call is recorded and answers `status`."""
+    """Stand in for the Security names that keychain.py uses. Each call is recorded and returns `status`."""
 
     def __init__(self, status: int = 0, found: dict[str, Any] | None = None) -> None:
         self.status, self.found, self.sent = status, found, []
@@ -68,7 +68,7 @@ def test_add_is_add_only_and_a_duplicate_raises_with_its_name(stand_in: StandIn)
     stand_in.status = DUPLICATE
     with pytest.raises(keychain.KeychainError, match="errSecDuplicateItem") as raised:
         keychain.add(ACCOUNT, VALUE)
-    assert [s[0] for s in stand_in.sent] == ["add"]  # never an update in its place
+    assert [s[0] for s in stand_in.sent] == ["add"]  # Never an update in place of the add.
     assert raised.value.status == DUPLICATE
     assert VALUE not in repr(raised.value)
 

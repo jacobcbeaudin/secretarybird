@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 KEY = bytes(range(32))
 KILLS = 20
 BLOB_BYTES = 150_000
-FIRST_ROW_LIMIT_S = 10.0  # the child imports and opens in well under this
+FIRST_ROW_LIMIT_S = 10.0  # The child process imports and opens the store in well under this time.
 WRITER = """
 import os, sys
 from pathlib import Path
@@ -37,24 +37,25 @@ while True:
 
 def test_every_acknowledged_row_survives_twenty_kills_and_the_file_stays_whole(tmp_path: Path) -> None:
     store.create(tmp_path, KEY)
-    rng = random.Random(20)  # reproducible kill times
+    rng = random.Random(20)  # A fixed seed makes the kill times reproducible.
     acknowledged: list[str] = []
     start = 0
     for kill in range(KILLS):
         child = subprocess.Popen(
-            [sys.executable, "-c", WRITER, str(tmp_path), str(start), str(kill % 2)],  # odd kills land in checkpoints
+            # On odd kills, the writer checkpoints often so the kill can land in a checkpoint.
+            [sys.executable, "-c", WRITER, str(tmp_path), str(start), str(kill % 2)],
             stdout=subprocess.PIPE,
             text=True,
         )
         assert child.stdout is not None
-        first = child.stdout.readline()  # writing: a kill can land anywhere now
+        first = child.stdout.readline()  # The writer is now writing, so a kill can land anywhere.
         assert first, "the writer ended before its first row"
         time.sleep(rng.uniform(0.0, 0.3))
         os.kill(child.pid, signal.SIGKILL)
         rest = child.communicate(timeout=FIRST_ROW_LIMIT_S)[0]
-        printed = [first.strip(), *rest.split("\n")[:-1]]  # a kill can cut the last line
+        printed = [first.strip(), *rest.split("\n")[:-1]]  # Drop the last line, because a kill can cut it short.
         acknowledged += printed
-        start += len(printed) + 2  # a cut id may be saved unacknowledged: never reuse it
+        start += len(printed) + 2  # A cut-off id may have been saved without being acknowledged, so never reuse it.
     db = store.connect(tmp_path, KEY, write=True)
     assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     kept = {row["id"] for row in store.records(db, text=False)}

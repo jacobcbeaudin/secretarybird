@@ -17,7 +17,8 @@ def test_the_key_queue_queues_what_the_tap_means_and_tells_each_key_down() -> No
     downs: list[str] = []
     keys.on_down = lambda: downs.append("down")
     keys.on_key(FLAGS_CHANGED, RIGHT_OPTION.keycode, OPTION | RIGHT_OPTION.mask, HID_SYSTEM_STATE)
-    keys.on_key(FLAGS_CHANGED, RIGHT_OPTION.keycode, OPTION | RIGHT_OPTION.mask, 0)  # posted: not the keyboard
+    # This event was posted, not sent by the keyboard.
+    keys.on_key(FLAGS_CHANGED, RIGHT_OPTION.keycode, OPTION | RIGHT_OPTION.mask, 0)
     keys.on_key(FLAGS_CHANGED, RIGHT_OPTION.keycode, 0, HID_SYSTEM_STATE)
     assert downs == ["down"]
     queued = [keys.next_key(0), keys.next_key(0), keys.next_key(0)]

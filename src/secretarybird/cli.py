@@ -1,4 +1,7 @@
-"""The command line: `secretarybird dictate`, `check`, or `app` (the Dock app, which alone loads AppKit's windows)."""
+"""Command-line entry point for `secretarybird dictate`, `check` and `app`.
+
+`app` runs the Dock app, which is the only mode that loads AppKit's windows.
+"""
 
 from __future__ import annotations
 
@@ -82,10 +85,12 @@ def main(argv: list[str] | None = None) -> int:
     path = args.config or DEFAULT_FILE
     try:
         if args.command == "app":
-            from secretarybird import app  # only app mode loads AppKit's app and windows
+            # Import here because only app mode loads AppKit's app and windows.
+            from secretarybird import app
 
             logs.configure(Mode.APP)
-            return int(app.main(path))  # the app reads the settings itself, to show an error in its window
+            # The app reads the settings itself so that it can show an error in its window.
+            return int(app.main(path))
         return terminal_command(args.command, path)
     except KeyboardInterrupt:
         return 130
@@ -98,7 +103,8 @@ def terminal_command(name: str, path: Path) -> int:
         startup.stopped(startup.Step.SETTINGS, [f"settings: {error}"])
         return startup.EXIT_SETUP
     if name == "check":
-        from secretarybird.check import run_check  # only the check needs its stand-ins
+        # Import here because only the check needs its stand-ins.
+        from secretarybird.check import run_check
 
         return run_check(settings)
     return dictate_command(settings)
@@ -108,7 +114,8 @@ def entry() -> None:
     code = main()
     try:
         sys.stdout.flush()
-    except OSError:  # a hung-up terminal: swap in /dev/null so the exit cannot raise
+    except OSError:
+        # The terminal has hung up. Point stdout and stderr at /dev/null so that exiting cannot raise.
         devnull = os.open(os.devnull, os.O_WRONLY)
         os.dup2(devnull, sys.stdout.fileno())
         os.dup2(devnull, sys.stderr.fileno())

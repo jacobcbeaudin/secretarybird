@@ -1,4 +1,4 @@
-"""Input devices from Core Audio (read only, through ctypes), and the match to PortAudio's list."""
+"""List input devices from Core Audio (read only, through ctypes) and match them to PortAudio's list."""
 
 from __future__ import annotations
 
@@ -32,13 +32,14 @@ GLOBAL = "glob"  # kAudioObjectPropertyScopeGlobal
 INPUT = "inpt"  # kAudioObjectPropertyScopeInput
 WATCH_THREAD = "audio devices"
 WATCHED = (DEVICES, DEFAULT_INPUT)
-# AudioBufferList: UInt32 count, then 16-byte AudioBuffers from byte 8 (channels first)
+# An AudioBufferList holds a UInt32 count, then 16-byte AudioBuffers from byte 8. Each AudioBuffer starts with its
+# channel count.
 BUFFERS_OFFSET = 8
 BUFFER_SIZE = 16
 
 
 class DeviceKind(StrEnum):
-    """What logs say about a device instead of its name."""
+    """Describe a device in logs without giving its name."""
 
     BUILT_IN = "built_in"
     BLUETOOTH = "bluetooth"
@@ -66,7 +67,7 @@ def code_of(value: int) -> str:
 class Device:
     uid: str
     name: str
-    transport: str  # four-character code: "bltn", "blue", ...
+    transport: str  # A four-character code such as "bltn" or "blue".
     input_channels: int
 
     @property
@@ -75,7 +76,7 @@ class Device:
 
 
 class Source(Protocol):
-    """What a device read asks Core Audio."""
+    """Answer the questions that a device read asks Core Audio."""
 
     def device_ids(self) -> list[int]: ...
     def string(self, device: int, selector: str) -> str | None: ...
@@ -96,7 +97,7 @@ def _address(selector: str, scope: str = GLOBAL) -> _Address:
 
 
 class CoreAudio:
-    """Core Audio through ctypes. Calls return None or empty on an error status."""
+    """Call Core Audio through ctypes. Each call returns None or an empty value when Core Audio returns an error."""
 
     def __init__(self) -> None:
         audio, cf = _libraries()
@@ -172,7 +173,7 @@ def _libraries() -> tuple[ctypes.CDLL, ctypes.CDLL]:
 
 
 def input_devices(source: Source | None = None) -> list[Device]:
-    """Every readable device with input channels, in Core Audio's order."""
+    """Return every readable device that has input channels, in Core Audio's order."""
     core = source or CoreAudio()
     devices = []
     for device in core.device_ids():
@@ -193,17 +194,17 @@ def default_input_uid(source: Source | None = None) -> str | None:
 
 
 def portaudio_index(name: str, portaudio_names: Sequence[str]) -> int | None:
-    # exact match: names can hold a curly apostrophe
+    # Match exactly, because names can contain a curly apostrophe.
     return next((index for index, candidate in enumerate(portaudio_names) if candidate == name), None)
 
 
 def find(devices: Sequence[Device], uid: str) -> Device | None:
-    """The device with this UID; None when absent or for "" (system default)."""
+    """Return the device with this UID, or None when it is absent or the UID is "" (the system default)."""
     return next((d for d in devices if uid and d.uid == uid), None)
 
 
 class Listener(Protocol):
-    """Calls `changed`, from any thread, when a watched property changes."""
+    """Call `changed`, from any thread, when a watched property changes."""
 
     def start(self, changed: Callable[[], None]) -> bool: ...
     def stop(self) -> None: ...
@@ -211,7 +212,7 @@ class Listener(Protocol):
 
 class CoreAudioListener:
     def __init__(self) -> None:
-        self._proc: object = None  # keep a reference: core audio holds a raw pointer to it
+        self._proc: object = None  # Keep a reference, because Core Audio holds a raw pointer to it.
         self._started: list[_Address] = []
 
     def start(self, changed: Callable[[], None]) -> bool:
@@ -238,7 +239,10 @@ class CoreAudioListener:
 
 
 class Watch:
-    """Input devices and default input, re-read on a worker after each change (a read takes about 27 ms)."""
+    """Keep the input devices and the default input, and re-read them on a worker thread after each change.
+
+    A read takes about 27 ms.
+    """
 
     def __init__(
         self, source: Callable[[], Source] = CoreAudio, listener: Callable[[], Listener] = CoreAudioListener
@@ -252,7 +256,7 @@ class Watch:
         self._default: str | None = None
         self.generation = 0
         self.listening = False
-        self.reads = 0  # finished reads, for tests
+        self.reads = 0  # The number of finished reads, for tests.
 
     def start(self) -> None:
         listener = self._make_listener()
@@ -287,7 +291,7 @@ class Watch:
             try:
                 source = self._source()
                 found, default = input_devices(source), default_input_uid(source)
-            except Exception as error:  # keep the last list
+            except Exception as error:  # Keep the last list when a read fails.
                 log.warning("microphone.list_failed", error_type=type(error).__name__)
                 found, default = self.devices(), self.default_uid()
             with self._lock:

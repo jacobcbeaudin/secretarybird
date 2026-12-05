@@ -1,4 +1,7 @@
-"""`secretarybird check`: a self-check of this Mac. Never posts a key or touches the clipboard, Keychain or data."""
+"""Run `secretarybird check`, a self-check of this Mac.
+
+The check never posts a key and never touches the clipboard, the Keychain or the user's data.
+"""
 
 from __future__ import annotations
 
@@ -41,7 +44,7 @@ def words(text: str) -> str:
 
 
 def locked_versions(text: str, environment: str) -> tuple[str | None, dict[str, str], dict[str, set[str]]]:
-    """The Python, package versions and wheel platform tags pixi.lock gives one environment."""
+    """Return the Python version, package versions and wheel platform tags that pixi.lock gives one environment."""
     urls: set[str] = set()
     versions: dict[str, str] = {}
     platforms: dict[str, set[str]] = {}
@@ -66,7 +69,7 @@ def locked_versions(text: str, environment: str) -> tuple[str | None, dict[str, 
 
 
 def stale_wheels(locked: dict[str, set[str]]) -> list[str]:
-    """Installed wheels built for another platform than the locked one, same version or not.
+    """Return the installed wheels built for a different platform than the locked one, whatever their version.
 
     `pixi install --locked` keeps an installed wheel whose version matches, so a lock that moves MLX from
     its macOS 26 wheel to its macOS 14 wheel leaves the 26 wheel in place.
@@ -105,7 +108,7 @@ def libraries() -> list[str]:
 
 
 def check_environment() -> Result:
-    if (app := runloop.own_app_path()) is not None:  # a release bundle ships its packages, not pixi.lock
+    if (app := runloop.own_app_path()) is not None:  # A release bundle ships its packages but not pixi.lock.
         return passed(f"{app.name}: a release bundle, not a checkout: skipped")
     if not PIXI_LOCK.is_file():
         return failed("no pixi.lock beside the code (not a checkout)")
@@ -149,7 +152,7 @@ def check_store() -> Result:
 
 
 def check_microphone() -> Result:
-    """Open the default input, listen briefly, close it; the audio is dropped."""
+    """Open the default input, listen briefly and close it. The audio is discarded."""
     recording = Microphone(clock_ns).open(NullIndicator())
     try:
         deadline = clock_ns() + round(FIRST_FRAME_LIMIT_S * NS_PER_S)

@@ -1,4 +1,4 @@
-"""Commit-msg hook: refuse a message that holds a date, a time or a word about when the work was done."""
+"""Commit-msg hook that refuses a message with a date, a time or a word about when the work was done."""
 
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ EDITOR_TEMPLATE = "# Please enter "
 COMMENT = "#"
 
 
-EXEMPT_PREFIXES = ("Merge branch '", "Merge commit '", "fixup! ", "squash! ", "amend! ")  # subjects git writes
+# Git writes these subjects itself.
+EXEMPT_PREFIXES = ("Merge branch '", "Merge commit '", "fixup! ", "squash! ", "amend! ")
 REFUSED_WORDS = ("overnight", "today", "yesterday", "tonight")
 DATE_PATTERNS = (
     r"\b\d{4}-\d{2}-\d{2}\b",
@@ -36,7 +37,7 @@ DATE_PATTERNS = (
 
 def message_text(raw: str) -> str:
     lines = raw.splitlines()
-    # git strips "#" lines only from its editor template, not from -m or -F
+    # Git strips "#" lines only from its editor template, not from messages given with -m or -F.
     from_editor = SCISSORS in lines or any(line.startswith(EDITOR_TEMPLATE) for line in lines)
     kept: list[str] = []
     for line in lines:
@@ -54,7 +55,7 @@ def problems(raw: str) -> list[str]:
     out: list[str] = []
     for number, line in enumerate(message.splitlines(), start=1):
         if any(re.search(p, line, re.IGNORECASE) for p in DATE_PATTERNS):
-            out.append(f"line {number} holds a date or a time")  # never quote the line
+            out.append(f"line {number} holds a date or a time")  # Don't quote the line itself.
         out.extend(
             f"line {number} says when the work was done ({word!r})"
             for word in REFUSED_WORDS

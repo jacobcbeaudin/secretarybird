@@ -1,4 +1,4 @@
-"""What the pointer does to the pill, on an injected clock. No AppKit."""
+"""Decide how the pointer affects the pill, using an injected clock and no AppKit."""
 
 from __future__ import annotations
 
@@ -16,16 +16,16 @@ Point = tuple[float, float]
 Rect = tuple[float, float, float, float]  # x, y, w, h in screen points from the main display's bottom left
 Screen = tuple[Rect, Rect]  # frame, visible frame
 
-POLL_S = 0.400  # pointer away from the pill
-MOVED_POLL_S = 0.050  # just after it moves
-OVER_POLL_S = 0.020  # over the pill or card: shorter than a quick click
-FADE_FRAME_S = 1 / 60  # hint fading in
-HOVER_DELAY_S = 0.150  # over the resting pill this long enters hover
+POLL_S = 0.400  # Poll interval while the pointer is away from the pill.
+MOVED_POLL_S = 0.050  # Poll interval just after the pointer moves.
+OVER_POLL_S = 0.020  # Poll interval over the pill or card, shorter than a quick click.
+FADE_FRAME_S = 1 / 60  # Frame interval while the hint fades in.
+HOVER_DELAY_S = 0.150  # The pointer enters hover after staying over the resting pill this long.
 HINT_FADE_S = 0.120
-HOVER_SLOP_PT = 8.0  # around the drawn edge
-REACH_FLOOR_PT = 8.0  # leave the bottom edge to reveal an auto-hidden Dock
-REACH_W_PT = 80.0  # twice the resting pill, inside the 120-point rest window
-REACH_UP_PT = HOVER_SIZE[1] + HOVER_SLOP_PT  # to the hovered pill's slop, so what starts hover keeps it
+HOVER_SLOP_PT = 8.0  # The hover area extends this far past the drawn edge.
+REACH_FLOOR_PT = 8.0  # Leave the bottom edge free so the pointer can reveal an auto-hidden Dock.
+REACH_W_PT = 80.0  # Twice the resting pill's width, inside the 120-point rest window.
+REACH_UP_PT = HOVER_SIZE[1] + HOVER_SLOP_PT  # Reaches the hovered pill's slop, so a pointer that starts hover keeps it.
 NOTICE_S = 6.0
 
 
@@ -40,7 +40,7 @@ def floored(rect: Rect, floor: float) -> Rect:
 
 
 def reach(pill: Rect, floor: float = -math.inf) -> Rect:
-    """The box about the pill's bottom centre that takes the pointer; the resting pill is too small to find."""
+    """Return the box around the pill's bottom centre that catches the pointer, since the resting pill is too small."""
     x, y, w, _ = pill
     return floored((x + (w - REACH_W_PT) / 2, y - HOVER_SLOP_PT, REACH_W_PT, HOVER_SLOP_PT + REACH_UP_PT), floor)
 
@@ -78,37 +78,40 @@ def screen_of(rect: Rect, screens: Sequence[Screen]) -> Screen | None:
 
 
 def flipped(bounds: Rect, main_height: float) -> Rect:
-    """A window server rect (top left, y down) in AppKit coordinates (bottom left, y up)."""
+    """Convert a window server rect (top left, y down) to AppKit coordinates (bottom left, y up)."""
     x, y, w, h = bounds
     return x, main_height - y - h, w, h
 
 
 @dataclass(frozen=True)
 class Decision:
-    """What one reading of the pointer means."""
+    """The outcome of one reading of the pointer."""
 
     hover: bool
-    hint: float  # opacity, 0 to 1
+    hint: float  # Opacity, from 0 to 1.
     click_through: bool
-    click: str | None  # "pill" or "card": a press and release over it
-    wait: float  # seconds to the next read
-    over: str | None = None  # "pill" or "card"; only that window takes the mouse
+    click: str | None  # "pill" or "card" when both the press and the release happened over it.
+    wait: float  # Seconds until the next read.
+    over: str | None = None  # "pill" or "card". Only that window takes mouse events.
 
 
 class Hover:
-    """Turns pointer readings into hover, the hint, click-through and clicks."""
+    """Turn pointer readings into hover, the hint, click-through and clicks."""
 
     def __init__(self, clock: Callable[[], float], reduce_motion: Callable[[], bool]) -> None:
         self._clock, self._reduce_motion = clock, reduce_motion
         self.state = State.REST
         self._at: Point | None = None
-        self._pressed, self._down = False, None  # button at the last read, and where its press began
-        self._since: float | None = None  # when the pointer came over the resting pill
+        self._pressed, self._down = False, None  # The button state at the last read, and where its press began.
+        self._since: float | None = None  # When the pointer came over the resting pill.
 
     def read(
         self, at: Point, pill: Rect, card: Rect | None, *, pressed: bool = False, floor: float = -math.inf
     ) -> Decision:
-        """Decide one reading; `card` is None when hidden, `floor` is REACH_FLOOR_PT above the screen's bottom."""
+        """Decide what one pointer reading means.
+
+        `card` is None when the card is hidden, and `floor` is REACH_FLOOR_PT above the bottom of the screen.
+        """
         now = self._clock()
         over = "card" if card is not None and inside(at, card) else "pill" if over_pill(at, pill, floor) else None
         moved, self._at = at != self._at, at
@@ -135,7 +138,7 @@ class Hover:
 
 
 class Notice:
-    """The notice, shown for NOTICE_S or until dismissed."""
+    """Track the notice, which shows for NOTICE_S or until it is dismissed."""
 
     def __init__(self, clock: Callable[[], float]) -> None:
         self._clock = clock
@@ -152,5 +155,5 @@ class Notice:
         return self._words if self._clock() < self._until else None
 
     def left(self) -> float:
-        """Seconds until it hides by itself; infinite when hidden."""
+        """Return the seconds until the notice hides by itself, or infinity when it is hidden."""
         return self._until - self._clock() if self.words() is not None else math.inf

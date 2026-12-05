@@ -39,7 +39,7 @@ def test_white_reads_as_text_on_the_accent_fill(*, dark: bool, high_contrast: bo
     assert contrast(WHITE, ACCENT_FILL.pick(dark=dark, high_contrast=high_contrast)) >= TEXT_CONTRAST_MIN
 
 
-@pytest.mark.parametrize("tone", [ACCENT, SIGNAL])  # the tones drawn as words; ACCENT_FILL is a bezel under white
+@pytest.mark.parametrize("tone", [ACCENT, SIGNAL])  # Tones drawn as text. ACCENT_FILL is a bezel under white text.
 @pytest.mark.parametrize("dark", [False, True])
 def test_each_text_tone_reads_as_text_on_the_window_and_on_a_control(tone: ui_design.Tone, *, dark: bool) -> None:
     backgrounds = (DARK_WINDOW, DARK_CONTROL) if dark else (LIGHT_WINDOW, WHITE)
@@ -65,7 +65,7 @@ def test_signal_reads_as_text_on_a_groups_box_fill(*, dark: bool, high_contrast:
 
 
 def resolved(color: Any, appearance_name: str) -> str:
-    """The colour's sRGB hex as drawn in a named appearance."""
+    """Return the colour's sRGB hex as drawn in a named appearance."""
     out: list[str] = []
     appearance = AppKit.NSAppearance.appearanceNamed_(getattr(AppKit, appearance_name))
 
@@ -114,7 +114,7 @@ def test_the_keycap_is_one_element_that_speaks_the_keys_words() -> None:
     assert cap.box.cornerRadius() == ui_design.RADIUS_KEYCAP
     assert cap.view.accessibilityLabel() == "Right Option key"
     assert cap.caption.stringValue() == "Right ⌥"
-    assert not cap.caption.font().isFixedPitch()  # the system font, as the menus write keys
+    assert not cap.caption.font().isFixedPitch()  # The system font, as the menus use for keys.
     cap.set_text("Fn", "Fn", held=True)
     assert (cap.caption.stringValue(), cap.view.accessibilityLabel()) == ("Fn", "Fn key, held")
     assert not str(cap.view.accessibilityLabel()).startswith("key ")
@@ -128,7 +128,7 @@ def test_the_keycap_takes_its_captions_width_with_no_outside_constraint() -> Non
     caption = cap.caption.intrinsicContentSize().width
     assert width == pytest.approx(math.ceil(caption) + 2 * ui_design.SPACE_XS, abs=0.5)
     assert caption > 0
-    assert cap.view.frame().size.width == pytest.approx(width, abs=1)  # laid out at that width in a stack
+    assert cap.view.frame().size.width == pytest.approx(width, abs=1)  # It is laid out at that width in a stack.
     stack.setFrameSize_(stack.fittingSize())
     support.keep_render(stack, "keycap")
 
@@ -136,12 +136,12 @@ def test_the_keycap_takes_its_captions_width_with_no_outside_constraint() -> Non
 def test_the_empty_state_is_a_symbol_a_title_and_a_centred_line_that_wraps_at_320() -> None:
     stack = ui_design.empty_state("waveform", "No dictations yet", "Hold Right ⌥ in any app and speak. " * 4)
     image, title, line = stack.arrangedSubviews()
-    assert image.image().size().height >= ui_design.EMPTY_SYMBOL_PT * 0.75  # the symbol's cap height, not its box
+    assert image.image().size().height >= ui_design.EMPTY_SYMBOL_PT * 0.75  # The symbol's cap height, not its box.
     assert title.font().pointSize() == 15
     assert line.textColor() == AppKit.NSColor.secondaryLabelColor()
     assert line.alignment() == AppKit.NSTextAlignmentCenter
     stack.layoutSubtreeIfNeeded()
-    assert line.frame().size.width <= ui_design.EMPTY_LINE_MAX_PT + 4  # a label's frame is 2 pt wider each side
+    assert line.frame().size.width <= ui_design.EMPTY_LINE_MAX_PT + 4  # A label's frame is 2 pt wider on each side.
 
 
 def test_under_reduce_motion_a_change_happens_at_once() -> None:
@@ -193,7 +193,7 @@ def test_a_group_puts_a_hairline_between_rows_and_is_named_by_its_heading(n: int
     views = box.contentView().arrangedSubviews()
     hairlines = [v for v in views if v.isKindOfClass_(AppKit.NSBox) and v.boxType() == AppKit.NSBoxSeparator]
     assert len(hairlines) == n - 1
-    assert views[0] is not hairlines[0] if hairlines else True  # a row first, never a hairline
+    assert views[0] is not hairlines[0] if hairlines else True  # A row comes first, never a hairline.
     assert box.isAccessibilityElement()
     assert box.accessibilityRole() == AppKit.NSAccessibilityGroupRole
     assert box.accessibilityLabel() == "Dictation"
@@ -227,7 +227,7 @@ def test_a_column_is_at_most_640_wide_and_centred(width: float, expected: float)
     content = ui_design.vertical(_rows(2))
     holder = ui_design.column(content)
     window = AppKit.NSView.alloc().initWithFrame_(((0, 0), (width, 400)))
-    window.widthAnchor().constraintEqualToConstant_(width).setActive_(True)  # a root view has no autoresizing
+    window.widthAnchor().constraintEqualToConstant_(width).setActive_(True)  # A root view has no autoresizing.
     window.addSubview_(holder)
     ui_design.pin(holder, window)
     window.layoutSubtreeIfNeeded()
@@ -237,7 +237,7 @@ def test_a_column_is_at_most_640_wide_and_centred(width: float, expected: float)
 
 
 class OlderButton:
-    """A pre-macOS 26 button: no tintProminence, only a bezel colour."""
+    """A button from before macOS 26, which has no tintProminence and only a bezel colour."""
 
     def __init__(self) -> None:
         self.bezel: Any = "unset"
@@ -251,7 +251,7 @@ class OlderButton:
 
 def test_prominent_uses_tint_prominence_where_the_button_has_it() -> None:
     button = AppKit.NSButton.buttonWithTitle_target_action_("Turn On…", None, None)
-    assert button.respondsToSelector_(b"setTintProminence:")  # PyObjC 13 has it: the macOS 26 path is tested
+    assert button.respondsToSelector_(b"setTintProminence:")  # PyObjC 13 has it, so the macOS 26 path is tested.
     ui_design.prominent(button)
     assert button.tintProminence() == AppKit.NSTintProminencePrimary
     ui_design.prominent(button, on=False)
@@ -294,7 +294,8 @@ def test_a_stat_tile_says_its_sentence_in_each_state() -> None:
     assert tile.unit.isHidden()
     _rendered(tile.view, "tile-unknown")
     assert not any(part.isAccessibilityElement() for part in (tile.caption, tile.value, tile.unit, tile.footnote))
-    assert not tile.view.accessibilityChildren()  # one element: its sentence, nothing read twice
+    # The tile is one element that reads its sentence, so nothing is read twice.
+    assert not tile.view.accessibilityChildren()
 
 
 def test_a_tile_with_an_accessory_is_a_group_whose_control_voiceover_can_reach() -> None:
@@ -304,7 +305,8 @@ def test_a_tile_with_an_accessory_is_a_group_whose_control_voiceover_can_reach()
     assert tile.view.accessibilityRole() == AppKit.NSAccessibilityGroupRole
     assert tile.view.accessibilityLabel() == "Time saved, about 16 hours"
     children = [str(c.accessibilityRole()) for c in tile.view.accessibilityChildren()]
-    assert children == ["AXStaticText", "AXIncrementor"]  # "vs typing at" and the stepper: the tile's words once
+    # "vs typing at" and the stepper, so the tile's words are read once.
+    assert children == ["AXStaticText", "AXIncrementor"]
     assert tile.footnote.isHidden()
     assert not tile.accessory.isHidden()
     _rendered(tile.view, "tile-accessory")
@@ -336,7 +338,7 @@ def test_a_share_bar_fills_its_share_with_the_accent() -> None:
     middle = rep.pixelsHigh() // 2
     filled = rep.colorAtX_y_(int(rep.pixelsWide() * 0.25), middle)
     track = rep.colorAtX_y_(int(rep.pixelsWide() * 0.75), middle)
-    assert filled.alphaComponent() > track.alphaComponent()  # the accent at 0.85 over a faint track
+    assert filled.alphaComponent() > track.alphaComponent()  # The accent at 0.85 over a faint track.
 
 
 def test_an_identity_badge_is_a_silent_squircle_with_a_white_symbol() -> None:
@@ -362,5 +364,5 @@ def test_a_permission_card_is_one_group_named_by_its_title_and_has_no_fixed_heig
     narrow.trailing.addArrangedSubview_(ui_design.label("Waiting for System Settings"))
     narrow.view.widthAnchor().constraintEqualToConstant_(420.0).setActive_(True)
     narrow.view.layoutSubtreeIfNeeded()
-    assert narrow.view.fittingSize().height > ui_design.CARD_MIN_PT  # the why line wrapped instead of clipping
+    assert narrow.view.fittingSize().height > ui_design.CARD_MIN_PT  # The why line wrapped instead of clipping.
     _rendered(card.view, "permission-card", width=560.0)

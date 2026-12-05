@@ -1,4 +1,4 @@
-"""The three grants: probes never prompt, requests come only from app mode's buttons."""
+"""Check and request the three grants. Probes never prompt, and requests come only from app mode's buttons."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def accessibility_granted() -> bool:
 
 
 class Grant(StrEnum):
-    """In the order the Permissions page lists them."""
+    """List the grants in the order the Permissions page shows them."""
 
     MICROPHONE = "Microphone"
     ACCESSIBILITY = "Accessibility"
@@ -54,7 +54,7 @@ def open_settings(grant: Grant) -> bool:
 
 
 def request_accessibility(*, settings: Callable[[Grant], object] = open_settings) -> bool:
-    """Also open the pane when not trusted: macOS prompts only once."""
+    """Ask for Accessibility, and also open its pane when not trusted, because macOS prompts only once."""
     options = {ApplicationServices.kAXTrustedCheckOptionPrompt: True}
     if ApplicationServices.AXIsProcessTrustedWithOptions(options):
         return True
@@ -63,7 +63,10 @@ def request_accessibility(*, settings: Callable[[Grant], object] = open_settings
 
 
 def request_input_monitoring(*, settings: Callable[[Grant], object] = open_settings) -> bool:
-    """A grant takes effect only after a relaunch."""
+    """Ask for Input Monitoring, and open its pane if it is not granted.
+
+    A grant takes effect only after a relaunch.
+    """
     if Quartz.CGRequestListenEventAccess():
         return True
     settings(Grant.INPUT_MONITORING)
@@ -81,8 +84,8 @@ FRESH_READ = (
         f'$.NSBundle.bundleWithPath("{AV_FOUNDATION}").load; '
         f'$.NSClassFromString("AVCaptureDevice").authorizationStatusForMediaType("{AUDIO_MEDIA}")'
     ),
-)  # a new process has no cached answer
-FRESH_READ_LIMIT_S = 2.0  # the read takes about 40 ms
+)  # Read the status in a new process, because a new process has no cached answer.
+FRESH_READ_LIMIT_S = 2.0  # The read takes about 40 ms.
 
 
 class MicrophoneAccess(IntEnum):
@@ -97,16 +100,16 @@ class MicrophoneAccess(IntEnum):
 REQUEST_ACCESS = b"requestAccessForMediaType:completionHandler:"
 REQUEST_ACCESS_BLOCK = {
     "arguments": {
-        3: {  # 0 is the class and 1 the selector; 2 is the media type
+        3: {  # Argument 0 is the class, 1 is the selector and 2 is the media type.
             "callable": {"retval": {"type": b"v"}, "arguments": {0: {"type": b"^v"}, 1: {"type": b"Z"}}},
         },
     },
-}  # void (^)(BOOL granted), which objc.loadBundle does not know
+}  # Describes the block void (^)(BOOL granted), which objc.loadBundle does not know.
 
 
 @functools.cache
 def capture_device() -> Any:
-    """Through objc.loadBundle: no PyObjC AVFoundation package."""
+    """Load AVCaptureDevice with objc.loadBundle, because there is no PyObjC AVFoundation package."""
     objc.registerMetaDataForSelector(b"AVCaptureDevice", REQUEST_ACCESS, REQUEST_ACCESS_BLOCK)
     found: dict[str, Any] = {}
     objc.loadBundle("AVFoundation", found, bundle_path=AV_FOUNDATION, scan_classes=True)
@@ -114,7 +117,7 @@ def capture_device() -> Any:
 
 
 def microphone_access_here() -> MicrophoneAccess | None:
-    """TCC caches the first answer in this process."""
+    """Read the microphone access in this process, where TCC caches the first answer."""
     try:
         device = capture_device()
         return None if device is None else MicrophoneAccess(int(device.authorizationStatusForMediaType_(AUDIO_MEDIA)))
@@ -122,7 +125,7 @@ def microphone_access_here() -> MicrophoneAccess | None:
         return None
 
 
-Run = Callable[..., subprocess.CompletedProcess[str]]  # subprocess.run
+Run = Callable[..., subprocess.CompletedProcess[str]]  # Matches subprocess.run.
 
 
 def microphone_access_fresh(run: Run = subprocess.run) -> MicrophoneAccess | None:
@@ -137,7 +140,10 @@ def microphone_access(
     here: Callable[[], MicrophoneAccess | None] = microphone_access_here,
     fresh: Callable[[], MicrophoneAccess | None] = microphone_access_fresh,
 ) -> MicrophoneAccess | None:
-    """Anything but GRANTED here may be stale, so it is read fresh."""
+    """Return the microphone access.
+
+    Any answer but GRANTED in this process may be stale, so it is then read fresh in a new process.
+    """
     now = here()
     if now is MicrophoneAccess.GRANTED:
         return now
@@ -146,13 +152,13 @@ def microphone_access(
 
 
 def microphone_now() -> MicrophoneAccess | None:
-    """Fresh first, so a revoke shows. Not on the main thread."""
+    """Read the microphone access fresh first, so a revoke shows. Don't call this on the main thread."""
     fresh = microphone_access_fresh()
     return fresh if fresh is not None else microphone_access_here()
 
 
 def microphone_granted() -> bool | None:
-    """Not on the main thread."""
+    """Return whether the microphone is granted, or None if unknown. Don't call this on the main thread."""
     access = microphone_now()
     return None if access is None else access is MicrophoneAccess.GRANTED
 
@@ -169,7 +175,10 @@ def request_microphone(
     answered: Callable[[bool], None] = say_microphone_answer,
     settings: Callable[[Grant], object] = open_settings,
 ) -> bool:
-    """True when granted already; denied or failed opens the pane instead."""
+    """Return True if access is granted already.
+
+    Otherwise ask for access, or open the pane instead if access was denied or the request fails.
+    """
     now = access()
     if now is MicrophoneAccess.GRANTED:
         return True
@@ -193,8 +202,8 @@ def request_microphone(
 
 
 def responsible_app() -> str:
-    """The app macOS holds this process's permissions against."""
-    # private libSystem call: any failure falls back to a general name
+    """Return the name of the app that macOS holds this process's permissions against."""
+    # This is a private libSystem call, so any failure falls back to a general name.
     try:
         find = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
         find.restype, find.argtypes = ctypes.c_int, [ctypes.c_int]

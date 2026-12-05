@@ -1,30 +1,32 @@
 #!/bin/bash
-# Build the release DMG: a self-contained Secretarybird.app, signed with the hardened runtime, audited and
-# optionally notarized. docs/BUILDING.md explains the steps.
+# Build the release DMG. It holds a self-contained Secretarybird.app that is signed with the hardened runtime,
+# audited, and optionally notarized. docs/BUILDING.md explains the steps.
 #
 #   pixi run build-release -- --identity <name or -> --out <dir> [--keychain <path>] [--notarize-profile <profile>]
 #                             [--dmg-format ULMO|ULFO|UDZO] [--dev [--python-arg <arg>]...]
 #
-#   --identity          a codesigning identity ("Developer ID Application: Name (TEAMID)") or - for ad-hoc
-#   --keychain          the signing keychain: unlocked at the start (asks in the terminal), locked at the end
-#   --out               where Secretarybird.app and Secretarybird-<version>.dmg are written
-#   --notarize-profile  a notarytool keychain profile: notarize and staple the app, then the DMG
-#   --dmg-format        hdiutil's format; ULMO (lzma) is the smallest, ULFO (lzfse) the fastest
-#   --dev               a test build: no Dock icon, no alert, the log in <out>; --python-arg replaces the Python args
+#   --identity          Codesigning identity ("Developer ID Application: Name (TEAMID)"), or - for ad-hoc signing.
+#   --keychain          Signing keychain. The script unlocks it at the start (asking in the terminal) and locks it
+#                       at the end.
+#   --out               Folder that receives Secretarybird.app and Secretarybird-<version>.dmg.
+#   --notarize-profile  notarytool keychain profile. With it, the script notarizes and staples the app, then the DMG.
+#   --dmg-format        hdiutil format. ULMO (lzma) gives the smallest image and ULFO (lzfse) the fastest.
+#   --dev               Make a test build with no Dock icon, no alert, and the log written to <out>. Each
+#                       --python-arg replaces the default Python arguments.
 #
-# The bundle ships src/secretarybird as committed at HEAD.
+# The bundle ships src/secretarybird as it is committed at HEAD.
 set -euo pipefail
 
 APP_NAME=Secretarybird
 RELEASE_BUNDLE_ID=com.jacobbeaudin.secretarybird
 DEV_BUNDLE_ID=local.secretarybird.releasedev
 ADHOC_IDENTITY=-
-MIN_MACOS=14.0  # the mlx wheels pixi resolves for macOS 14
+MIN_MACOS=14.0  # The mlx wheels that pixi resolves target macOS 14.
 ARCH=arm64
 PYTHON=python3.12
-RELEASE_LOG='~/Library/Logs/Secretarybird/secretarybird.log'  # the launcher expands ~
+RELEASE_LOG='~/Library/Logs/Secretarybird/secretarybird.log'  # The launcher expands ~.
 DEV_LOG_NAME=secretarybird.log
-DEFAULT_PYTHON_ARGS=(-P -m secretarybird app)  # -P: home never joins sys.path
+DEFAULT_PYTHON_ARGS=(-P -m secretarybird app)  # -P keeps the home folder off sys.path.
 DEFAULT_DMG_FORMAT=ULMO
 READ_ME="Read Me.txt"
 SIGN_JOBS=8
@@ -33,7 +35,7 @@ NOTARY_ACCEPTED=Accepted
 REPLACED_SIGNATURE=': replacing existing signature$'
 REFUSED_OUT_DIRS=("$HOME/Applications" /Applications)
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-EX_USAGE=64  # sysexits.h
+EX_USAGE=64  # Exit codes from sysexits.h.
 EX_SOFTWARE=70
 EX_CONFIG=78
 
@@ -47,7 +49,7 @@ fail() {
     exit "${2:-1}"
 }
 
-[[ ${1:-} != -- ]] || shift  # `pixi run build-release -- ...` passes the separator through
+[[ ${1:-} != -- ]] || shift  # `pixi run build-release -- ...` passes the separator through, so drop it.
 identity=
 out_dir=
 keychain=
@@ -136,12 +138,12 @@ icon_svg="$repo/packaging/icon/master.svg"
 "$repo/packaging/make_icns.sh" "$icon_svg" "$res/AppIcon.icns"
 
 echo "== the runtime-only env"
-"${PIXI_EXE:-pixi}" install --locked --manifest-path "$repo/pyproject.toml"  # no new solve
+"${PIXI_EXE:-pixi}" install --locked --manifest-path "$repo/pyproject.toml"  # --locked skips a new solve.
 /usr/bin/ditto "$source_env" "$py"
 "$source_python" -I "$here/bundle.py" prune "$py" "$here/runtime.toml"
 git -C "$repo" archive --format=tar HEAD src/secretarybird | tar -x -C "$stage"
 mv "$stage/src/secretarybird" "$site/secretarybird"
-# unchecked-hash bytecode, so Python never writes into the sealed bundle
+# Compile unchecked-hash bytecode so that Python never writes into the sealed bundle.
 "$source_python" -I -m compileall -q -j 0 --invalidation-mode unchecked-hash "$py/lib/$PYTHON" >/dev/null
 "$source_python" -I "$here/notices.py" "$res" "$source_env" "$version" "$commit"
 
@@ -150,12 +152,13 @@ plist="$app/Contents/Info.plist"
 cp "$repo/packaging/Info.plist.in" "$plist"
 /usr/bin/plutil -replace CFBundleIdentifier -string "$bundle_id" "$plist"
 /usr/bin/plutil -replace CFBundleShortVersionString -string "$version" "$plist"
-/usr/bin/plutil -replace CFBundleVersion -string "$version" "$plist"  # updaters compare it as a number; the commit is SBSourceCommit
+# Updaters compare CFBundleVersion as a number, so the commit goes in SBSourceCommit instead.
+/usr/bin/plutil -replace CFBundleVersion -string "$version" "$plist"
 /usr/bin/plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$plist"
 /usr/bin/plutil -replace LSUIElement -bool "$ui_element" "$plist"
 /usr/bin/plutil -replace SBLogPath -string "$log_path" "$plist"
 /usr/bin/plutil -replace SBNoAlert -bool "$no_alert" "$plist"
-/usr/bin/plutil -remove SBRepoPath "$plist"  # this bundle holds its own copy of the source
+/usr/bin/plutil -remove SBRepoPath "$plist"  # This bundle holds its own copy of the source.
 /usr/bin/plutil -insert SBSourceCommit -string "$commit" "$plist"
 /usr/bin/plutil -replace SBPythonArgs -array "$plist"
 for arg in "${python_args[@]}"; do
@@ -171,8 +174,8 @@ echo "== load paths"
 
 echo "== signing ($identity)"
 /usr/bin/xattr -cr "$app"
-/bin/chmod -R go-w "$app"  # conda's 664 and 775: in /Applications another admin account could rewrite libpython
-# inside-out: each Mach-O in Resources, then the app with the entitlements and the seal
+/bin/chmod -R go-w "$app"  # Conda leaves 664 and 775, which in /Applications let another admin rewrite libpython.
+# Sign inside-out: first each Mach-O in Resources, then the app with its entitlements and seal.
 {
     "$source_python" -I "$here/bundle.py" machos "$res" |
         xargs -0 -P "$SIGN_JOBS" -n "$SIGN_BATCH" /usr/bin/codesign --force --sign "$identity" "$timestamp" \

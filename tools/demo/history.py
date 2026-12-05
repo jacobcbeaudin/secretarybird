@@ -1,4 +1,4 @@
-"""Stand-in records, a correction and a dictionary term for the History page demo."""
+"""Provide sample records, a correction and a dictionary term for the History page demo."""
 
 from __future__ import annotations
 
@@ -26,10 +26,10 @@ DEMO_TEXTS = (
     ("Safari", "pasted", "Search for the macOS 26 glass guidelines and the split view sample."),
     ("Slack", "pasted", "Can we move the stand-up to half past? The build is still running."),
     ("Xcode", "pasted", "Swift launcher, then the runtime environment, then the signed bundle."),
-)  # (app, outcome, text)
+)  # Each entry is (app, outcome, text).
 DEMO_DAYS = 4
 DEMO_STEP_MIN = 94
-DEMO_HEARD, DEMO_WRITTEN = "dot pie", ".py"  # the stand-in correction
+DEMO_HEARD, DEMO_WRITTEN = "dot pie", ".py"  # The sample correction.
 DEMO_TERM, DEMO_TERM_HEARD = "400 IM", "former IM"
 RELEASE_TO_PASTE = "release_to_paste"
 DEMO_PASTE_MS, DEMO_PASTE_STEP_MS = 380.0, 7.0
@@ -38,7 +38,7 @@ DEMO_LATE_REASON = "the text was ready more than 2 s after the release"
 
 
 def demo_records(now: datetime) -> list[dict[str, Any]]:
-    """Stand-in records, over DEMO_DAYS days before `now`."""
+    """Return sample records spread over the DEMO_DAYS days before `now`."""
     records = []
     count = len(DEMO_TEXTS) * DEMO_DAYS
     for n in range(count):
@@ -62,7 +62,7 @@ def demo_records(now: datetime) -> list[dict[str, Any]]:
 
 def demo_page(folder: Path) -> PageFactory:
     records = demo_records(datetime.now().astimezone())
-    key = dbkey.Key.new()  # never the Keychain's
+    key = dbkey.Key.new()  # A new key, never the one in the Keychain.
     store.create(folder, key)
     db = store.connect(folder, key, write=True)
     for record in records:

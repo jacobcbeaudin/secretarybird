@@ -75,7 +75,7 @@ Everything stays on your Mac. The history is encrypted with SQLCipher using a ke
 - You dictate in a language other than English. Parakeet TDT 0.6B v2 is an English model. <!-- check: English-only comes from the model card, not from this repo's docs -->
 - You're short on disk or memory. The app and model take about 3 GB of disk, and it uses about 3 GB of memory while running.
 - You don't want a history. Every dictation is saved with its audio. The history is encrypted and has no size limit, and there's no setting to turn it off yet.
-- Your keyboard layout isn't US. Pasting sends the key in the V position on a US layout, which may be a different letter on yours. On many layouts Right Option also types characters, so choose another dictation key in [Settings](docs/SETTINGS.md).
+- Your keyboard layout isn't US and you rely on Right Option or on the hot keys' letters. On many layouts Right Option types characters, so choose another dictation key in [Settings](docs/SETTINGS.md). The ⌃⌥V and ⌃⌥X hot keys are set by key position, so on a layout such as Dvorak they are the keys where V and X sit on a US keyboard. Pasting itself follows your layout.
 - You use a Bluetooth microphone and start talking the moment you press the key. Bluetooth mics can take a second or more to start, which cuts off your first word.
 
 The full list is in [USING.md](docs/USING.md#known-limits).
@@ -101,7 +101,7 @@ The full list is in [USING.md](docs/USING.md#known-limits).
 - `~/.config/secretarybird` (your settings and dictionary)
 - `~/Library/Logs/Secretarybird`
 
-Then delete every "Secretarybird encryption key" item in Keychain Access, and remove Secretarybird from Login Items and from Microphone, Accessibility and Input Monitoring in System Settings. To delete one dictation, select it in History and press Delete. To keep the app but clear the whole history, quit it and move `secretarybird.db`, `secretarybird.db-wal` and `secretarybird.db-shm` out of the data folder.
+Then delete every "Secretarybird encryption key" item in Keychain Access, and remove Secretarybird from Login Items and from Microphone, Accessibility and Input Monitoring in System Settings. To delete one dictation, select it in History and press Delete. To keep the app but clear the whole history, quit it and move `secretarybird.db`, `secretarybird.db-wal` and `secretarybird.db-shm` out of the data folder. If you ever chose Start Over when the app asked for your recovery key, the data folder also has folders named "set aside" followed by a time. Each one holds an older history, so move those out as well.
 
 Report a vulnerability privately as described in [SECURITY.md](SECURITY.md).
 
@@ -111,7 +111,7 @@ If anything changes while it transcribes, the text is copied instead of pasted i
 
 ## FAQ
 
-**Nothing was pasted. Why?** The text is copied instead of pasted if the front app or window changed after you pressed the key, Accessibility is off, Secretarybird is in front, or the text was ready more than 10 s after you let go. Press ⌘V to paste it. A tap shorter than 0.3 s, or the key pressed together with another key, does nothing. The `outcome` and `reason` fields in the log show which case happened. See [USING.md](docs/USING.md#nothing-was-pasted).
+**Nothing was pasted. Why?** The text is copied instead of pasted if the front app or window changed after you pressed the key, Accessibility is off, Secretarybird is in front, or the text was ready more than 10 s after the recording ended. Press ⌘V to paste it. A tap shorter than 0.3 s, or the key pressed together with another key, does nothing. The dictation key also does nothing while Secretarybird's Settings page is in front, and in that case nothing is recorded or copied. The `outcome` and `reason` fields in the log show which case happened. See [USING.md](docs/USING.md#nothing-was-pasted).
 
 **How do I paste something I said earlier?** ⌃⌥V pastes the newest dictation if it's less than 10 minutes old, and ⌃⌥X copies it. For older ones, use Paste Recent in the menu bar or Copy in History.
 

@@ -7,8 +7,9 @@ implementations in `standins.py`. The loop runs inside either the terminal tool 
 
 ## Modules
 
-All modules are in `src/secretarybird/`. Core modules never import from `macos/`, `pill/` or `ui/`;
-`tests/test_imports.py` enforces this.
+All modules are in `src/secretarybird/`. Core modules never import from `macos/`, `pill/` or `ui/`, and
+`tests/test_imports.py` enforces this. The root modules `cli.py`, `startup.py`, `app.py`, `check.py` and
+`standins.py` are exempt from that rule and may import any layer, because they put the layers together.
 
 | Module | Responsibility |
 |---|---|
@@ -34,7 +35,9 @@ loads the repository's pixi environment (`SBRepoPath`). A release build loads it
 
 ## A dictation, step by step
 
-1. The key tap classifies each key event and queues it. The loop picks up a key-down.
+1. The key tap classifies each key event and queues it. The loop picks up a key-down. The key-down starts nothing
+   while dictation is paused, while a first run's recovery key window is showing, or while Secretarybird's
+   Settings page is in front.
 2. The microphone opens, the model warm-up starts, and the frontmost app is recorded.
 3. Recording continues until the key is released, another key is pressed, the stream breaks, the Mac sleeps or
    the length limit is reached. The stream is closed on its own thread.
@@ -42,7 +45,8 @@ loads the repository's pixi environment (`SBRepoPath`). A release build loads it
    from that FLAC.
 5. After the warm-up finishes, the model runs under the watchdog, and then the dictionary is applied.
 6. The text is pasted into the app that was frontmost at the key-down. It's copied instead if that app or window
-   changed, Accessibility is off, the text is more than 10 s late, or Secretarybird is in front.
+   changed, Accessibility is off, Secretarybird is in front, or the text is ready more than 10 s after the
+   release tail ended.
 7. The text, the dictation's details and the FLAC are saved in one transaction, and the `dictation` log line is
    written.
 
@@ -84,6 +88,7 @@ jobs (`runloop.background`) and the audio device watcher.
 |---|---|
 | The key tap only listens | It can't block or change any key event. |
 | Carbon hot keys are called through ctypes | PyObjC doesn't wrap Carbon's hot key API. |
+| The paste's key code is looked up on the main thread and cached (`macos.desktop.PasteKey`) | The keyboard layout may only be read on the main thread, and the paste is posted from the dictation thread. `macos.desktop.paste_key` never raises. It returns the US position of V (key code 0x09) when the layout can't be read or has no V key. |
 | The model is warmed up every 5 s, only while the key is held | macOS can page the model out of memory after 10 to 20 s idle. |
 | The model is downloaded once, at a pinned revision with pinned SHA-256 hashes | The download is the app's only network access. |
 | librosa, numba and llvmlite are never imported | The hardened runtime kills llvmlite's JIT compiler. |
@@ -101,10 +106,10 @@ Each rule is enforced in the code listed next to it and covered by tests.
 | A crash during any key step (create, restore, or promoting a pending key left by 0.1.0) leaves a key in the Keychain that opens the history. | `dbkey.start`, `dbkey.promoted`, `dbkey.restore` |
 | `dbkey.start` never raises. If it hits a bug, the history stays closed and the error type and stack are logged. | `dbkey.start` |
 | The key never appears in any form in a log line, an exception or any file other than the Keychain. `state.json` only stores a 4-byte hash prefix. | `dbkey.Key`, `dbkey.KeychainError`, `dbkey.fingerprint` |
-| No log line contains dictated text or the previous clipboard. Errors are logged by type, never by message. | `logs.scrub`, `logs.type_name`, `dictation.described` |
-| Microphone names are never logged, only the kind of device. | `audio_devices.py` |
+| No log line contains dictated text or the previous clipboard. Errors are logged by type, never by message. A logged stack keeps its error types and frames and loses its messages, including those of an exception group's members and the line a syntax error quotes. The text of a `MicrophoneError` names its cause by type only. | `logs.scrub`, `logs.type_name`, `logs.without_messages`, `dictation.described`, `microphone.Microphone._open` |
+| Microphone names are never logged, only the kind of device. `secretarybird check` reports the microphone as "the default input". | `audio_devices.py`, `check.check_microphone` |
 | On every path, the clipboard ends with either its previous contents or the dictated text. The one exception: if macOS refuses both the write and the restore, the clipboard is left empty and `clipboard.left_empty` is logged. | `paste.Clipboard.paste`, `paste.Stage`, `Interrupts.shield` |
-| If the Mac sleeps, the device disappears or the stream errors, the dictation fails and its audio is saved. Nothing is pasted. Text that arrives late is copied instead of pasted. | `dictation.hold`, `microphone.Recording.problem`, `LATE_TEXT_S` |
+| If the Mac sleeps, the device disappears or the stream errors, the dictation fails and its audio is saved. Nothing is pasted. Text that is ready more than 10 s after the release tail ended is copied instead of pasted. | `dictation.hold`, `microphone.Recording.problem`, `dictation.paste_text`, `LATE_TEXT_S` |
 | The microphone is never left open. It's closed before the next dictation and before shutdown. | `dictation.close_behind`, `dictation.ensure_closed` |
 | Every wait has a time limit. Ctrl-C stops the app promptly. If the model or microphone hangs, the app logs it and exits. | `interrupts.watchdog`, `dictation.hung` |
 | A missed key-up can't keep the microphone open, and recordings have a maximum length. The key poll only ends a recording after it has seen the key held down. | `dictation.hold` |
@@ -121,5 +126,5 @@ Each rule is enforced in the code listed next to it and covered by tests.
 | If a startup step fails, the window shows it and the app keeps running. | `Session.prepare`, `Session.fail` |
 | On quit, the app waits up to 10 s for a dictation in progress and saves it. Every cleanup step has its own time limit. | `Session.should_terminate`, `macos.runloop.quit_later` |
 | After a hang, the app relaunches itself at most 3 times in 10 minutes. | `Session.hang_exit`, `macos.runloop.relaunch` |
-| A dictation made while Secretarybird is in front is copied, never pasted into Secretarybird itself. | `paste.why_not_paste` |
+| A dictation made while Secretarybird is in front is copied, never pasted into Secretarybird itself. While Secretarybird's Settings page is in front, the dictation key starts nothing. Nothing is recorded, copied or shown, and only `press.ignored_settings` is logged. | `paste.why_not_paste`, `loop.ignored` |
 | librosa, numba and llvmlite are never imported. | `tests/test_imports.py` |

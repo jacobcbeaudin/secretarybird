@@ -20,6 +20,9 @@ pixi run typecheck
 pixi run test   # doesn't need the model, a microphone or the Keychain
 ```
 
+CI runs these three checks on macOS 26 and macOS 15, both on Apple silicon. The tests that need macOS 26 (the
+glass backdrop and the button tint prominence) are skipped on older systems. CI doesn't cover macOS 14.
+
 ## Rules
 
 - Keep each pull request to one change.
@@ -38,6 +41,8 @@ pixi run test   # doesn't need the model, a microphone or the Keychain
 ## Release checks
 
 - [ ] After a lockfile change, run `pixi reinstall --locked`, then `pixi run check`.
+- [ ] Run `pixi run test-model`. It runs Parakeet v2 on the bundled clip and fails if the model at the pinned
+  revision isn't on this Mac. CI doesn't run it.
 - [ ] Run `SECRETARYBIRD_BUNDLE_TESTS=1 pixi run test -k smoke` to confirm `secretarybird check` passes inside a
   built bundle.
 

@@ -8,18 +8,25 @@ The only network request is the speech model download, which happens when you cl
 | Dictionary: terms you add, including the misheard words from a fix you make in History | `~/.config/secretarybird/dictionary.toml`, plain TOML |
 | Encryption key: 32 random bytes | Login Keychain, as "Secretarybird encryption key", not synced to iCloud |
 | Speech model | `~/Library/Application Support/Secretarybird/models/` |
-| Log: app names and times, never dictated text | `~/Library/Logs/Secretarybird/secretarybird.log`, rotated to `.log.1` at 5 MB |
+| Log: app names and times, never dictated text | `~/Library/Logs/Secretarybird/secretarybird.log`. When the app launches and the log has reached 5 MB, it is renamed to `.log.1` and a new log is started. The log isn't rotated while the app runs. |
 
 - The data and settings folders have permissions 0700, and every file in them 0600.
 - To delete one dictation, select it in History and press Delete. Its text, audio and corrections are removed
   and the freed space in the database is overwritten with zeros. A term you added to the Dictionary from it
   stays there. Backups such as Time Machine keep their own copies.
 - To delete the whole history, quit the app and move `secretarybird.db`, `secretarybird.db-wal` and
-  `secretarybird.db-shm` out of the folder.
+  `secretarybird.db-shm` out of the folder. Any folders there named "set aside" followed by a time were left by
+  Start Over (see below). They hold older histories, so move them out as well.
 - The recovery key is the encryption key written in base32: 14 groups of four characters, the last group being
   a checksum. It's shown before the first dictation is saved. Settings > Security shows it again after Touch ID
-  or your login password. If the Keychain loses the key, the app asks you to enter it. When you copy the
-  recovery key, it's cleared from the clipboard after 90 s unless you've copied something else since.
+  or your login password. The key in that window can't be selected, so the Copy button is the only way to copy
+  it. That copy is marked as concealed, stays on this Mac, and is cleared from the clipboard after 90 s unless
+  you've copied something else since. After you click I Saved It, the app asks you to type or paste the whole
+  recovery key from your saved copy before it records the key as saved.
+- If the Keychain loses the key, the app asks you to enter the recovery key. If you don't have it, the Start
+  Over button in that window moves the history, unopened and not deleted, into a folder named "set aside"
+  followed by the time, inside `~/Library/Application Support/Secretarybird/`. The app then starts an empty
+  history. A set-aside history opens again only with its own recovery key.
 - Dictated text, audio, keys and your previous clipboard are never logged or stored in plain text. The one
   exception is the words of a fix you add to the Dictionary.
 - Microphone names are never logged. `state.json` stores the name of the microphone you chose, so the menu can

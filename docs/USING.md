@@ -25,6 +25,10 @@ The app only asks for a permission when you click a button on a setup screen or 
 - The pill shows Recording, Transcribing, Copied or an error card. It never takes keyboard focus.
 - While recording and transcribing, a small tag above the pill shows which microphone is in use. The name is
   never logged.
+- If the Keychain no longer has the history's encryption key, a window asks for your recovery key. Restore
+  opens the history with the key you enter, and Quit closes the app. Start Over asks you to confirm, then moves
+  the history into a "set aside" folder without deleting it and starts an empty one (see
+  [PRIVACY.md](PRIVACY.md)).
 - If a startup step fails, the app opens the page where you can fix it. If the model or microphone hangs, the
   app relaunches itself, at most 3 times in 10 minutes.
 - The log is at `~/Library/Logs/Secretarybird/secretarybird.log`, one JSON object per line.
@@ -43,9 +47,11 @@ For older dictations, use Copy in History or Paste Recent in the menu bar.
 ## When text is pasted
 
 - A tap shorter than 0.3 s, or the key pressed together with another key, does nothing.
+- While Secretarybird's Settings page is in front, the dictation key does nothing. Nothing is recorded, copied
+  or shown.
 - The text is copied instead of pasted if the front app or its front window changed after you pressed the key,
   the front app can't be identified, Secretarybird is in front, Accessibility is off, or the text was ready
-  more than 10 s after you released the key.
+  more than 10 s after the recording ended. The recording ends `release_tail_s` after you release the key.
 - After a paste, your previous clipboard is restored after `restore_delay_s`.
 
 ## Nothing was pasted
@@ -58,7 +64,10 @@ than 1 s with nothing heard is `empty` and shows no card.
 
 - The microphone opens when you press the key. Bluetooth microphones can take a second or more to start, so
   speaking right away can cut off your first word.
-- Pasting sends the key in the V position on a US keyboard layout.
+- Pasting sends Command with the key that types V in your current keyboard layout, and it follows layout
+  changes. It uses the V position of a US layout only if the layout can't be read or has no V key.
+- The Paste Last (⌃⌥V) and Copy Last (⌃⌥X) hot keys are set by key position. On a layout such as Dvorak they
+  are the keys where V and X sit on a US keyboard.
 - If the Mac sleeps, the input device changes or the audio stream stops during a recording, the dictation
   fails. Its audio is saved and nothing is pasted.
 - Notarization and Developer ID builds haven't been tested yet.

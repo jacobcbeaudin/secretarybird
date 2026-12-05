@@ -40,8 +40,14 @@ changes there take effect without a rebuild.
 git worktree add --detach ../secretarybird-app main
 cd ../secretarybird-app && pixi install --locked
 pixi run build-app    # run only from the app worktree; installs ~/Applications/Secretarybird.app
-pixi run update-app   # quit the app first; rebuilds only if pixi.lock, pyproject.toml or packaging/ changed
+pixi run update-app   # quit the app first
 ```
+
+`update-app` checks the worktree out at `main`. It reinstalls the environment (`pixi reinstall --locked`) only if
+`pixi.lock` changed, and it rebuilds the app only if `pyproject.toml` or a file under `packaging/` changed. If a
+step fails, it checks the worktree out at the old commit again. If the environment had already been reinstalled
+by then, it also reinstalls the environment from the old `pixi.lock`. If that reinstall fails as well, it prints
+"The env no longer matches the checked-out code. Run update-app again before opening Secretarybird."
 
 Before the first build, create a code-signing certificate so macOS keeps the app's permissions across rebuilds.
 In Keychain Access, choose Certificate Assistant > Create a Certificate, name it `Secretarybird Local`, and

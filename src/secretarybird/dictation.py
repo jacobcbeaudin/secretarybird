@@ -245,6 +245,7 @@ class Entry:
     flac: bytes | None = field(default=None, repr=False)  # what the model heard
     not_saved: str = ""  # the store error's name
     unheard: bool = False  # held long enough, but no audio before the release
+    stopped: bool = False  # cut short by a stop: logged, not counted
 
     def fail(self, reason: str, notice: tuple[str, str] = UNEXPECTED) -> None:
         if not self.outcome:
@@ -308,10 +309,15 @@ def dictate(
     alone: bool = True,
     free_at: int | None = None,
     join: Join | None = None,
+    begun: Callable[[Entry], None] = lambda _entry: None,
 ) -> Entry:
-    """One dictation, from its key-down to its log line; never loses its audio. `alone` gives the clipboard back."""
+    """One dictation, from its key-down to its log line; never loses its audio. `alone` gives the clipboard back.
+
+    `begun` gets the entry first, so a stop held until `finish` still leaves it with the caller.
+    """
     out.presses.attach(out.indicator)
     entry = new_entry(out)
+    begun(entry)
     entry.down_ns = down.t
     entry.span("busy_wait", down.t if free_at is not None else None, free_at)
     with bound_contextvars(dictation=entry.id):
@@ -373,6 +379,7 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         # paste into the app frontmost at the key-down, or copy
         paste_text(entry, out, settings, ended_at, ready, why=why, join=join)
     except KeyboardInterrupt:
+        entry.stopped = True
         entry.fail("stopped by Ctrl-C, the terminal closing or the app quitting")
         raise
     except MicrophoneError as error:
@@ -674,22 +681,31 @@ def finish(
         ensure_warmed(entry, warming, out)
         with suppress(Exception):
             out.free_cache()  # after the paste: up to 0.5 GB held while idle
-    with out.shield():
-        if recording is not None:
-            ensure_closed(entry, recording, closing, out)
-            if entry.is_dictation and entry.flac is None and recording.blocks:
-                encode_audio(entry, recording, out)
-        if entry.is_dictation:
-            kept = record(entry)
-            if (error := out.save(kept, entry.flac)) is not None:
-                entry.not_saved = store.error_name(error)
-                log.error("history.write_failed", error_type=type(error).__name__, error_name=entry.not_saved)
-            with suppress(Exception):  # the menu's store must not fail a dictation
-                out.recorded(kept)
-        out.track(None)
+    try:
+        with out.shield():
+            if recording is not None:
+                ensure_closed(entry, recording, closing, out)
+                if entry.is_dictation and entry.flac is None and recording.blocks:
+                    encode_audio(entry, recording, out)
+            if entry.is_dictation:
+                kept = record(entry)
+                if (error := out.save(kept, entry.flac)) is not None:
+                    entry.not_saved = store.error_name(error)
+                    log.error("history.write_failed", error_type=type(error).__name__, error_name=entry.not_saved)
+                with suppress(Exception):  # the menu's store must not fail a dictation
+                    out.recorded(kept)
+            out.track(None)
+    except KeyboardInterrupt:  # a stop held by the shield: the dictation is still told
+        told(entry, settings, out)
+        raise
+    told(entry, settings, out)
+
+
+def told(entry: Entry, settings: Settings, out: Outside) -> None:
+    """Log the dictation's lines, then stop scrubbing its text; an error raised before keeps it scrubbed."""
     if out.tells:
         tell(entry, settings)
-    scrub.texts = ()  # last, so a line logging an error raised above is scrubbed too
+    scrub.texts = ()
 
 
 NOT_KEPT = frozenset(
@@ -705,6 +721,7 @@ NOT_KEPT = frozenset(
         "flac",
         "not_saved",
         "unheard",
+        "stopped",
     }
 )  # the loop's alone
 

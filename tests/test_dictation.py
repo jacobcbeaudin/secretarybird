@@ -810,6 +810,29 @@ def test_a_hold_released_before_the_microphone_started_has_a_card_and_a_warning_
         assert (level, fields["reason"]) == ("warning", dictation.UNHEARD_WHY)  # no text, no microphone name
 
 
+def test_a_stop_during_the_save_still_logs_counts_and_shows_the_dictation(rig: Rig) -> None:
+    seen, logged, interrupts = Seen(), support.Logged(), Interrupts()
+    save = rig.out.save
+
+    def stop_while_saving(kept: dict[str, Any], flac: bytes | None) -> BaseException | None:
+        interrupts.stop()  # held by the shield, raised at its end
+        return save(kept, flac)
+
+    own_app_in_front(rig)  # copied, so the report shows something
+    rig.out = replace(rig.out, indicator=seen, shield=interrupts.shield, save=stop_while_saving, tells=True)
+    rig.keys.press(0.5, 2.0)
+    entries: list[Entry] = []
+    with pytest.raises(KeyboardInterrupt):
+        run(rig.out, rig.settings, entries)
+    [entry] = entries
+    assert entry.outcome == "copied"
+    assert [r["id"] for r in rig.records()] == [entry.id]
+    assert "dictation" in logged.events()
+    assert logs.scrub.texts == ()
+    assert seen.calls[-1] == COPIED
+    assert summary(entries)["dictations"] == 1
+
+
 def test_a_press_right_after_a_paste_records_and_both_restores_give_back_the_clipboard_from_before(rig: Rig) -> None:
     restore_wait_s = rig.settings.restore_delay_s
 

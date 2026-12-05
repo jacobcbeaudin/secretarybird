@@ -75,11 +75,17 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
                 if ignored(out):
                     continue
             out.presses.busy(on=True)
-            entry = dictation.dictate(down, out, settings, alone=False, free_at=free_at, join=join)
+            begun: list[dictation.Entry] = []
+            try:
+                dictation.dictate(down, out, settings, alone=False, free_at=free_at, join=join, begun=begun.append)
+            finally:  # a stop held until its end still counts and shows it; one that cut it short does not
+                for entry in begun:
+                    if not entry.stopped:
+                        entries.append(entry)
+                        dictation.report(entry, out, settings)
+            [entry] = begun
             join = dictation.Join.after(entry)
             busy = (down.t, entry.posted_ns or out.now())
-            entries.append(entry)
-            dictation.report(entry, out, settings)
             if entry.unread and not told_unread:
                 told_unread = True
                 out.indicator.notice(*UNREAD, NoticeKind.GRANT)

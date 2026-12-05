@@ -19,17 +19,32 @@ reviews:
   auto_approve: disabled
   ultrareview: manual
   custom_instructions: |
-    Solo-maintained macOS push-to-talk dictation app: Python 3.12, PyObjC/AppKit, several threads,
-    an encrypted SQLCipher history and a Swift launcher.
-    CI already runs ruff (E, F, W, I, B, UP, SIM, RUF, PTH, S), ruff format and strict ty. Do not
-    report formatting, import order, unused names, naming, type annotations or anything else those
-    tools enforce.
-    Prioritise races and ordering bugs that span files or threads, state-machine transitions with
-    no handler, and violations of the "Failure rules" table in ARCHITECTURE.md.
-    In tests/, comment only on a removed or weakened assertion, a new skip or xfail, or a loosened
-    guard in tests/test_imports.py. Do not comment on test style.
-    In Markdown files, comment only where the text contradicts the code. Do not comment on wording.
-    Report only defects you can tie to a specific line. No praise, no general advice.
+    Secretarybird is a dictation app for the Mac. The person using it holds a key, speaks, and lets go,
+    and the words are pasted where they were typing. Everything runs on their Mac. Anyone can install
+    it from the README, so judge each change from the side of someone who has just installed it.
+
+    The core loop is: key down, record, transcribe, paste, save. It lives mainly in loop.py,
+    dictation.py, microphone.py, engine.py, paste.py, store.py and macos/desktop.py. That loop being
+    fast and reliable matters more than anything around it.
+
+    The app is mature and changes are small and infrequent. Most code and pull request descriptions
+    are written by AI agents and merged by one maintainer, who also runs the tests, uses the app and
+    runs a separate deep review. Your job is the cheap second read: say whether this change breaks or
+    bloats something that worked.
+
+    How to review:
+    - Report blockers first: things that should be fixed before merging. Then at most three optional
+      suggestions under a "Suggestions" heading. If the change is fine, say so in one line.
+    - Tie every comment to a specific line and say what the user would see go wrong.
+    - Prefer the simplest thing that works. Deleting code is good. Do not ask for more abstraction,
+      more configuration, more generality or more defensive code.
+    - Breaking changes are fine. Do not ask for backwards compatibility, migrations or deprecation
+      steps.
+    - CI already runs ruff, ruff format and a strict type checker. Do not report formatting, imports,
+      naming conventions or types.
+    - In tests, comment only on a removed or weakened assertion, or a new skip.
+    - In Markdown, comment only where the text contradicts the code.
+    - No praise and no general advice.
 
   ignore:
     files:
@@ -51,207 +66,90 @@ reviews:
       # Renovate pull requests get no automatic review; `@cubic-dev-ai review` still works.
       - 'renovate/**'
 
-  # Standard limit: 5 enabled custom agents per repository; order is priority.
+  # Order is priority. The limit is five rules; four are used.
   custom_rules:
-    - name: Privacy in logs and reasons
+    - name: Protect the core loop
       description: |
-        Secretarybird is a dictation app. ARCHITECTURE.md ("Failure rules") says no log line, logged reason or
-        exception text may contain dictated text, clipboard contents, key material, a microphone name or an
-        exception's message, and docs/PRIVACY.md says window titles are never read. Errors are logged by type
-        only.
+        The core loop is key down, record, transcribe, paste, save. Flag a change in these files that
+        alters what the loop does when the same pull request has no test covering the new behaviour:
+        a changed condition, a changed timeout or other constant, removed or narrowed error handling,
+        a new early return, or a step moved to a different point in the sequence.
+        Also flag anything that adds delay between releasing the key and the paste (a new blocking
+        call, sleep, file or network access on that path) unless the description gives a measurement.
+        Say what the user would see: no text pasted, text pasted in the wrong place, a lost recording,
+        a hang, or a slower paste.
 
-        Flag added or changed code where one of these values reaches a sink.
-        Sinks: any `log.debug/info/warning/error/critical(...)` field, `Entry.fail(...)`, `Entry.reason`,
-        `Pasted.reason`, the reason passed to `dbkey.cannot(...)`, and the message of an exception raised in
-        `src/secretarybird/` (it is formatted later by callers).
-        Values that must not reach a sink:
-        1. An exception object or its message: `str(error)`, `repr(error)`, `f"{error}"`, `error.args`,
-           `traceback.format_exc()`. Use `type(error).__name__`, `logs.type_name`, `dictation.described(error)`
-           or `store.error_name(error)`.
-        2. Dictated text or anything derived from it: `entry.text`, `Pending.text`, the `text`/`lead` arguments of
-           `Clipboard.paste`, dictionary terms, history rows. Lengths and counts are fine.
-        3. Clipboard contents: the value returned by `Desktop.save()` / `clipboard_save()`, `Pending.saved`.
-        4. Key material: `Key.raw`, `Key.hex()`, `Key.recovery()`, `Key.recovery_lines()`, `Key.last_group()`,
-           `Item.value`, the text typed into `dbkey.restore`. Only `dbkey.fingerprint(key)` may be stored, and
-           only in state.json.
-        5. A microphone name: `Recording.device`, `audio_devices.Device.name`, `info["name"]` from
-           `sd.query_devices`. Log `Device.kind` instead.
-        6. A window title (`kCGWindowName`). `macos.desktop.top_window` must keep reading only the window number.
-        Also flag a new dataclass field holding one of these values without `field(repr=False)`, and `print(...)`
-        of them outside `logs.Lines.show_text`.
-        Also flag storage that breaks the same table: key material written to any file (only the Keychain may
-        hold it), dictated text or audio written to a plain-text file other than a Dictionary fix the user
-        added, a history file or folder not created through `private.private_opener` (0600 and 0700), a
-        path in `dbkey.start` that could create a new key over an existing history, and a history probe that
-        does not use `store.connect(write=False)`.
+        Do not flag renames, moved code, comment changes or type-only changes.
 
-        Do not flag: `type(error).__name__`; `f"({error})"` where `error` is a `MicrophoneError` (its text is
-        built from type names in `microphone.Microphone._open`) or a string already holding a type name (as in
-        `paste._write`); `KeychainError.name`; app names and bundle ids; text shown only in a window or card
-        (for example `indicator.notice`, `ui/recovery.py`); `log.exception`, which tests/test_imports.py already
-        restricts to app.py, logs.py and dbkey.py.
+        Violation: `LATE_TEXT_S` changes from 10.0 to 5.0 in dictation.py and no test changes.
+        Compliant: the same change with an updated case in tests/test_dictation.py.
+      include:
+        - src/secretarybird/loop.py
+        - src/secretarybird/dictation.py
+        - src/secretarybird/microphone.py
+        - src/secretarybird/engine.py
+        - src/secretarybird/saving.py
+        - src/secretarybird/paste.py
+        - src/secretarybird/store.py
+        - src/secretarybird/keys.py
+        - src/secretarybird/macos/desktop.py
+        - src/secretarybird/macos/hotkeys.py
+
+    - name: The simplest thing that works
+      description: |
+        Agents tend to add more than was asked for. Compare the change with the purpose stated in the
+        pull request description and flag:
+        - a description that gives no reason a user or the maintainer would want the change;
+        - a new setting where a fixed default would do (every setting is a cost to the user);
+        - a new class, protocol, wrapper or module with a single caller;
+        - a new dependency in pyproject.toml;
+        - code for a case the description does not mention, such as speculative options, fallbacks
+          for situations that cannot happen, or compatibility with old versions;
+        - code that nothing calls, and helpers in src/ that only tests use.
+        For each, say what could be deleted and what would be lost.
+
+        Do not flag code the description asks for, or tests.
+
+        Violation: a fix for one timeout adds a `TimeoutPolicy` class and a `timeout_strategy` setting.
+        Compliant: the fix changes the one constant and its test.
+      include:
+        - src/**
+        - packaging/**
+        - scripts/**
+        - pyproject.toml
+
+    - name: The next reader can follow it
+      description: |
+        Flag, in added or changed lines only:
+        - a comment or docstring that restates the code, or is a fragment chained with colons or
+          semicolons where a plain sentence would do. CONTRIBUTING.md asks for plain sentences that
+          explain why when the code would surprise a reader;
+        - a name that hides what the thing is, such as `data`, `handle2`, `tmp` or `do_it`;
+        - a function that now does two unrelated jobs;
+        - text shown to the user when something fails (a card, an alert, a menu line or a command-line
+          message) that does not say what happened or what to do next.
+
+        Do not flag existing code the pull request did not touch, and do not ask for more comments.
+
+        Violation: `# the loop's, from hand_over` or a card that says only "Error".
+        Compliant: `# Set by hand_over.` and a card that says "The microphone could not be opened.
+        Check it is connected, then hold the key again."
+      include:
+        - src/**
+        - packaging/launcher.swift
+        - scripts/**
+
+    - name: Private data stays out of logs
+      description: |
+        The app promises that what you dictate stays private. Flag a new or changed log call,
+        exception message or file write in src/secretarybird/ that could contain dictated text,
+        clipboard contents, the encryption key or recovery key, a microphone's name, or an
+        exception's message. Errors are logged by type only.
 
         Violation: `log.warning("clipboard.count_failed", error=str(error))`
         Compliant: `log.warning("clipboard.count_failed", error_type=type(error).__name__)`
-        Violation: `raise MicrophoneError(f"no input device ({error})") from error`
-        Compliant: `raise MicrophoneError(f"no input device ({type(error).__name__})") from error`
       include:
         - src/secretarybird/**
-        - packaging/launcher.swift
-
-    - name: Main-thread-only macOS calls
-      description: |
-        The app has a main thread (AppKit run loop), a dictation loop thread, a PortAudio callback thread, the
-        `tomlfile.Writer` thread, watchdog timer threads (`interrupts.watchdog`), and workers started with
-        `threading.Thread` or `macos.runloop.background`. Some macOS calls abort or corrupt the process off the
-        main thread.
-
-        Flag added or changed code that does one of these on a path that is not the main thread, unless the call
-        is wrapped in `runloop.on_main_queue(...)` or delivered through the `on_main`/`done` callback of
-        `runloop.background`:
-        1. Reading the keyboard layout: `macos.desktop.layout_letters`, `PasteKey.refresh`, `PasteKey.watch`, or
-           any Carbon `TIS*` / `UCKeyTranslate` / `LMGetKbdType` call. `post_paste` must keep reading the cached
-           `PASTE_KEY.code`.
-        2. Creating or mutating AppKit UI objects: `NSWindow`, `NSView` and subclasses, `NSApplication`, `NSMenu`,
-           `NSStatusItem`, `NSAlert`, anything in `ui/` or `pill/` whose module or class docstring says "main
-           thread only".
-        3. `Interrupts.stop`, `startup` key tap start/stop, and any function whose docstring says "Call it only
-           on the main thread".
-        Treat a function as off the main thread when it is a `threading.Thread` target, the `work` argument of
-        `runloop.background` or a `Worker`, a `tomlfile.Writer` job, a sounddevice `callback`/`finished_callback`,
-        the `on_hang` argument of `interrupts.watchdog`, or is called from `loop.py` / `dictation.py` steps.
-        Also flag the reverse: a new blocking call on the main thread (history reads, `store.connect`,
-        `tomlfile` writes, model load, `Thread.join` without a timeout) in `app.py`, `ui/` or `pill/`.
-
-        Do not flag these, which are safe from any thread: `macos.desktop.frontmost`, the `clipboard_*`
-        functions (`NSPasteboard`), `post_paste` and `key_is_down` (Quartz events), `runloop.on_main_queue`
-        itself, `grants.accessibility_granted`. Do not flag code when you cannot tell which thread runs it; ask
-        a question instead of asserting.
-
-        Violation (dictation thread): `desktop.post = lambda: post(paste_key())` reads the layout per paste.
-        Compliant: `runloop.on_main_queue(PASTE_KEY.watch)` once, then `v_key = PASTE_KEY.code` when posting.
-      include:
-        - src/secretarybird/**
-
-    - name: Locks and the interrupt shield
-      description: |
-        Past bugs here were cross-thread races. Flag added or changed code that breaks one of these rules.
-
-        1. Shared state changes only under its own lock. `microphone.Recording.phase`, `blocks`,
-           `first_frame_ns`, `last_frame_ns`, `overflows`, `voiced_ns` under `Recording._lock`;
-           `paste.Clipboard.pending` under `Clipboard._lock` (public methods take it, `_paste`/`_save`/`_settle`/
-           `_posted` assume it is held); `dictation.Presses` fields under `Presses._lock`; `store.Saver`,
-           `history.Recent`, `indicator.DrawSlot`, `audio_devices.Watch`, the `settings.py` file holder and
-           `pill.shape` state under their `_lock`. Flag a new write, or a read-then-write, outside the lock, and
-           a check made under the lock whose result is used after the lock is released.
-        2. Ordering that the lock protects stays inside it: in `Recording.feed` and `Recording.release` the
-           `indicator.show(...)` / `then()` call must stay inside `with self._lock`.
-        3. Nothing slow under a lock: no file or database I/O, `Thread.join`, `time.sleep`, model call or user
-           callback inside a `with ..._lock` block, except the two indicator calls in rule 2 and the clipboard
-           calls inside `Clipboard._lock`.
-        4. A lock taken on a hang or quit path uses a timeout and handles the miss, as `Clipboard.restore_now`
-           (`LOCK_WAIT_S`) and `store.Saver` (`SAVE_WAIT_S`) do. Flag a bare `with lock:` or `lock.acquire()`
-           added to code reached from `dictation.hung`, `Session.should_terminate`, `Session.hang_exit` or
-           `runloop.quit_later`.
-        5. `Interrupts.shield()` (reached as `out.shield()` or `Clipboard._shield`) is per-thread and re-raises a
-           held-off stop on exit, so it is entered only on the dictation loop thread. Any other thread (a
-           watchdog's `on_hang`, the main thread at quit, a worker) must call the loop's clipboard with
-           `restore_now(shielded=False)` and must not enter `out.shield()`. Flag a `shielded=False` removed from
-           `dictation.hung` or `startup`'s `restore_now(with_loop=True)` path.
-        6. A step that must not be cut in half stays inside `with out.shield():` in `dictation.steps` and
-           `dictation.finish` (opening the microphone, `encode_audio`, the save in `finish`, every clipboard
-           write). Flag such a step moved outside the shield, and an `except KeyboardInterrupt` that does not
-           re-raise.
-        7. A watchdog `on_hang` callable never raises past its `finally: out.exit_now(...)`.
-
-        Do not flag state that a comment or docstring says only one thread touches (for example
-        `ui.permissions` `busy`), frozen dataclasses, or `threading.Event` use.
-
-        Violation: `def stop_taking(self): self.phase = Phase.CLOSING`
-        Compliant: `def stop_taking(self):` then `with self._lock: self.phase = Phase.CLOSING`
-        Violation (in `hung().act`): `out.clipboard.restore_now()`
-        Compliant: `out.clipboard.restore_now(shielded=False)`
-      include:
-        - src/secretarybird/**
-
-    - name: Clipboard ends restored or holding the text
-      description: |
-        ARCHITECTURE.md: on every path the clipboard ends with its previous contents or the dictated text. The
-        only exceptions are `clipboard.left_empty` (logged) and a restored concealed item cleared 90 s later.
-        `paste.Clipboard` keeps one `Pending` restore whose `Stage` is SAVED, WRITTEN, DUE or CLEAR.
-
-        Flag added or changed code that breaks one of these:
-        1. Only `paste.Clipboard` writes the clipboard. Flag a new call to `Desktop.write/restore/clear`,
-           `macos.desktop.clipboard_write/clipboard_restore/clipboard_clear` or `NSPasteboard` from any other
-           module (`standins.py` and tests excepted).
-        2. The save comes before the write: `_save` stores `Pending(stage=SAVED)` before `_write` runs, so any
-           exit can restore. Flag a write on a path where `self.pending` was not set first, or a new early
-           `return`/`raise` between a successful write and the code that sets WRITTEN, DUE or clears `pending`.
-        3. A restore is conditional on `desktop.count() == pending.ours`. Flag a restore or clear that skips the
-           change-count check, since it would overwrite something the user copied.
-        4. `Clipboard.copy` and `copy_concealed` call `restore_now()` before writing.
-        5. `desktop.post()` is never retried after any exception (a retry could paste twice), and on
-           `BaseException` the restore is still scheduled with `_posted`.
-        6. A failed write or failed restore that leaves the clipboard empty calls `_left_empty(...)`; a concealed
-           saved item keeps its `Stage.CLEAR` follow-up on every path that restores it.
-        7. Text is copied, not pasted, when `paste.why_not_paste` returns a reason, and it is never pasted into
-           Secretarybird itself (`own_bundle_id`). Flag a new paste path that does not go through
-           `why_not_paste`, and a deleted dictation (`history.Recent.forget`) that could still be pasted or
-           copied by Paste Last / Copy Last.
-        8. Every quit, hang and stop path still calls `restore_now` (`dictation.hung`, `startup` `restore_now`,
-           `Session.should_terminate`).
-        9. Clipboard writes keep `NSPasteboardContentsCurrentHostOnly` (`_prepare`) and the transient markers.
-
-        Do not flag refactors that keep the order save, write, post, schedule restore.
-
-        Violation: in `_paste`, `except Exception: self.desktop.post()` (retries the post).
-        Compliant: `except Exception as failure: self.pending = None; return Pasted(Outcome.COPIED, ...)`
-        Violation: `def _settle(...)`: `self.desktop.restore(pending.saved)` with no `count() == ours` check.
-        Compliant: call `_restore(pending.text, pending.saved, pending.ours, self.desktop)`.
-      include:
-        - src/secretarybird/paste.py
-        - src/secretarybird/macos/desktop.py
-        - src/secretarybird/dictation.py
-        - src/secretarybird/loop.py
-        - src/secretarybird/startup.py
-        - src/secretarybird/app.py
-        - src/secretarybird/requests.py
-        - src/secretarybird/history.py
-        - src/secretarybird/ui/**
-
-    - name: Tests and guard rails move with behaviour
-      description: |
-        CONTRIBUTING.md: "Add a test for any behaviour you change" and "Keep ARCHITECTURE.md accurate,
-        especially its failure rules". Review the pull request as a whole.
-
-        Flag:
-        1. A change under `src/secretarybird/` or `packaging/launcher.swift` that alters what the program does
-           (a new branch, a changed condition, constant, timeout, state transition, log event name or field,
-           error handling path) when the same pull request adds or changes no test under `tests/` that would
-           fail without it. Name the function and the missing case. The matching file is usually
-           `tests/test_<module>.py`.
-        2. A weakened guard in `tests/test_imports.py`: a name added to `EXCEPTION_LOGGERS`, `ROOTS`,
-           `PYOBJC_ROOTS`, `PYOBJC`, or to the expected sets `{"model_files"}` (network) and
-           `{"macos.keychain"}` (Security); an entry removed from `MAY_NOT_IMPORT`, `HARNESS_LIBRARIES`,
-           `LIBROSA` or `NETWORK`; or a deleted test. These encode the layering, privacy and network rules, so
-           each change needs a stated reason in the pull request.
-        3. A test weakened to pass: a removed assertion, a new `skip`/`xfail`, or a stand-in in `standins.py`
-           changed so that it no longer fails the way the real call does.
-        4. A change to a function listed in the "Enforced in" column of ARCHITECTURE.md "Failure rules" (for
-           example `dictation.finish`, `store.Saver`, `dbkey.start`, `paste.Clipboard.paste`, `logs.scrub`,
-           `logs.without_messages`, `startup.take_lock`) that makes the rule's sentence untrue, or a renamed or
-           removed function still named in that column, without an ARCHITECTURE.md edit in the same pull request.
-        5. A new setting without the steps in CONTRIBUTING.md: a Field in `settings.py`, a row in
-           `docs/SETTINGS.md`, and `SETTINGS_EDITED` / `AFTER_START` where they apply.
-
-        Do not flag: pure renames, moves, comment or docstring edits, type-only changes, formatting, dependency
-        or lockfile updates, CI and packaging metadata, files under `tools/` and `docs/`. Do not ask for a test
-        of code that needs a real key press, microphone or Keychain; CONTRIBUTING.md lists those as manual
-        checks. Do not comment on lint, formatting or type errors, because ruff and ty run in CI.
-
-        Violation: `LATE_TEXT_S` changes from 10 to 5 in `dictation.py` and no file under `tests/` changes.
-        Compliant: the same change plus an edited case in `tests/test_dictation.py` and the "10 s" sentences in
-        ARCHITECTURE.md updated.
 
 pr_descriptions:
   generate: false

@@ -84,7 +84,7 @@ Bluetooth microphones, keyboard layouts and the rest are in [known limits](docs/
 
 ## Why I built it
 
-I'm a machine learning engineer. I work across the machine learning lifecycle, from data and training to evaluation and serving, and the models I've built are mostly ranking, prediction and classification. After building [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script into a narrated video, I wanted to go deeper into voice AI, this time on the listening side. Around then my Wispr Flow subscription ran out.
+I'm a machine learning engineer. I work across the machine learning lifecycle, from data and training to evaluation and serving, and the models I've built are mostly ranking, prediction and classification. I've worked with lidar, camera, CAN bus and telemetry data, but never with audio, and I wanted to learn some audio signal processing. I had already built [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script into a narrated video, so this was the listening side. Around then my Wispr Flow subscription ran out.
 
 Several speech models now run well on a laptop, so before building the app I measured them. I compared Parakeet v2 with Fluid Speech Pro, Qwen3-ASR and Granite Speech on 550 short clips from LibriSpeech and AMI, with paired confidence intervals over speakers, and timed each on my Mac. On those clips no model was more accurate than Parakeet by a margin the intervals could separate. Parakeet transcribed a short clip in about 45 ms, and Qwen and Granite took six to ten times longer. For hold-a-key dictation, that settled it. These are public clips of read speech and meetings, not dictation, and the timings are from one Mac.
 

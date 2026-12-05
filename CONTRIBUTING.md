@@ -7,6 +7,9 @@ pixi install --locked
 pixi run prek install --hook-type pre-commit --hook-type commit-msg
 ```
 
+Clone to a path of at most 236 characters: from a longer one `pixi install` fails with "target prefix cannot
+be longer than the placeholder prefix" (see [docs/BUILDING.md](docs/BUILDING.md)).
+
 The hooks call `pixi`, so `~/.pixi/bin` must be on `PATH` where git runs.
 
 ## Checks

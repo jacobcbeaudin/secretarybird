@@ -3,6 +3,14 @@
 Needs Apple silicon, macOS 14 or later, and [pixi](https://pixi.sh). Pixi installs Python 3.12 and the
 locked dependencies.
 
+Clone to a path of at most 236 characters. Conda's Python is built with a 255-character install prefix,
+and the environment lives at `<checkout>/.pixi/envs/default`; from a longer path `pixi install` fails with
+"target prefix cannot be longer than the placeholder prefix". Check from the checkout:
+
+```sh
+[ ${#PWD} -le 236 ] && echo "path OK" || echo "checkout path too long for conda's Python: clone to a shorter path"
+```
+
 ```sh
 pixi install --locked
 pixi run check      # one line per check, then CHECK PASS or CHECK FAIL

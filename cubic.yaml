@@ -27,10 +27,8 @@ reviews:
     anything, leaves their Mac. Anyone can install it from the README, so judge each change from the
     side of someone who has just installed it.
 
-    The core loop is: key down, record, transcribe, paste, save. It runs through the modules in
-    ARCHITECTURE.md's table; when this was written those were mainly loop.py, dictation.py,
-    microphone.py, engine.py, paste.py and store.py. That loop being fast and reliable matters more
-    than anything around it, and new parts must not make it worse.
+    The core loop is: key down, record, transcribe, paste, save. That loop being fast and reliable
+    matters more than anything around it, and new parts must not make it worse.
 
     This is an alpha that its maintainer uses every day, built for the fun of it. It is still growing:
     larger features are welcome, for example a different speech engine, an engine that runs on
@@ -48,7 +46,7 @@ reviews:
       suggestions in total. Start an optional one with "Optional:". If the change is fine, say so in
       one line.
     - Tie every comment to a specific line. For a bug, say what the user would see go wrong; under a
-      custom rule, say what that rule asks for.
+      custom rule, say what that rule tells you to say.
     - Never ask a question. If you cannot tell whether something is wrong, do not comment.
     - Ignore lines whose only change is a comment or docstring, except under the rule "The next
       reader can follow it".
@@ -56,8 +54,8 @@ reviews:
       more configuration, more generality, or defensive code for cases that cannot happen.
     - Breaking changes are fine. Do not ask for backwards compatibility, migrations or deprecation
       steps.
-    - CI already runs ruff, ruff format and a strict type checker. Do not report formatting, imports,
-      naming style or types.
+    - CI already runs a formatter, a linter and a strict type checker on the Python code. Do not
+      report formatting, imports, naming conventions or types.
     - In tests, comment only on an assertion removed while the behaviour it checked is still in the
       code, a new skip the description does not explain, a test that could not fail if the behaviour
       it names broke, or a test name or comment its assertions contradict.
@@ -86,26 +84,30 @@ reviews:
 
   # If the plan's rule limit is exceeded (5, or 15 on Pro and Max), only the first rules run.
   # All five are used. A rule with no include list applies to every file it does not exclude.
-  # Every rule has the same shape: the question a staff engineer would ask, when to flag, what
-  # may be an optional suggestion, what not to flag, and one example.
+  # Every rule has the same shape: the question a staff engineer would ask, when to flag, an
+  # optional suggestion where the rule allows one, what not to flag, and one example.
   custom_rules:
+    # The only include list. It needs editing if part of the core loop moves outside src/secretarybird/.
     - name: Protect the core loop
       description: |
         The core loop is key down, record, transcribe, paste, save. When a change touches it, ask
         what the person dictating would notice if this went wrong.
 
-        Flag it when you can name what they would see: no text pasted, text pasted in the wrong
-        place, a lost recording, a hang, or a slower paste. Common causes are one way of starting a
-        dictation skipping a step the others do, a value from outside the app (a file, a download,
-        a device list) trusted without checking it, error handling removed so a recording is not
-        saved or the clipboard not restored, a time limit measured from the wrong moment, and new
-        waiting between releasing the key and the paste with no measurement in the description.
+        Flag it when you can name what they would see: no text pasted, wrong or missing words, text
+        pasted in the wrong place, a lost recording, a hang, or a slower paste. Common causes are
+        one way of starting a dictation skipping a step the others do, a value from outside the app
+        used without handling what it can really be (a file that is not UTF-8, a download larger
+        than expected, an empty device list), error handling removed or an early exit added so a
+        recording is not saved or the clipboard not restored, and a time limit measured from the
+        wrong moment. Others are a new feature that dictation now depends on, so it fails when that
+        feature is off or unreachable, and new waiting between releasing the key and the paste with
+        no measurement in the description.
 
-        Do not flag renames, moved code or type-only changes, or a change only because it has no
-        new test.
+        Do not flag a case that cannot happen, renames, moved code or type-only changes, or a change
+        only because it has no new test.
 
         Violation: a new way of starting a dictation opens the microphone without the device refresh
-        the existing way does, so after unplugging a headset it records from a device that is gone.
+        the existing ways do, so after unplugging a headset it records from a device that is gone.
         Compliant: the new way calls the same refresh first.
       include:
         - src/secretarybird/**
@@ -115,37 +117,43 @@ reviews:
 
     - name: State is handled on every path
       description: |
-        Think about state the way a staff engineer would. When a change adds or changes something
-        the app remembers (a flag, a mode, a stage, a value saved for the next launch), ask what
-        sets it, what clears it, and what happens when the step in between fails.
+        When a change adds or changes something the app remembers (a flag, a mode, a stage, a value
+        saved for the next launch), ask what a staff engineer would ask: what sets it, what clears
+        it, and what happens when the step in between fails.
 
         Flag it when you can name a path that leaves the app stuck or wrong: a flag never reset
         after a failure, a new state that existing code does not handle, a value saved for the next
-        launch that nothing clears if that launch goes differently. Say what the user would see.
+        launch that nothing clears if that launch goes differently. Name the real event that leads
+        there (a failed download, a quit in the middle of a paste, a device unplugged) and what the
+        user would see. If you cannot name such an event, do not comment.
 
         When several flags now track one thing and can disagree, you may add one suggestion that a
         single named state would be clearer. Start it with "Optional:".
 
-        Do not flag a case that cannot happen, or a state only because it could in theory be
-        mishandled.
+        Do not flag a case that cannot happen, a state only because it could in theory be
+        mishandled, or code that was only moved or renamed.
 
         Violation: `downloading = True` is set before a download and cleared only when it succeeds,
         so after a failed download the Download button never comes back.
         Compliant: the flag is cleared in a `finally` block.
-      include:
-        - src/**
+      exclude:
+        - tests/**
+        - docs/**
+        - '*.md'
+        - '**/*.md'
 
     - name: The simplest thing that works
       description: |
         Agents tend to add more than was asked for. Compare the change with the purpose stated in
         the pull request description and ask what could be deleted without losing that purpose.
 
-        Flag it when the change adds something the description gives no reason for: a wrapper or
-        module that only one place uses, a dependency it does not name, edits to unrelated code,
-        handling for situations that cannot happen, or code that nothing calls. Also flag a new
-        feature that dictation on one Mac now depends on, so it fails when the feature is off or
-        unreachable. Say what could be deleted and what would be lost. If the description gives no
-        reason for the change at all, say that once on the first changed line.
+        Flag it when you can name something the change adds that the description gives no reason
+        for: a wrapper or module that only one place uses and that adds nothing of its own, a
+        dependency it does not name, edits to unrelated code, handling for situations that cannot
+        happen, or code that nothing calls. Say what could be deleted and what would be lost. Report
+        at most three, the costliest first. If the description gives no reason for the change, or is
+        too vague to compare against, say that once on the first changed line and flag nothing else
+        under this rule.
 
         When a change adds a setting where a fixed value would do, you may add one suggestion
         naming that value. Start it with "Optional:".
@@ -153,7 +161,7 @@ reviews:
         Do not flag code the description asks for, code that was only moved or renamed, or tests. A
         large feature is fine when the description says what it is for.
 
-        Violation: a fix for one timeout adds a `TimeoutPolicy` class and a `timeout_strategy` setting.
+        Violation: a fix for one timeout adds a `TimeoutPolicy` class that only that fix uses.
         Compliant: the fix changes the one constant and its test.
       exclude:
         - tests/**
@@ -165,15 +173,15 @@ reviews:
       description: |
         Ask whether someone reading this code for the first time would be misled or slowed down.
 
-        Flag a comment, docstring, test name or sentence in the docs that this change makes untrue,
-        whether or not the change touched it. Comment on the changed code line and quote the
-        sentence. Only flag sentences you have read.
+        Flag it when you can quote a comment, docstring, test name or sentence in the docs that this
+        change makes untrue, whether or not the change touched it. Comment on the changed code line
+        and quote the sentence. Only flag sentences you have read.
 
-        In added or changed lines you may add up to three suggestions, each starting with
-        "Optional:", for a comment that only repeats its line or is a chain of fragments where a
-        plain sentence would do, a name that hides what the thing is, a function that now does two
-        unrelated jobs, or a message shown when something fails that does not tell the user what
-        happened or what to do next.
+        In added or changed lines outside tests you may add one suggestion, the costliest you see,
+        for a comment that only repeats its line or is a chain of fragments where a plain sentence
+        would do, a name that hides what the thing is, or a card, alert or menu line shown when
+        something fails that does not say what happened or gives the user nothing to do next. Log
+        lines do not count. Start it with "Optional:".
 
         Do not flag code the pull request did not touch, apart from untrue sentences. Do not ask
         for more comments.
@@ -185,16 +193,19 @@ reviews:
     - name: Private data stays private
       description: |
         The app promises that what you dictate stays private. When a change handles dictated text,
-        audio, the clipboard, the encryption or recovery key, or a microphone's name, ask where
-        that value can end up.
+        audio, what was on the clipboard, the encryption or recovery key, or a microphone's name,
+        ask where that value can end up.
 
-        Flag it when the value can reach a log line, a failure reason, a plain-text file, or the
-        clipboard without the concealed mark and its timed clear. An exception raised by a library
-        or the system is logged by its type, never its message. Also flag a change that sends
-        audio, text or history to another device, or lets another device ask for them, unless the
-        README and docs/PRIVACY.md say so in the same pull request.
+        Flag it when the value can reach a log line or a failure reason, when dictated text, audio,
+        a key or clipboard contents can reach a plain-text file, or when a key can be selected in a
+        window or put on the clipboard without the concealed mark and its timed clear. Also flag
+        the message of an exception raised by a library or the system written to the app's log,
+        because the message can quote the text. Its type is logged instead. Also flag a change that
+        sends audio, text or history to another device, or lets another device ask for them, unless
+        the README and docs/PRIVACY.md already say so or this pull request updates them.
 
-        Do not flag messages the project writes itself, or text shown only in a window.
+        Do not flag messages the project writes itself, or text other than a key that is shown only
+        in a window.
 
         Violation: `log.warning("clipboard.count_failed", error=str(error))`
         Compliant: `log.warning("clipboard.count_failed", error_type=type(error).__name__)`

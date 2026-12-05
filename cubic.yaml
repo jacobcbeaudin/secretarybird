@@ -1,0 +1,209 @@
+# yaml-language-server: $schema=https://cubic.dev/schema/cubic-repository-config.schema.json
+# cubic reads this file from the default branch only, so it must be on main
+# before a pull request is reviewed. After every change to this file lands,
+# open cubic's AI review settings page: an invalid file falls back to the
+# dashboard settings and the error is shown only there. Keep the dashboard set
+# to the same off values. A Fix button, a "View guided diff" link or a
+# rewritten description on a pull request means this file is not being read.
+
+version: 1
+
+reviews:
+  enabled: true
+  senior_reviewers: []  # no learning from named reviewers; cubic can still learn from replies and reactions
+  sensitivity: medium  # low | medium | high; drop to low if reviews are noisy
+  incremental_commits: true
+  check_drafts: false
+  architecture_diagrams: false
+  # Fork pull requests wait until the owner asks for a review.
+  external_contributors_require_manual_review: true
+  resolve_threads_when_addressed: true
+  auto_approve_behavior: disabled
+  auto_approve: disabled
+  ultrareview: manual
+  custom_instructions: |
+    Secretarybird is a dictation app for the Mac. The person using it holds a key, speaks, and lets go,
+    and the words are pasted where they were typing. The README and docs/PRIVACY.md say what, if
+    anything, leaves their Mac. Anyone can install it from the README, so judge each change from the
+    side of someone who has just installed it.
+
+    The core loop is: key down, record, transcribe, paste, save. It runs through the modules in
+    ARCHITECTURE.md's table; when this was written those were mainly loop.py, dictation.py,
+    microphone.py, engine.py, paste.py and store.py. That loop being fast and reliable matters more
+    than anything around it, and new parts must not make it worse.
+
+    This is an alpha that its maintainer uses every day, built for the fun of it. It is still growing:
+    larger features are welcome, for example a different speech engine, an engine that runs on
+    another machine, or a companion app. Do not treat a new feature as a problem in itself. Judge
+    whether it is built simply and whether the core loop still works without it.
+
+    Most code and pull request descriptions are written by AI agents and merged by one maintainer,
+    who also runs the tests, uses the app and runs a separate deep review. Your job is the cheap
+    second read: say whether this change breaks something that worked, or adds more than the
+    description asked for.
+
+    How to review:
+    - Comment only on things that should be fixed before merging, plus at most three optional
+      suggestions in total. Start an optional one with "Optional:". If the change is fine, say so in
+      one line.
+    - Tie every comment to a specific line. For a bug, say what the user would see go wrong; under a
+      custom rule, say what that rule asks for.
+    - Never ask a question. If you cannot tell whether something is wrong, do not comment.
+    - Ignore lines whose only change is a comment or docstring, except under the rule "The next
+      reader can follow it".
+    - Prefer the simplest thing that works. Deleting code is good. Do not ask for more abstraction,
+      more configuration, more generality, or defensive code for cases that cannot happen.
+    - Breaking changes are fine. Do not ask for backwards compatibility, migrations or deprecation
+      steps.
+    - CI already runs ruff, ruff format and a strict type checker. Do not report formatting, imports,
+      naming style or types.
+    - In tests, comment only on an assertion removed while the behaviour it checked is still in the
+      code, a new skip the description does not explain, a test that could not fail if the behaviour
+      it names broke, or a test name or comment its assertions contradict.
+    - In Markdown, comment only where the text contradicts the code.
+    - No praise and no general advice.
+
+  ignore:
+    files:
+      # lock and generated files
+      - pixi.lock
+      - docs/settings.schema.json  # written by `pixi run schema`; a test fails if it is stale
+      # images, diagram sources and binary assets
+      - docs/images/**
+      - packaging/icon/**
+      - src/secretarybird/assets/cues/**
+      - src/secretarybird/assets/wordlist/**
+      - src/secretarybird/assets/*.flac
+      - tests/fixtures/**
+      # third-party licence texts
+      - packaging/release/licenses/**
+      - LICENSE
+      - NOTICE
+    head_branches:
+      # Renovate pull requests get no automatic review; `@cubic-dev-ai review` still works.
+      - 'renovate/**'
+
+  # If the plan's rule limit is exceeded (5, or 15 on Pro and Max), only the first rules run.
+  # Four are used. A rule with no include list applies to every file it does not exclude.
+  custom_rules:
+    - name: Protect the core loop
+      description: |
+        The core loop is key down, record, transcribe, paste, save. Flag a change only when you can
+        name what the user would see go wrong: no text pasted, text pasted in the wrong place, a lost
+        recording, a hang, or a slower paste. Look for:
+        - a way into a dictation that skips a step the other ways do. Compare every way loop.py
+          starts one. When this was written there were two: an idle key-down, and a key-down kept
+          while a dictation or a menu or hot-key request was finishing;
+        - a value from outside the process trusted without handling its real range: a file that is
+          not UTF-8, a download larger than expected, an empty list of audio devices;
+        - removed or narrowed error handling, or a new early return or raise, that leaves a recording
+          unsaved or the clipboard not restored;
+        - a time limit measured from the wrong moment, or a changed timeout that makes a normal
+          dictation fail;
+        - new work between releasing the key and the paste that can wait on a file, the network, a
+          subprocess or another thread's long job, unless the description gives a measurement.
+
+        Do not flag renames, moved code or type-only changes. Do not flag a change only because it
+        has no new test.
+
+        Violation: a new branch in `loop.run` opens the microphone without the device refresh the idle
+        path does, so a dictation after unplugging a headset records from a device that is gone.
+        Compliant: the new branch calls the same refresh before opening the microphone.
+      include:
+        - src/secretarybird/**
+      exclude:
+        - src/secretarybird/ui/**
+        - src/secretarybird/pill/**
+
+    - name: The simplest thing that works
+      description: |
+        Agents tend to add more than was asked for. Compare the change with the purpose stated in the
+        pull request description and flag:
+        - a description that gives no reason a user or the maintainer would want the change (comment
+          on the first changed line);
+        - a new setting where a fixed default would do (every setting is a cost to the user). This
+          one is a suggestion: start it with "Optional:" and say which fixed value would do;
+        - a new wrapper class or module that only one place uses and that adds no state or behaviour
+          of its own;
+        - a new dependency the description does not name;
+        - changes the description does not mention, such as edits to unrelated code, speculative
+          options, fallbacks for situations that cannot happen, or compatibility with old versions.
+          If the description is too vague to compare against, say that once and do not list every
+          hunk;
+        - a new feature that the existing path now depends on, so that dictation on one Mac no
+          longer works when the feature is off or unreachable;
+        - code that nothing calls, and helpers in src/ that only tests use.
+        For each, say what could be deleted and what would be lost. Report at most three, the
+        costliest first.
+
+        Do not flag code the description asks for, code that was only moved or renamed, or tests. A
+        large feature is fine when the description says what it is for.
+
+        Violation: a fix for one timeout adds a `TimeoutPolicy` class and a `timeout_strategy` setting.
+        Compliant: the fix changes the one constant and its test.
+      exclude:
+        - tests/**
+        - docs/**
+        - '*.md'
+        - '**/*.md'
+
+    - name: The next reader can follow it
+      description: |
+        Flag a comment, docstring, test name or sentence in the docs that this change makes untrue,
+        whether or not the change touched that sentence. Comment on the changed code line, and quote
+        the sentence and where it is. Only flag sentences you have read.
+
+        In added or changed lines only, also flag the following. These are suggestions: start each
+        with "Optional:" and report at most three, the costliest first.
+        - a comment that only repeats the line it sits on, or is a fragment chained with colons or
+          semicolons where a plain sentence would do. CONTRIBUTING.md asks for plain sentences that
+          explain why when the code would surprise a reader;
+        - a name that hides what the thing is, such as `data`, `handle2`, `tmp` or `do_it`;
+        - a function that now does two unrelated jobs;
+        - a card, alert or menu line shown when something fails that does not say what happened, or
+          gives the user nothing to do next. Log lines are not included.
+
+        Apart from untrue sentences, do not flag existing code the pull request did not touch. Do not
+        ask for more comments.
+
+        Violation: `# the loop's, from hand_over` or a card that says only "Error".
+        Compliant: `# Set by hand_over.` and a card that says "The microphone could not be opened.
+        Check it is connected, then hold the key again."
+
+    - name: Private data stays private
+      description: |
+        The app promises that what you dictate stays private. Flag a new or changed log call or
+        failure reason that could contain dictated text, clipboard contents, the encryption key or
+        recovery key, a microphone's name, or the message of an exception raised by a library or the
+        system. Those are logged by type only. Also flag a new plain-text file that holds dictated
+        text, audio, a key or clipboard contents; the encrypted history is the only place for them.
+
+        Also flag the encryption key or recovery key shown in a control that can be selected, or put
+        on the clipboard without the concealed mark and its timed clear.
+
+        Also flag a new or changed code path that sends audio, dictated text or history to another
+        device, or lets another device ask for them (a network call, a socket, a listening port, a
+        remote engine), unless the README and docs/PRIVACY.md say so. Those files are what users are
+        told, so they change in the same pull request as the behaviour.
+
+        Do not flag messages the project writes itself, such as the text of its own error classes,
+        or other text shown only in a window.
+
+        Violation: `log.warning("clipboard.count_failed", error=str(error))`
+        Compliant: `log.warning("clipboard.count_failed", error_type=type(error).__name__)`
+      exclude:
+        - tests/**
+        - docs/**
+        - scripts/**
+        - tools/**
+        - '*.md'
+        - '**/*.md'
+
+pr_descriptions:
+  generate: false
+  cubic_review_link: false
+
+issues:
+  auto_fix: "off"  # off | on_demand | on; quoted so YAML cannot read it as a boolean
+  pr_comment_fixes: false
+  fix_with_cubic_buttons: false

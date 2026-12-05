@@ -406,9 +406,14 @@ def test_the_clipboard_ends_as_it_was_or_with_the_text_whatever_fails() -> None:
     )
     for front, granted, fail, stop, copies, copy_reason, wait_s in cases:
         board = Board(front=front, granted=granted, fail=fail, stop=stop)
+        stopped = False
         with contextlib.suppress(KeyboardInterrupt, OSError):  # the rule holds whether it returns or raises
             try:
-                board.paste(copy_reason=copy_reason)
+                try:
+                    board.paste(copy_reason=copy_reason)
+                except KeyboardInterrupt:
+                    stopped = True
+                    raise
                 if copies:
                     board.user_copies()
                 board.wait(wait_s)
@@ -417,8 +422,32 @@ def test_the_clipboard_ends_as_it_was_or_with_the_text_whatever_fails() -> None:
         where = f"calls {board.calls}, clipboard {board.held!r}"
         if board.copied:
             assert board.held == USER_COPY, where
+        elif stopped and fail not in {"save", "count", "restore"}:  # a stop in the paste gives back what it saved
+            assert board.held == ORIGINAL, where
         else:
             assert board.held in {ORIGINAL, TEXT}, where
+
+
+@pytest.mark.parametrize("stop", ["write", "post"])
+def test_a_stop_after_the_save_and_before_the_restore_is_due_still_gives_the_clipboard_back(stop: str) -> None:
+    board = Board(stop=stop)
+    with pytest.raises(KeyboardInterrupt):
+        board.paste()
+    assert board.clipboard.pending is not None  # the save outlives the stop
+    board.clipboard.restore_now()
+    assert board.held == ORIGINAL
+    assert "posted" not in board.calls
+
+
+def test_a_stop_before_the_write_gives_back_the_save_a_paste_inherited() -> None:
+    board = Board()
+    board.paste()
+    board.stop = "frontmost"
+    with pytest.raises(KeyboardInterrupt):
+        board.paste(text="the second text")
+    assert board.held == TEXT  # the first paste's text, not yet written over
+    board.clipboard.restore_now()
+    assert board.held == ORIGINAL
 
 
 CLIPBOARD_OWNER = "macos.desktop"

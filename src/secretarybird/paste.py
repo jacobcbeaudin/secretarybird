@@ -75,17 +75,26 @@ class RestoreResult(StrEnum):
     FAILED = "failed"  # could not put back: the text is left on it
 
 
+class Stage(StrEnum):
+    """Where the one restore stands; no `Pending` is idle."""
+
+    SAVED = "saved"  # held before the write; `ours` is an inherited write's, or None
+    WRITTEN = "written"  # the text is on it, not yet posted: due at once
+    DUE = "due"  # posted: restore at `due_ns`
+    CLEAR = "clear"  # given back: clear a concealed item at `due_ns`
+
+
 @dataclass
 class Pending:
     """The one restore still to come."""
 
     saved: object = field(repr=False)
-    ours: int
+    ours: int | None  # the change count of the write to restore over
     due_ns: int
     dictation: str
     concealed: bool
     text: str = field(default="", repr=False)  # written again if a restore fails
-    restored: bool = False  # only the concealed clear is left
+    stage: Stage = Stage.DUE
 
 
 def why_not_paste(target: App | None, desktop: Desktop) -> str:
@@ -170,7 +179,7 @@ class Clipboard:
         if error:
             return False
         due = self._now() + round(CONCEALED_CLEAR_S * NS_PER_S)
-        self.pending = Pending(NOT_SAVED, ours, due, "", concealed=True, restored=True)
+        self.pending = Pending(NOT_SAVED, ours, due, "", concealed=True, stage=Stage.CLEAR)
         return True
 
     def due_in(self) -> float | None:
@@ -190,7 +199,7 @@ class Clipboard:
         if pending is None:
             return
         with suppress(Exception), self._shield():
-            if not pending.restored:
+            if pending.stage is not Stage.CLEAR:
                 self._settle(pending)
             if self.pending is not None:  # no later poll will clear it
                 self._settle(self.pending)
@@ -208,38 +217,45 @@ class Clipboard:
     ) -> Pasted:
         if not text:
             return Pasted(Outcome.EMPTY, "nothing was heard")
-        saved, problem, unread = self._save()
+        saved, problem, unread = self._save(dictation)  # held in `pending` from here, so any exit gives it back
         reason = copy_reason or why_not_paste(target, self.desktop) or problem
         joined = bool(lead) and not reason
         if joined:
             text = lead + text
         with self._shield():
             ours, error = _write(text, saved, self.desktop, transient=not reason and not unread)
+            if not error and self.pending is not None:  # due at once, should a stop come before the post
+                self.pending = replace(self.pending, stage=Stage.WRITTEN, ours=ours, text=text, due_ns=self._now())
         if error:
+            self.pending = None
             return Pasted(Outcome.FAILED, f"the clipboard could not be written ({error})")
         if reason:
+            self.pending = None  # a copy is meant to stay
             return Pasted(Outcome.COPIED, reason)
         try:
             self.desktop.post()
         except Exception as failure:  # never retry: it could paste twice
+            self.pending = None
             return Pasted(Outcome.COPIED, f"the paste could not be posted ({type(failure).__name__})")
         posted = self._now()
+        if (pending := self.pending) is not None:
+            due = posted + round(restore_delay_s * NS_PER_S)
+            self.pending = pending = replace(pending, stage=Stage.DUE, due_ns=due)
         on_posted()
         if unread:
             return Pasted(Outcome.PASTED, UNREAD_NOTE, posted, unread=True, joined=joined)
-        concealed = False
-        with suppress(Exception):
-            concealed = bool(self.desktop.concealed(saved))
-        due = posted + round(restore_delay_s * NS_PER_S)
-        self.pending = Pending(saved, ours, due, dictation, concealed, text)
+        if pending is not None:
+            with suppress(Exception):
+                pending.concealed = bool(self.desktop.concealed(saved))
         return Pasted(Outcome.PASTED, "", posted, joined=joined)
 
-    def _save(self) -> tuple[object, str, bool]:
+    def _save(self, dictation: str) -> tuple[object, str, bool]:
         """(save, copy reason, unread): the pending save if nothing was copied since, else a fresh one."""
         pending, self.pending = self.pending, None  # inherited or dropped
-        if pending is not None and not pending.restored:
+        if pending is not None and pending.stage is not Stage.CLEAR:
             try:
                 if self.desktop.count() == pending.ours:
+                    self.pending = replace(pending, dictation=dictation, stage=Stage.SAVED, due_ns=self._now())
                     return pending.saved, "", False
             except Exception:  # noqa: S110
                 pass
@@ -250,14 +266,18 @@ class Clipboard:
         if not readable:
             return NOT_SAVED, "", True
         try:
-            return self.desktop.save(), "", False
+            saved = self.desktop.save()
         except Exception:
             return NOT_SAVED, "the clipboard could not be saved first, so it is not pasted over", False
+        self.pending = Pending(saved, None, self._now(), dictation, concealed=False, stage=Stage.SAVED)
+        return saved, "", False
 
     def _settle(self, pending: Pending) -> None:
         """Restore `pending` and log it, or clear a concealed item still ours."""
         self.pending = None
-        if pending.restored:
+        if pending.ours is None:  # saved, never written over
+            return
+        if pending.stage is Stage.CLEAR:
             with suppress(Exception):
                 if self.desktop.count() == pending.ours:
                     self.desktop.clear()
@@ -275,7 +295,7 @@ class Clipboard:
         if result is RestoreResult.RESTORED and pending.concealed:
             with suppress(Exception):
                 due = now + round(CONCEALED_CLEAR_S * NS_PER_S)
-                self.pending = replace(pending, ours=self.desktop.count(), due_ns=due, restored=True)
+                self.pending = replace(pending, ours=self.desktop.count(), due_ns=due, stage=Stage.CLEAR)
 
 
 UNREAD_NOTE = "the clipboard was not read (macOS asks or denies it for this app), so it is not restored"

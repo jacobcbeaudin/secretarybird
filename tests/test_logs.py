@@ -238,7 +238,7 @@ def key_forms(key: Key) -> list[str]:
 
 
 def key_paths(p: Path_, mp: pytest.MonkeyPatch) -> None:
-    """The history's key: made, restored, rotated, a failed rotation, a Keychain error, and Copy."""
+    """The history's key: made, restored, promoted, a Keychain error, and Copy."""
     folder, other = p.folder / "history", Key(bytes(range(32)))
     mp.setattr(Key, "new", classmethod(lambda _cls: KEY_SENTINEL))
     keychain = FakeKeychain()
@@ -246,11 +246,11 @@ def key_paths(p: Path_, mp: pytest.MonkeyPatch) -> None:
     keychain.delete(dbkey.KEY_ACCOUNT)
     for typed in ("AAAA", other.recovery(), KEY_SENTINEL.recovery()):
         dbkey.restore(folder, keychain, typed)
-    dbkey.start(folder, keychain, app=True, rotate=lambda: None)  # rotated, to the sentinel
-    for call, account in (("add", dbkey.PENDING_ACCOUNT), ("update", dbkey.KEY_ACCOUNT)):  # a rotation that fails
-        keychain.fail[(call, account)] = -25293
-        dbkey.start(folder, keychain, app=True, rotate=lambda: None)
-        keychain.fail.clear()
+    keychain.update(dbkey.KEY_ACCOUNT, other.hex())  # an older rotation's pending sentinel, promoted
+    keychain.add(dbkey.PENDING_ACCOUNT, KEY_SENTINEL.hex())
+    keychain.fail[("delete", dbkey.PENDING_ACCOUNT)] = -25293
+    dbkey.start(folder, keychain, app=True)
+    keychain.fail.clear()
     keychain.fail[("read", dbkey.KEY_ACCOUNT)] = -25293
     dbkey.start(folder, keychain, app=True)
     copy = Request(RequestKind.COPY_SECRET, None, 0.0, Via.MENU, secret=KEY_SENTINEL.recovery())
@@ -571,16 +571,6 @@ GOLDEN: list[tuple[str, dict[str, Any], str]] = [
         "dbkey.pending_clear_failed",
         {"result": "failed", "error_type": "errSecAuthFailed"},
         "a rotation's leftover key could not be deleted (errSecAuthFailed)",
-    ),
-    (
-        "dbkey.rotated",
-        {"rekey_ms": 190, "check_ms": 60, "mb": 53.8},
-        "the history was re-encrypted under a new encryption key: 53.8 MB in 190 ms, checked in 60 ms",
-    ),
-    (
-        "dbkey.rotate_failed",
-        {"step": "R4", "error_type": "SQLITE_FULL"},
-        "the encryption key was not changed: R4 failed (SQLITE_FULL)",
     ),
     (
         "model.downloaded",

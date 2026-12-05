@@ -34,7 +34,6 @@ from secretarybird import (
 from secretarybird.dbkey import Outcome, Started
 from secretarybird.dictation import EXIT_HUNG, Entry, Outside, clock_ns, record, summary
 from secretarybird.engine import ModelError
-from secretarybird.indicator import NoticeKind
 from secretarybird.interrupts import Interrupts
 from secretarybird.keys import name_of
 from secretarybird.logs import log
@@ -71,15 +70,6 @@ ACTIVITY_REASON = "dictation: a held key must be heard at once"
 HOW_TO_STOP = "quit from the Dock or the menu bar stops it"
 SHOW_KEY_REASON = "show the recovery key for your history"
 SHOW_KEY_ALERT = ("Show the recovery key?", "Anyone who sees it can open your history.", "Show")
-ROTATE_ALERT = (
-    "Make a new encryption key?",
-    (
-        "Secretarybird relaunches, re-encrypts your history and shows a new recovery key. Your current recovery "
-        "key stops working for this history. Older backups, such as Time Machine, still open only with the "
-        "current one."
-    ),
-    "Make Key and Relaunch",
-)
 COMMIT_CHARS = 7
 START_OVER_ALERT = (
     "Start over with an empty history?",
@@ -455,8 +445,7 @@ class Session:
             if opening.screens[0] is Screen.RECOVERY:
                 count = len(opening.screens)
                 progress = f"1 of {count}" if count > 1 else ""
-                rotated = started.changed and started.outcome is Outcome.OPEN
-                self.show_recovery(started.key, rotated=rotated, progress=progress, then=self.show_flow)
+                self.show_recovery(started.key, progress=progress, then=self.show_flow)
             else:
                 self.show_flow()
 
@@ -464,7 +453,6 @@ class Session:
         self,
         key: dbkey.Key,
         *,
-        rotated: bool = False,
         confirmed: bool = False,
         progress: str = "",
         then: Callable[[], None] = lambda: None,
@@ -477,7 +465,7 @@ class Session:
             confirmed=self.confirm_key,
             close=lambda: self.recovery.close() if self.recovery is not None else None,
         )
-        model = recovery.RecoveryModel(key, actions, confirmed, rotated, progress)
+        model = recovery.RecoveryModel(key, actions, confirmed, progress)
         self.recovery = self.parts.recovery_window(model, then)
 
     def make_flow(self, screens: tuple[Screen, ...]) -> onboarding.Flow:
@@ -624,15 +612,6 @@ class Session:
 
         self.parts.authenticate(SHOW_KEY_REASON, answered)
 
-    def rotate_key(self) -> None:
-        """Make New Key…: the alert, the flag, then the relaunch."""
-        if not self.parts.confirm(ROTATE_ALERT):
-            return
-        state.change(self.parts.state_file, rotate_key=True)  # written before the relaunch, never after
-        if refused := self.relaunch():  # never rotate at a later start the user did not ask for
-            state.change(self.parts.state_file, rotate_key=False)
-            self.window.show_banner(Banner(COULD_NOT_RELAUNCH, refused))
-
     def read_recent(self, key: dbkey.Key) -> None:
         """Read the last-N store; a failure leaves it empty."""
         try:
@@ -736,8 +715,6 @@ class Session:
         while (early := self.next_request()) is not None:  # a hot key while loading would be late now
             tell_request(early, dictation="", seconds=None, outcome="dropped", copied_why="")
         self.loop = startup.start_loop(out, settings, self.entries)
-        if started.card is not None:
-            out.indicator.notice(*started.card, NoticeKind.TROUBLE)
         self.phase = Phase.READY
         self.window.set_status(Status.PAUSED if self.paused else Status.READY)
         self.parts.refresh_menu()
@@ -1153,7 +1130,6 @@ def security(session: Session) -> settings_page.Security | None:
         confirmed=lambda: session.confirmed_fingerprint == fingerprint,
         since=lambda: started.since,
         show_key=session.show_recovery_key,
-        rotate=session.rotate_key,
     )
 
 
@@ -1182,10 +1158,8 @@ def read_grants() -> dict[Grant, Read]:
 
 
 def open_history() -> Started:
-    """dbkey.start for the app, rotating when the last run asked."""
-    asked = state.load(state.DEFAULT_FILE).rotate_key
-    rotate = (lambda: state.change(state.DEFAULT_FILE, rotate_key=False)) if asked else None
-    return dbkey.start(store.DATA_FOLDER, keychain, app=True, rotate=rotate)
+    """dbkey.start for the app."""
+    return dbkey.start(store.DATA_FOLDER, keychain, app=True)
 
 
 def recovery_window(model: recovery.RecoveryModel, closed: Callable[[], None]) -> recovery.RecoveryWindow:

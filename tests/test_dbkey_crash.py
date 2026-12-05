@@ -1,11 +1,8 @@
 from __future__ import annotations
 
 import os
-import random
-import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import override
 
@@ -24,7 +21,6 @@ NEW = Key(bytes(range(50, 82)))
 ROWS = 30
 BLOB = 8_000
 CHILD_LIMIT_S = 20.0
-R4_KILLS = 5
 DIED = 9
 
 
@@ -76,7 +72,7 @@ class Stop(FakeKeychain):
 
 
 MAIN, PENDING = KEY_ACCOUNT, PENDING_ACCOUNT
-# each step's end, as the Keychain call around it; R1 ends in the flag's write, R4 is the SIGKILL test
+# each step's end, as the Keychain call around it
 STEPS = {
     "C1": ("after", "add", MAIN, 1),
     "C2": ("after", "read", MAIN, 2),  # the read-back
@@ -85,11 +81,6 @@ STEPS = {
     "X1": ("before", "read", MAIN, 1),  # after the probe, before any write
     "X2": ("after", "add", MAIN, 1),  # no main item: the restore adds it
     "X3": ("after", "delete", PENDING, 1),
-    "R2": ("before", "add", PENDING, 1),
-    "R3": ("after", "read", PENDING, 1),  # added and read back, before the rekey
-    "R5": ("before", "update", MAIN, 1),  # rekeyed and checked: the file is under the new key
-    "R6": ("after", "update", MAIN, 1),
-    "R7": ("after", "delete", PENDING, 2),  # the first delete is step 4's, before the rotation
 }
 
 CHILD = """
@@ -108,15 +99,7 @@ if sequence in ("C3", "C4"):  # the link's two sides
         print("stopped", flush=True)
         os._exit(DIED)
     store.os.link = link
-def flag():
-    (folder.parent / "flag").write_text("off")
-    if sequence == "R1":
-        print("stopped", flush=True)
-        os._exit(DIED)
-    print("R1", flush=True)
-if sequence.startswith("R"):
-    dbkey.start(folder, keychain, app=True, rotate=flag)
-elif sequence.startswith("X"):
+if sequence.startswith("X"):
     dbkey.restore(folder, keychain, sys.argv[5])
 else:
     dbkey.start(folder, keychain, app=True)
@@ -196,7 +179,7 @@ def test_a_failure_at_a_creation_step_leaves_a_start_that_builds_or_opens(tmp_pa
 
 
 def stopped_rotation(tmp_path: Path) -> tuple[Path, Path, list[tuple[str, bytes]]]:
-    """A rotation stopped after the rekey: the history under NEW, the main item still OLD."""
+    """An older version's rotation stopped after the rekey: the history under NEW, the main item still OLD."""
     folder, keychain_file = tmp_path / "data", tmp_path / "keychain.json"
     kept = history(folder, NEW)
     FakeKeychain(keychain_file, items={KEY_ACCOUNT: OLD.hex(), PENDING_ACCOUNT: NEW.hex()})
@@ -231,86 +214,3 @@ def test_a_stop_at_any_restore_step_asks_again_or_opens(tmp_path: Path, stop: st
         assert stop == "X1"
         assert dbkey.restore(folder, keychain, OLD.recovery()).result is dbkey.Restored.OK
     assert recovered(folder, keychain, kept).key == OLD
-
-
-@pytest.mark.parametrize("stop", ["R1", "R2", "R3", "R5", "R6", "R7"])
-@pytest.mark.parametrize("exits", [True, False], ids=["killed", "raised"])
-def test_a_stop_at_any_rotation_step_leaves_the_history_whole_under_the_main_key(
-    tmp_path: Path, stop: str, *, exits: bool
-) -> None:
-    folder, keychain_file = tmp_path / "data", tmp_path / "keychain.json"
-    kept = history(folder, OLD)
-    FakeKeychain(keychain_file, items={KEY_ACCOUNT: OLD.hex()})
-    if exits:
-        died_at(child(folder, keychain_file, stop))
-        assert (tmp_path / "flag").read_text() == "off"  # R1 ran first: the flag is off whatever came after
-    elif stop != "R1":
-        dbkey.start(folder, Stop(keychain_file, STEPS[stop], exits=False), app=True, rotate=lambda: None)
-    recovered(folder, FakeKeychain(keychain_file), kept)
-
-
-def test_kills_inside_the_rekey_leave_old_or_new_never_neither(tmp_path: Path) -> None:
-    rng = random.Random(4)  # reproducible kill times
-    for kill in range(R4_KILLS):
-        folder, keychain_file = tmp_path / f"data{kill}", tmp_path / f"keychain{kill}.json"
-        kept = history(folder, OLD)
-        FakeKeychain(keychain_file, items={KEY_ACCOUNT: OLD.hex()})
-        process = child(folder, keychain_file, "R4")
-        assert process.stdout is not None
-        while process.stdout.readline().strip() != "R1":
-            pass
-        time.sleep(rng.uniform(0.0, 0.03))
-        os.kill(process.pid, signal.SIGKILL)
-        process.communicate(timeout=CHILD_LIMIT_S)
-        recovered(folder, FakeKeychain(keychain_file), kept)
-
-
-READER = """
-import sys
-from pathlib import Path
-from secretarybird import dbkey, store
-from tests.support import FakeKeychain
-folder, keychain = Path(sys.argv[1]), FakeKeychain(Path(sys.argv[2]))
-while not (folder.parent / "stop").exists():
-    key = dbkey.Key.from_hex(keychain.value(dbkey.KEY_ACCOUNT) or "")
-    try:
-        db = store.connect(folder, key, write=False)
-        print("rows", db.execute("SELECT count(*) FROM dictations").fetchone()[0], flush=True)
-        db.close()
-    except store.Error as error:
-        print(store.error_name(error), flush=True)
-"""
-
-
-def test_a_reader_in_a_loop_during_ten_rotations_sees_rows_or_not_a_database_only(tmp_path: Path) -> None:
-    folder, keychain_file = tmp_path / "data", tmp_path / "keychain.json"
-    kept = history(folder, OLD)
-    keychain = FakeKeychain(keychain_file, items={KEY_ACCOUNT: OLD.hex()})
-    reader = subprocess.Popen(
-        [sys.executable, "-c", READER, str(folder), str(keychain_file)], stdout=subprocess.PIPE, text=True, cwd=REPO
-    )
-    assert reader.stdout is not None
-    assert reader.stdout.readline().startswith("rows")
-    keys = []
-    for _ in range(10):
-        started = dbkey.start(folder, keychain, app=True, rotate=lambda: None)
-        assert (started.outcome, started.changed, started.card) == (Outcome.OPEN, True, None)  # R5 passed
-        keys.append(started.key)
-    (tmp_path / "stop").write_text("")
-    seen = set(reader.communicate(timeout=CHILD_LIMIT_S)[0].splitlines())
-    assert seen <= {f"rows {ROWS}", store.NOT_A_DATABASE}
-    assert len(set(keys)) == 10
-    assert recovered(folder, keychain, kept).key == keys[-1]
-
-
-def test_a_reader_holding_a_read_transaction_across_the_rekey_does_not_break_its_check(tmp_path: Path) -> None:
-    folder = tmp_path / "data"
-    kept = history(folder, OLD)
-    keychain = FakeKeychain(items={KEY_ACCOUNT: OLD.hex()})
-    reader = store.connect(folder, OLD, write=False)
-    reader.execute("BEGIN")
-    assert reader.execute("SELECT count(*) FROM dictations").fetchone() == (ROWS,)
-    started = dbkey.start(folder, keychain, app=True, rotate=lambda: None)
-    assert (started.changed, started.card) == (True, None)
-    reader.close()
-    recovered(folder, keychain, kept)

@@ -17,8 +17,8 @@ The only network use is the speech model download, when you click Download.
 - To remove the whole history, quit the app and move `secretarybird.db`, `-wal` and `-shm` out of the folder.
 - The recovery key is the encryption key in base32, 14 groups of four characters, the last a check group,
   shown before the first dictation is saved. Settings > Security shows it again, after Touch ID or your
-  login password, or makes a new key. If the Keychain loses the key, the app asks for it. A copied recovery key is cleared from the clipboard after 90 s unless something
-  else was copied since.
+  login password. If the Keychain loses the key, the app asks for it. A copied recovery key is cleared from
+  the clipboard after 90 s unless something else was copied since.
 - Never logged or stored in plain text: dictated text, audio, keys, the earlier clipboard. The one exception
   is the words of a fix you add to the Dictionary.
 - Microphone names are never logged; `state.json` keeps the chosen one's name so the menu can name it while it

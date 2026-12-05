@@ -31,7 +31,6 @@ class State:
     paused: bool = False
     return_page: str = ""
     confirmed_fingerprint: str = ""  # dbkey.fingerprint, never the key
-    rotate_key: bool = False  # the next start rotates
     microphone_name: str = ""  # the chosen input's, shown while it is not connected
 
 

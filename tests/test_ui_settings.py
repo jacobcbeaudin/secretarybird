@@ -747,7 +747,7 @@ def test_the_keycap_says_the_keys_words_and_shows_a_tick_and_held_while_it_is_do
         shell.close()
 
 
-def test_the_security_box_shows_the_keys_state_and_age_and_its_two_buttons_act(tmp_path: Path) -> None:
+def test_the_security_box_shows_the_keys_state_and_age_and_its_one_button_acts(tmp_path: Path) -> None:
     s = stand(tmp_path)
     acted: list[str] = []
     confirmed = [False]
@@ -757,7 +757,6 @@ def test_the_security_box_shows_the_keys_state_and_age_and_its_two_buttons_act(t
             confirmed=lambda: confirmed[0],
             since=lambda: datetime(2026, 11, 27, 12, tzinfo=UTC),
             show_key=lambda: acted.append("show"),
-            rotate=lambda: acted.append("rotate"),
         ),
     )
     shell, _ = stand_in_shell(lambda sh: SettingsPage(s.model, sh))
@@ -770,14 +769,13 @@ def test_the_security_box_shows_the_keys_state_and_age_and_its_two_buttons_act(t
         assert not page.lines["key_warning"].isHidden()  # a triangle as well as the signal colour
         assert page.lines["key_warning"].image().accessibilityDescription() == ui_settings.NOT_CONFIRMED
         assert str(page.lines["key_since"].stringValue()) == "27 Nov 2026"
-        assert str(page.controls["rotate_key"].title()) == "Make New Key…"
+        assert "rotate_key" not in page.controls
         labels = [
             str(v.stringValue()) for v in support.views_under(page.view()) if v.isKindOfClass_(AppKit.NSTextField)
         ]
         assert "Encryption key made" in labels
         page.controls["show_key"].performClick_(None)
-        page.controls["rotate_key"].performClick_(None)
-        assert acted == ["show", "rotate"]
+        assert acted == ["show"]
         confirmed[0] = True
         s.model.changed()
         assert str(page.lines["key_state"].stringValue()) == ui_settings.SAVED_AND_CONFIRMED

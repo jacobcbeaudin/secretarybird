@@ -54,7 +54,6 @@ DEFAULT_DEVICE = "default"  # the logged value for the system default microphone
 
 SHOW_IN_FINDER = "Show in Finder"
 SHOW_SETTINGS_FILE = "Show Settings File"
-MAKE_NEW_KEY = "Make New Key…"
 KEY_MADE = "Encryption key made"
 SHOW_PREVIEWS = "Show text in Paste Recent"
 # bfloat16 is not shown to be faster
@@ -203,7 +202,6 @@ class Security:
     confirmed: Callable[[], bool]
     since: Callable[[], datetime | None]  # the Keychain item's mdat
     show_key: Callable[[], None]
-    rotate: Callable[[], None]
 
 
 SAVED_AND_CONFIRMED = "Saved and confirmed"
@@ -579,10 +577,6 @@ class SBSettingsTarget(AppKit.NSObject):
         if (security := self.page.model.parts.security) is not None:
             self.page.act("settings.show_key", security.show_key)
 
-    def rotateKey_(self, _sender: object) -> None:
-        if (security := self.page.model.parts.security) is not None:
-            self.page.act("settings.rotate_key", security.rotate)
-
     def openLoginItems_(self, _sender: object) -> None:
         self.page.act("settings.login_items", self.page.model.open_login_items)
 
@@ -756,14 +750,13 @@ class SettingsPage(Page):
         state = design.label("", Style.BODY)
         since = design.label("", Style.BODY, secondary=True)
         show = design.button("Show Recovery Key…", t, "showRecoveryKey:")
-        rotate = design.button(MAKE_NEW_KEY, t, "rotateKey:")
         warning = AppKit.NSImageView.imageViewWithImage_(design.symbol(NOT_CONFIRMED_SYMBOL, NOT_CONFIRMED))
         warning.setContentTintColor_(design.color(design.SIGNAL))
         design.silent(warning)
         recovery_row = _row("Recovery key", warning, state, show, description=SECURITY_LINE)
-        since_row = _row(KEY_MADE, since, rotate)
+        since_row = _row(KEY_MADE, since)
         self.lines |= {"key_state": state, "key_since": since, "key_warning": warning}
-        self.controls |= {"show_key": show, "rotate_key": rotate}
+        self.controls |= {"show_key": show}
         box = design.group([recovery_row, since_row], label="Security")
         return [design.section("Security"), box]
 

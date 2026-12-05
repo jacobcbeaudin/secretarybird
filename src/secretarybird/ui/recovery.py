@@ -26,7 +26,6 @@ SAVE_BODY = (
     "loses it, for example on a new Mac or after a password reset, only this recovery key opens your history. "
     "Without it, no one can recover your saved dictations, including you."
 )
-ROTATED_BODY = "Keep the older recovery key while older backups exist."
 KEEP_LINE = "Keep it in a password manager, not in a note on this Mac."
 NOW_LINE = "Do this once, now: it is the only way to open your history on a new Mac."
 COPIED = f"Copied. Clears in {CONCEALED_CLEAR_S:.0f} seconds."
@@ -48,9 +47,9 @@ NOT_SET_ASIDE = "The history could not be moved aside ({error}). Nothing was cha
 RESTORE_LINES = {
     dbkey.Restored.TYPO: "A character is wrong. Check each group.",
     dbkey.Restored.WRONG: (
-        "This recovery key does not open this history. If you made a new key, use the newest recovery key. If you "
-        "restored the history from a backup, use the key from that time; if you restored only secretarybird.db, "
-        "quit, move secretarybird.db-wal and -shm out of the folder, and open again."
+        "This recovery key does not open this history. If you restored the history from a backup, use the key from "
+        "that time; if you restored only secretarybird.db, quit, move "
+        "secretarybird.db-wal and -shm out of the folder, and open again."
     ),
     dbkey.Restored.DAMAGED: "The history file is damaged: {error}.",
     dbkey.Restored.OTHER_VERSION: (
@@ -78,7 +77,6 @@ class RecoveryModel:
     key: dbkey.Key
     actions: RecoveryActions
     confirmed: bool = False  # confirmed already: Done, no check
-    rotated: bool = False
     progress: str = ""  # onboarding's "1 of 5", or ""
     phase: Phase = Phase.SHOW
     copy_line: str = ""
@@ -86,7 +84,7 @@ class RecoveryModel:
     changed: Callable[[], None] = lambda: None
 
     def body(self) -> str:
-        return f"{SAVE_BODY} {ROTATED_BODY}" if self.rotated else SAVE_BODY
+        return SAVE_BODY
 
     def shown_key(self) -> str:
         return "\n".join(self.key.recovery_lines()) if self.phase is Phase.SHOW else ""

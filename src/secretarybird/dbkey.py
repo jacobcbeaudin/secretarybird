@@ -1,4 +1,4 @@
-"""The history's key: made, kept in the Keychain, shown as a recovery key, restored, rotated; the start-up rule."""
+"""The history's key: made, kept in the Keychain, shown as a recovery key, restored; the start-up rule."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import base64
 import hashlib
 import re
 import secrets
-import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -16,11 +15,10 @@ from secretarybird import store
 from secretarybird.logs import log
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
 KEY_ACCOUNT = "secretarybird.db"
-PENDING_ACCOUNT = "secretarybird.db pending"  # the new key during a rotation, until it is the main item
+PENDING_ACCOUNT = "secretarybird.db pending"  # a rotation's new key, from older versions
 REPLACED_ACCOUNT = "secretarybird.db replaced"  # the main value a restore replaced; never read by the app
 KEY_BYTES = 32
 GROUP_CHARS = 4
@@ -30,7 +28,6 @@ GROUPS_PER_LINE = 7
 LOOKALIKES = str.maketrans({"0": "O", "1": "I", "8": "B"})  # digits not in base32, read as letters
 FINGERPRINT_CONTEXT = b"secretarybird confirmed"
 FINGERPRINT_BYTES = 4  # short, so it says nothing useful about the key
-MB = 1_000_000
 
 
 @dataclass(frozen=True)
@@ -133,8 +130,6 @@ class Outcome(StrEnum):
     CANNOT_OPEN = "cannot_open"
 
 
-NOT_CHANGED = ("The encryption key was not changed", "Click Make New Key… in Settings again; the log names why.")
-CHECK_FAILED = ("History was re-encrypted, but its check found a problem", "The log names it.")
 LEFTOVER_WAL = "Move secretarybird.db-wal and -shm out of the folder, then Relaunch."
 OPEN_THE_APP_ONCE = "Open Secretarybird.app once: it makes the history's encryption key."
 OPEN_THE_APP = "Open Secretarybird.app: it finishes changing the history's encryption key."
@@ -147,9 +142,8 @@ class Started:
     outcome: Outcome
     key: Key | None = None
     reason: str = ""  # cannot open: why, and what to do
-    changed: bool = False  # made, promoted or rotated: a saved recovery key may be stale
+    changed: bool = False  # made or promoted: a saved recovery key may be stale
     since: datetime | None = None
-    card: tuple[str, str] | None = None  # a rotation that did not finish
 
 
 def cannot(reason: str) -> Started:
@@ -179,29 +173,17 @@ def not_a_database(error: BaseException) -> bool:
     return store.error_name(error) == store.NOT_A_DATABASE
 
 
-def start(
-    folder: Path,
-    keychain: Keychain,
-    *,
-    app: bool,
-    rotate: Callable[[], None] | None = None,
-) -> Started:
+def start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
     """Decide how the history opens; never raises. With `app=False` it never writes the Keychain or a file."""
     try:
-        return _start(folder, keychain, app=app, rotate=rotate)
+        return _start(folder, keychain, app=app)
     except KeychainError as error:
         return keychain_failed(error)
     except Exception as error:
         return history_failed(error)
 
 
-def _start(
-    folder: Path,
-    keychain: Keychain,
-    *,
-    app: bool,
-    rotate: Callable[[], None] | None,
-) -> Started:
+def _start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
     main = keychain.read(KEY_ACCOUNT)
     main_key = Key.from_hex(main.value) if main is not None else None
     db, wal = store.db_path(folder), store.wal_path(folder)
@@ -218,12 +200,10 @@ def _start(
         if error is None:
             if app:
                 clear_pending(keychain)
-            started = Started(Outcome.OPEN, main_key, since=main.modified if main is not None else None)
-            if app and rotate is not None:
-                return rotated(folder, keychain, started, rotate)
-            return started
+            return Started(Outcome.OPEN, main_key, since=main.modified if main is not None else None)
         if not not_a_database(error):
             return history_failed(error)
+    # older versions' rotation left this pending key; the promotion can go after the next release
     pending = keychain.read(PENDING_ACCOUNT)
     pending_key = Key.from_hex(pending.value) if pending is not None else None
     if pending_key is not None:
@@ -258,7 +238,7 @@ def first_run(folder: Path, keychain: Keychain, main: Item | None, main_key: Key
 
 
 def clear_pending(keychain: Keychain) -> None:
-    """Delete a rotation's leftover pending item; a failure is only logged."""
+    """Delete a leftover pending item; a failure is only logged."""
     try:
         keychain.delete(PENDING_ACCOUNT)
     except KeychainError as error:
@@ -274,87 +254,6 @@ def promoted(keychain: Keychain, main: Item | None, key: Key) -> Started:
     keychain.delete(PENDING_ACCOUNT)
     log.info("dbkey.promoted")
     return Started(Outcome.OPEN, key, changed=True, since=datetime.now(UTC))
-
-
-def rotated(folder: Path, keychain: Keychain, current: Started, clear_flag: Callable[[], None]) -> Started:
-    """Re-encrypt the history under a new key."""
-    old = current.key
-    if old is None:
-        return current
-    try:
-        clear_flag()  # first, so a rotation that crashes is never retried on its own
-    except Exception as error:
-        log.error("dbkey.rotate_failed", step="R1", error_type=type(error).__name__)
-        return current
-    step = ["R2"]  # the step under way, for the log
-    try:
-        new, count, rekey_ms = reencrypt(folder, keychain, old, step)
-        step[0], began = "R5", time.monotonic()
-        checked(folder, new, count)
-        check_ms = round((time.monotonic() - began) * 1000)
-        step[0] = "R6"
-        keychain.update(KEY_ACCOUNT, new.hex())
-    except Exception as error:  # the rule looks again: a pending key that opens is promoted
-        log.error("dbkey.rotate_failed", step=step[0], error_type=store.error_name(error))
-        return after_failure(folder, keychain, old, CHECK_FAILED if step[0] == "R5" else NOT_CHANGED)
-    try:
-        keychain.delete(PENDING_ACCOUNT)
-    except KeychainError as error:
-        log.warning("dbkey.pending_clear_failed", error_type=error.name)  # the next start deletes it
-    mb = round(store.db_path(folder).stat().st_size / MB, 1)
-    log.info("dbkey.rotated", rekey_ms=rekey_ms, check_ms=check_ms, mb=mb)
-    return Started(Outcome.OPEN, new, changed=True, since=datetime.now(UTC))
-
-
-def reencrypt(folder: Path, keychain: Keychain, old: Key, step: list[str]) -> tuple[Key, int, int]:
-    """Check the history, add the new key as pending, then rekey; returns the key, the count and the ms."""
-    connection = store.connect(folder, old, write=True)
-    try:
-        count = int(connection.execute("SELECT count(*) FROM dictations").fetchone()[0])
-        whole(connection)
-        step[0], new = "R3", Key.new()
-        keychain.add(PENDING_ACCOUNT, new.hex())
-        back = keychain.read(PENDING_ACCOUNT)  # readable before it is the only key
-        if back is None or back.value != new.hex():
-            raise KeychainError(PENDING_NOT_READ)
-        step[0], began = "R4", time.monotonic()
-        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        connection.execute(f"PRAGMA rekey = \"x'{new.hex()}'\"")
-    finally:
-        connection.close()
-    return new, count, round((time.monotonic() - began) * 1000)
-
-
-PENDING_NOT_READ = -25300  # errSecItemNotFound
-
-
-def whole(connection: store.Connection) -> None:
-    """Raise unless the integrity check says ok."""
-    if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-        raise store.Error("the history's integrity check failed")
-
-
-def checked(folder: Path, new: Key, count: int) -> None:
-    """Raise unless the history opens under `new`, whole, with `count` dictations."""
-    connection = store.connect(folder, new, write=False)
-    try:
-        whole(connection)
-        (found,) = connection.execute("SELECT count(*) FROM dictations").fetchone()
-    finally:
-        connection.close()
-    if found != count:
-        raise store.Error("the re-encrypted history has another count of dictations")
-
-
-def after_failure(folder: Path, keychain: Keychain, old: Key, card: tuple[str, str]) -> Started:
-    """Run the rule again after a failed rotation step, with the card."""
-    again = start(folder, keychain, app=True)
-    if again.outcome is not Outcome.OPEN or again.key is None:
-        return again
-    if again.key == old:
-        return Started(Outcome.OPEN, old, since=again.since, card=card)
-    shown = card if card is CHECK_FAILED else None  # a rekey that stopped after it took is a change, not a failure
-    return Started(Outcome.OPEN, again.key, changed=True, since=again.since, card=shown)
 
 
 class Restored(StrEnum):

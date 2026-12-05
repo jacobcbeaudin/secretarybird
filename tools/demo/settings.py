@@ -82,7 +82,6 @@ def demo_page(folder: Path) -> PageFactory:
             confirmed=lambda: False,
             since=lambda: datetime.now(UTC),
             show_key=lambda: print("ui_demo: show the recovery key"),
-            rotate=lambda: print("ui_demo: rotate the key"),
         ),
     )
     return page_factory(parts)

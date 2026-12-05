@@ -140,22 +140,21 @@ def test_every_combination_has_its_rows_outcome_and_every_invariant_holds(
     tmp_path: Path, states: dict[str, Path]
 ) -> None:
     logged = support.Logged()
-    cases = list(itertools.product(ITEMS, ITEMS, STATES, (True, False), (True, False)))
-    assert len(cases) * 4 == 2_400  # times the window rule's two inputs
+    cases = list(itertools.product(ITEMS, ITEMS, STATES, (True, False)))
+    assert len(cases) * 4 == 1_200  # times the window rule's two inputs
     rows_seen: set[str] = set()
-    for number, (m, p, d, app, flag) in enumerate(cases):
+    for number, (m, p, d, app) in enumerate(cases):
         case = tmp_path / str(number)
         shutil.copytree(states[d], case)
         before = snapshot(case)
         keychain = keychain_for(m, p)
         main_before, pending_before = keychain.value(KEY_ACCOUNT), keychain.value(PENDING_ACCOUNT)
-        cleared: list[bool] = []
         row, outcome = expected(m, p, d, app=app)
         rows_seen.add(row)
-        where = (m, p, d, app, flag, row)
-        result = dbkey.start(case, keychain, app=app, rotate=(lambda c=cleared: c.append(True)) if flag else None)
+        where = (m, p, d, app, row)
+        result = dbkey.start(case, keychain, app=app)
         assert result.outcome is outcome, where
-        if d != "absent" and not (row == "A7" and flag):  # no new key over a history, but a rotation's
+        if d != "absent":  # no new key over a history
             assert keychain.value(KEY_ACCOUNT) in {main_before, pending_before}, where
         if outcome in {Outcome.CANNOT_OPEN, Outcome.ASK}:
             assert snapshot(case) == before, where
@@ -167,7 +166,6 @@ def test_every_combination_has_its_rows_outcome_and_every_invariant_holds(
         if not app:
             assert keychain.writes == 0, where  # the terminal writes nothing
             assert snapshot(case) == before, where
-            assert not cleared, where
         writes = keychain.writes
         again = dbkey.start(case, keychain, app=app)
         if outcome in {Outcome.OPEN, Outcome.FIRST_RUN}:
@@ -179,10 +177,7 @@ def test_every_combination_has_its_rows_outcome_and_every_invariant_holds(
         writes = keychain.writes
         dbkey.start(case, keychain, app=app)
         assert keychain.writes == writes, where  # no loop: a third start writes nothing
-        asked = row == "A7" and flag
-        assert cleared == ([True] if asked else []), where
-        rotated = asked and p != "error"  # a pending item that cannot be read back is never rekeyed to
-        changed = row in {"A5", "A11"} or rotated
+        changed = row in {"A5", "A11"}
         assert result.changed is changed, where
         for confirmed, login_start in itertools.product((True, False), repeat=2):
             saved = dbkey.fingerprint(result.key) if confirmed and result.key is not None else ""

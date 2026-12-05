@@ -91,7 +91,7 @@ Each rule is enforced at the code named, and tested.
 | A deleted dictation is never pasted or copied again, nor written back by a retry; its freed bytes are zeroed | `ui.history.delete_dictation`, `history.Recent.forget`, `store.Saver.forget`, `store.delete_dictation` |
 | No dictated text or audio is in a plaintext file, except the words of a fix the user adds to the Dictionary; the history is private (0700 and 0600) | `store.connect`, `store.create`, `private.private_opener` |
 | No new key is ever made over a history; a probe never changes it; only the app writes the Keychain | `dbkey.start`, `store.connect(write=False)` |
-| A crash at any key step (create, restore, rotate) leaves a key in the Keychain that opens the history | `dbkey.start`, `dbkey.rotated`, `dbkey.restore` |
+| A crash at any key step (create, restore, promoting an older version's pending key) leaves a key in the Keychain that opens the history | `dbkey.start`, `dbkey.promoted`, `dbkey.restore` |
 | No form of the key reaches a log line, an exception or any file but the Keychain; state.json holds only a 4-byte hash prefix | `dbkey.Key`, `dbkey.KeychainError`, `dbkey.fingerprint` |
 | No log line holds the dictated text or the earlier clipboard; an error logs its type, never its message | `logs.scrub`, `logs.type_name`, `dictation.described` |
 | Microphone names are never logged, only their kind | `audio_devices.py` |

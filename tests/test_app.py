@@ -1909,23 +1909,22 @@ def test_the_session_opens_what_the_start_rule_says(rig: Rig, reads: dict[Grant,
         stop(session)
 
 
-def test_rotate_key_writes_the_flag_before_the_relaunch_and_a_refusal_or_cancel_leaves_it_off(rig: Rig) -> None:
-    session, _ = with_windows(rig, confirm=lambda _alert: False)
-    session.rotate_key()
-    assert not state.load(rig.folder / "state.json").rotate_key
-    rig.relaunch_allowed = False  # refused: the flag goes again, so no later start rotates unasked
-    flags: list[bool] = []
-
-    def relaunch(*, counted: bool = True) -> str | None:
-        flags.append(state.load(rig.folder / "state.json").rotate_key)
-        return rig.relaunch(counted=counted)
-
-    session.parts = replace(session.parts, confirm=lambda _alert: True, relaunch=relaunch)
-    session.rotate_key()
-    assert flags == [True]  # on the drive before the relaunch was asked for
-    assert not state.load(rig.folder / "state.json").rotate_key
-    assert rig.screen.window.banner is not None
-    assert rig.screen.window.banner.remedy.startswith("relaunch refused")
+def test_an_older_state_file_that_asked_for_a_new_key_opens_with_the_same_key_every_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    support.history_in(tmp_path)
+    stand_in = FakeKeychain(items={KEY_ACCOUNT: support.TEST_KEY.hex()})
+    file = tmp_path / "state.json"
+    file.write_text(json.dumps({"rotate_key": True, "paused": True}))
+    monkeypatch.setattr(state, "DEFAULT_FILE", file)
+    monkeypatch.setattr(store, "DATA_FOLDER", tmp_path)
+    monkeypatch.setattr(app, "keychain", stand_in)
+    assert state.load(file) == state.State(paused=True)  # read past, not an error
+    for _ in range(2):
+        started = app.open_history()
+        assert (started.outcome, started.key, started.changed) == (dbkey.Outcome.OPEN, support.TEST_KEY, False)
+    assert stand_in.writes == 0
+    assert stand_in.value(KEY_ACCOUNT) == support.TEST_KEY.hex()
 
 
 def test_the_terminal_takes_the_lock_before_it_reads_the_keychain(

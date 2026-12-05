@@ -76,11 +76,6 @@ def test_a_confirmed_fingerprint_already_shows_done_with_no_check() -> None:
     assert (model.phase, seen.closed, seen.confirmed) == (Phase.SHOW, 1, [])
 
 
-def test_after_a_rotation_it_says_to_keep_the_older_key() -> None:
-    assert recovery.ROTATED_BODY in RecoveryModel(KEY, Seen().actions(), rotated=True).body()
-    assert recovery.ROTATED_BODY not in RecoveryModel(KEY, Seen().actions()).body()
-
-
 def test_the_restore_window_names_why_and_goes_on_only_once_it_opened() -> None:
     answers = [Restore(Restored.TYPO), Restore(Restored.WRONG), Restore(Restored.DAMAGED, error="SQLITE_CORRUPT")]
     restored: list[Key] = []

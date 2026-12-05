@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import random
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 import pytest
 
 from secretarybird import dbkey, store
-from secretarybird.dbkey import KEY_ACCOUNT, PENDING_ACCOUNT, REPLACED_ACCOUNT, Item, Key, Outcome, Restored
+from secretarybird.dbkey import KEY_ACCOUNT, PENDING_ACCOUNT, REPLACED_ACCOUNT, Key, Outcome, Restored
 from tests import support
 from tests.support import FakeKeychain
 
@@ -176,126 +176,16 @@ def test_a_history_from_another_version_is_named_and_nothing_is_written(tmp_path
     assert keychain.writes == 0
 
 
-def test_a_rotation_re_encrypts_under_a_new_key_and_the_old_one_no_longer_opens(tmp_path: Path) -> None:
-    history(tmp_path, KEY_SENTINEL, rows=50)
-    keychain = FakeKeychain(items={KEY_ACCOUNT: KEY_SENTINEL.hex()})
-    first = keychain.read(KEY_ACCOUNT)
-    before = rows(tmp_path, KEY_SENTINEL)
-    flags: list[str] = []
-    started = dbkey.start(tmp_path, keychain, app=True, rotate=lambda: flags.append("off"))
-    assert flags == ["off"]
-    assert started.outcome is Outcome.OPEN
-    assert started.changed
-    new = started.key
-    assert new is not None
-    assert new != KEY_SENTINEL
-    assert keychain.value(KEY_ACCOUNT) == new.hex()
-    assert keychain.value(PENDING_ACCOUNT) is None
-    assert dbkey.opens(tmp_path, KEY_SENTINEL) is not None
-    assert rows(tmp_path, new) == before
-    db = store.connect(tmp_path, new, write=False)
-    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-    db.close()
-    moved = keychain.read(KEY_ACCOUNT)
-    assert first is not None
-    assert moved is not None
-    assert first.modified is not None
-    assert moved.modified is not None
-    assert moved.modified > first.modified
-    confirmed = dbkey.fingerprint(KEY_SENTINEL)
-    assert dbkey.show_recovery(started, confirmed, login_start=True)  # a change opens it at a login start too
-
-
-def test_a_flipped_byte_past_the_first_page_fails_the_whole_check(tmp_path: Path) -> None:
+def test_a_pending_key_left_by_an_older_rotation_is_promoted_and_opens(tmp_path: Path) -> None:
+    other = seeded_keys(1, 5)[0]
     history(tmp_path, KEY_SENTINEL)
-    data = bytearray((tmp_path / store.DB_FILE).read_bytes())
-    data[-100] ^= 0xFF
-    (tmp_path / store.DB_FILE).write_bytes(bytes(data))
-    db = store.connect(tmp_path, KEY_SENTINEL, write=False)
-    try:
-        with pytest.raises(store.Error):
-            dbkey.whole(db)
-    finally:
-        db.close()
-
-
-def test_a_flag_that_cannot_be_cleared_skips_the_rotation(tmp_path: Path) -> None:
-    history(tmp_path, KEY_SENTINEL)
-    keychain = FakeKeychain(items={KEY_ACCOUNT: KEY_SENTINEL.hex()})
-
-    def refuse() -> None:
-        raise OSError("disk full")
-
-    started = dbkey.start(tmp_path, keychain, app=True, rotate=refuse)
-    assert (started.outcome, started.key, started.changed) == (Outcome.OPEN, KEY_SENTINEL, False)
-    assert keychain.writes == 0
-
-
-class BrokenError(Exception):
-    pass
-
-
-def raises(*_args: object) -> None:
-    raise BrokenError
-
-
-class PendingReadsWrong(FakeKeychain):
-    """The pending key's add succeeds but it reads back as another value."""
-
-    @override
-    def read(self, account: str) -> Item | None:
-        found = super().read(account)
-        if account == PENDING_ACCOUNT and found is not None:
-            return Item("0" * 64, found.modified)
-        return found
-
-
-def failing(step: str, keychain: FakeKeychain, monkeypatch: pytest.MonkeyPatch) -> FakeKeychain:
-    """A stand-in that raises on `step`'s one call."""
-    if step == "R2":
-        monkeypatch.setattr(dbkey, "whole", raises)
-    elif step == "R3":
-        keychain.fail[("add", PENDING_ACCOUNT)] = -25293
-    elif step == "R3 read back":
-        return PendingReadsWrong(items={KEY_ACCOUNT: KEY_SENTINEL.hex()})
-    elif step == "R5":
-        monkeypatch.setattr(dbkey, "checked", raises)
-    elif step == "R6":
-        real, calls = keychain.update, iter([raises])  # once: the rule's later promotion writes
-
-        def update(account: str, value: str) -> None:
-            next(calls, real)(account, value)
-
-        monkeypatch.setattr(keychain, "update", update)
-    return keychain
-
-
-@pytest.mark.parametrize(
-    ("step", "changed", "card"),
-    [
-        ("R2", False, dbkey.NOT_CHANGED),
-        ("R3", False, dbkey.NOT_CHANGED),
-        ("R3 read back", False, dbkey.NOT_CHANGED),  # never a rekey to a key the Keychain cannot give back
-        ("R5", True, dbkey.CHECK_FAILED),  # the rekey took: the pending key is promoted
-        ("R6", True, None),
-    ],
-)
-def test_a_failed_rotation_step_runs_the_rule_again_and_ends_open_with_the_key_that_opens(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str, *, changed: bool, card: tuple[str, str] | None
-) -> None:
-    history(tmp_path, KEY_SENTINEL, rows=10)
     before = rows(tmp_path, KEY_SENTINEL)
-    keychain = failing(step, FakeKeychain(items={KEY_ACCOUNT: KEY_SENTINEL.hex()}), monkeypatch)
-    logged = support.Logged()
-    started = dbkey.start(tmp_path, keychain, app=True, rotate=lambda: None)
-    keychain.fail.clear()
-    assert started.outcome is Outcome.OPEN
-    assert started.key is not None
-    assert (started.changed, started.card) == (changed, card)
-    assert keychain.value(KEY_ACCOUNT) == started.key.hex()
+    keychain = FakeKeychain(items={KEY_ACCOUNT: other.hex(), PENDING_ACCOUNT: KEY_SENTINEL.hex()})
+    started = dbkey.start(tmp_path, keychain, app=True)
+    assert (started.outcome, started.key, started.changed) == (Outcome.OPEN, KEY_SENTINEL, True)
+    assert keychain.value(KEY_ACCOUNT) == KEY_SENTINEL.hex()
     assert keychain.value(PENDING_ACCOUNT) is None
-    assert rows(tmp_path, started.key) == before
-    assert step.split(maxsplit=1)[0] in [f["step"] for _l, e, f in logged.lines if e == "dbkey.rotate_failed"]
+    assert rows(tmp_path, KEY_SENTINEL) == before
 
 
 @pytest.mark.parametrize(
@@ -336,13 +226,11 @@ def test_no_form_of_the_key_reaches_a_line_an_exception_or_a_file(
     keychain.delete(KEY_ACCOUNT)
     typed = ("AAAA", other.recovery(), KEY_SENTINEL.recovery())  # typo, wrong, right
     raised += [repr(dbkey.restore(folder, keychain, text)) for text in typed]
-    keychain.update(KEY_ACCOUNT, other.hex())  # rotate from another key, to the sentinel
-    history(tmp_path / "other", other)
-    dbkey.start(tmp_path / "other", keychain, app=True, rotate=lambda: None)
-    for call, account in (("add", PENDING_ACCOUNT), ("update", KEY_ACCOUNT)):
-        keychain.fail[(call, account)] = -25293
-        raised.append(repr(dbkey.start(tmp_path / "other", keychain, app=True, rotate=lambda: None)))
-        keychain.fail.clear()
+    keychain.update(KEY_ACCOUNT, other.hex())  # an older rotation's pending sentinel, promoted
+    keychain.add(PENDING_ACCOUNT, KEY_SENTINEL.hex())
+    keychain.fail[("delete", PENDING_ACCOUNT)] = -25293
+    raised.append(repr(dbkey.start(folder, keychain, app=True)))
+    keychain.fail.clear()
     keychain.fail[("read", KEY_ACCOUNT)] = -25293
     raised.append(repr(dbkey.start(folder, keychain, app=True)))
     try:

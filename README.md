@@ -123,9 +123,11 @@ If anything changes while it transcribes, the text is copied instead of pasted i
 
 ## Motivation
 
-I'm a machine learning engineer, and I like taking things apart to see how they work. After building [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script and slides into a narrated video, I wanted to go deeper into voice AI, this time on the listening side. Around then my Wispr Flow subscription ran out. A speech model that runs well on a laptop was already available, so I built my own dictation app in place of renewing.
+I'm a machine learning engineer. Most of my work is supervised learning: ranking, prediction and classification models, often built on embeddings. After building [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script and slides into a narrated video, I wanted to go deeper into voice AI, this time on the listening side. Around then my Wispr Flow subscription ran out.
 
-Building it meant working through the parts a subscription hides: running the model on the Mac's GPU, getting text into whatever app is in front, and keeping every recording private. It saves me the subscription, and I use it every day. It's also where I try out new ideas in speech.
+Several speech models now run well on a laptop, and choosing between them is an evaluation problem, which is the part of machine learning I know best. So before building the app I built a test harness. It scored Parakeet v2 against Fluid Speech Pro, Qwen3-ASR and Granite Speech on recordings of my own speech, with a held-out set that no model saw during tuning, and measured accuracy and latency. Parakeet v2 won for push-to-talk dictation, so the app is built around it.
+
+The rest was working through what a subscription hides: running the model on the Mac's GPU, getting text into whatever app is in front, and keeping every recording private. It saves me the subscription, and I use it every day.
 
 ## Build from source
 

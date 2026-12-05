@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from contextlib import AbstractContextManager, suppress
+from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -201,8 +201,11 @@ class Clipboard:
                 with self._shield():
                     self._settle(pending)
 
-    def restore_now(self) -> None:
-        """Never raises; any thread, waiting at most LOCK_WAIT_S for a clipboard call in flight."""
+    def restore_now(self, *, shielded: bool = True) -> None:
+        """Waits at most LOCK_WAIT_S for a call in flight. Raises only a stop held by the shield; unshielded, never.
+
+        From a thread other than the loop's, pass `shielded=False`: the loop's shield would raise its stop there.
+        """
         if not self._lock.acquire(timeout=LOCK_WAIT_S):
             log.warning("clipboard.busy", waited_s=LOCK_WAIT_S)
             return
@@ -210,7 +213,7 @@ class Clipboard:
             pending = self.pending
             if pending is None:
                 return
-            with suppress(Exception), self._shield():
+            with suppress(Exception), self._shield() if shielded else nullcontext():
                 if pending.stage is not Stage.CLEAR:
                     self._settle(pending)
                 if self.pending is not None:  # no later poll will clear it

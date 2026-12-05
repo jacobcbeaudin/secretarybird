@@ -888,20 +888,32 @@ def test_a_recovery_copy_while_loading_is_handed_to_the_loop_which_clears_it(rig
     assert rig.clipboard.held == ""  # the loop's `finally` cleared it
 
 
-def test_a_late_quit_gives_back_the_clipboard_the_stuck_loop_still_owes(rig: Rig) -> None:
+def test_a_late_quit_gives_back_the_clipboard_the_stuck_loop_still_owes_and_still_saves(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     session = rig.session()
     session.prepare()
     rig.screen.run_main()  # `begin`: the loop runs
     before = rig.clipboard.held
     try:
         assert session.running is not None
+        assert session.saver is not None
+        assert session.lock is not None
         clipboard = session.running.out.clipboard
         pasted = clipboard.paste("the dictated text", EDITOR, copy_reason="", restore_delay_s=3600.0)
         assert pasted.outcome == "pasted"  # a restore the loop, stuck in the model, never reaches
         assert rig.clipboard.held == "the dictated text"
-        session.wind_down(late=True)  # the quit limit passed
+        session.current = dictation.Entry("in-flight", "", text="the next text")
+        closed: list[str] = []
+        close = session.saver.close
+        monkeypatch.setattr(session.saver, "close", lambda: closed.append("saver") or close())
+        session.interrupts.stop()  # as `should_terminate` does before the quit limit
+        session.wind_down(late=True)  # the quit limit passed: never raises the stop on the main thread
         assert rig.clipboard.held == before
         assert clipboard.pending is None
+        assert [entry["id"] for entry in records(rig.folder)] == ["in-flight"]
+        assert closed == ["saver"]
+        assert session.lock.closed
     finally:
         stop(session)
 

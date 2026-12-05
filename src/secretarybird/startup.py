@@ -242,7 +242,7 @@ class PreLoop:
         """`with_loop` also settles the loop's, whose thread may be stuck: at a quit."""
         self.clipboard.restore_now()
         if with_loop and self.handed is not None:
-            self.handed.restore_now()
+            self.handed.restore_now(shielded=False)  # the main thread: the loop's shield would raise the quit
 
 
 def mac_desktop() -> paste.Desktop:

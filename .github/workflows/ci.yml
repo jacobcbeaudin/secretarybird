@@ -27,8 +27,8 @@ jobs:
           version: v0.5.1
 
   check:
-    # Apple silicon runner, because pixi.lock only covers osx-arm64.
-    runs-on: macos-15
+    # Apple silicon (pixi.lock only covers osx-arm64) on macOS 26, which the glass and tint-prominence tests need.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1

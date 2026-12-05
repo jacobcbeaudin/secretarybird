@@ -36,13 +36,16 @@ reviews:
     - Report blockers first: things that should be fixed before merging. Then at most three optional
       suggestions under a "Suggestions" heading. If the change is fine, say so in one line.
     - Tie every comment to a specific line and say what the user would see go wrong.
+    - Never ask a question. If you cannot tell whether something is wrong, do not comment.
+    - Ignore lines whose only change is a comment or docstring, except under the readability rule.
     - Prefer the simplest thing that works. Deleting code is good. Do not ask for more abstraction,
       more configuration, more generality or more defensive code.
     - Breaking changes are fine. Do not ask for backwards compatibility, migrations or deprecation
       steps.
     - CI already runs ruff, ruff format and a strict type checker. Do not report formatting, imports,
       naming conventions or types.
-    - In tests, comment only on a removed or weakened assertion, or a new skip.
+    - In tests, comment only on an assertion removed without a replacement, a new skip, or a test
+      that could not fail if the behaviour it names broke.
     - In Markdown, comment only where the text contradicts the code.
     - No praise and no general advice.
 
@@ -70,19 +73,27 @@ reviews:
   custom_rules:
     - name: Protect the core loop
       description: |
-        The core loop is key down, record, transcribe, paste, save. Flag a change in these files that
-        alters what the loop does when the same pull request has no test covering the new behaviour:
-        a changed condition, a changed timeout or other constant, removed or narrowed error handling,
-        a new early return, or a step moved to a different point in the sequence.
-        Also flag anything that adds delay between releasing the key and the paste (a new blocking
-        call, sleep, file or network access on that path) unless the description gives a measurement.
-        Say what the user would see: no text pasted, text pasted in the wrong place, a lost recording,
-        a hang, or a slower paste.
+        The core loop is key down, record, transcribe, paste, save. Flag a change in these files only
+        when you can name what the user would see go wrong: no text pasted, text pasted in the wrong
+        place, a lost recording, a hang, or a slower paste. Look for:
+        - a way into a dictation that skips a step the other ways do. loop.py starts one from an idle
+          key-down, from a key-down kept while the loop was busy, and after a paste request;
+        - a value from outside the process trusted without handling its real range: a file that is
+          not UTF-8, a download larger than expected, an empty list of screens or audio devices, a
+          keyboard layout that is not US;
+        - removed or narrowed error handling, or a new early return, that leaves a recording unsaved
+          or the clipboard not restored;
+        - a time limit measured from the wrong moment, or a changed timeout that makes a normal
+          dictation fail;
+        - new blocking work between releasing the key and the paste, unless the description gives a
+          measurement.
 
-        Do not flag renames, moved code, comment changes or type-only changes.
+        Do not flag renames, moved code or type-only changes. Do not flag a change only because it
+        has no new test.
 
-        Violation: `LATE_TEXT_S` changes from 10.0 to 5.0 in dictation.py and no test changes.
-        Compliant: the same change with an updated case in tests/test_dictation.py.
+        Violation: a new branch in `loop.run` opens the microphone without the device refresh the idle
+        path does, so a dictation after unplugging a headset records from a device that is gone.
+        Compliant: the new branch calls the same refresh before opening the microphone.
       include:
         - src/secretarybird/loop.py
         - src/secretarybird/dictation.py
@@ -92,6 +103,8 @@ reviews:
         - src/secretarybird/paste.py
         - src/secretarybird/store.py
         - src/secretarybird/keys.py
+        - src/secretarybird/settings.py
+        - src/secretarybird/model_files.py
         - src/secretarybird/macos/desktop.py
         - src/secretarybird/macos/hotkeys.py
 
@@ -121,6 +134,8 @@ reviews:
     - name: The next reader can follow it
       description: |
         Flag, in added or changed lines only:
+        - a comment, docstring, test name or sentence in the docs that this change makes untrue.
+          Quote the sentence and the code it contradicts. Only flag sentences you have read;
         - a comment or docstring that restates the code, or is a fragment chained with colons or
           semicolons where a plain sentence would do. CONTRIBUTING.md asks for plain sentences that
           explain why when the code would surprise a reader;
@@ -134,17 +149,16 @@ reviews:
         Violation: `# the loop's, from hand_over` or a card that says only "Error".
         Compliant: `# Set by hand_over.` and a card that says "The microphone could not be opened.
         Check it is connected, then hold the key again."
-      include:
-        - src/**
-        - packaging/launcher.swift
-        - scripts/**
 
     - name: Private data stays out of logs
       description: |
         The app promises that what you dictate stays private. Flag a new or changed log call,
-        exception message or file write in src/secretarybird/ that could contain dictated text,
-        clipboard contents, the encryption key or recovery key, a microphone's name, or an
-        exception's message. Errors are logged by type only.
+        failure reason or file write in src/secretarybird/ that could contain dictated text,
+        clipboard contents, the encryption key or recovery key, a microphone's name, or the message
+        of an exception raised by a library or the system. Those are logged by type only.
+
+        Do not flag messages the project writes itself, such as the text of its own error classes,
+        or text shown only in a window.
 
         Violation: `log.warning("clipboard.count_failed", error=str(error))`
         Compliant: `log.warning("clipboard.count_failed", error_type=type(error).__name__)`

@@ -152,7 +152,12 @@ def restored_line(event: MutableMapping[str, Any]) -> str:
         return f"the clipboard was left as it is (its state could not be read: {event['error_type']})"
     if result == "failed":
         return f"the earlier clipboard could not be put back ({event['error_type']}); the text is left on it"
-    return QUIET
+    return QUIET  # restored, or emptied: `clipboard.left_empty` says so
+
+
+def left_empty_line(event: MutableMapping[str, Any]) -> str:
+    second = f", then {event['second_error_type']}" if event.get("second_error_type") else ""
+    return f"the clipboard is left empty: the {event['after']} failed ({event['error_type']}{second})"
 
 
 REQUEST_OUTCOMES = {
@@ -184,6 +189,13 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
     "press.dropped": lambda e: PRESS_DROPPED.get(e["why"], f"ignored a press ({e['why']})"),
     "press.ignored_settings": lambda _e: "ignored a press made in Secretarybird's own Settings page",
     "clipboard.restored": restored_line,
+    "clipboard.left_empty": left_empty_line,
+    "clipboard.count_failed": lambda e: (
+        f"the clipboard's change count could not be read ({e['error_type']}); it is saved afresh"
+    ),
+    "clipboard.access_failed": lambda e: (
+        f"the clipboard's access setting could not be read ({e['error_type']}); it is read as allowed"
+    ),
     "microphone.refreshed": lambda e: (
         f"the input devices changed: PortAudio restarted in {e['portaudio_refresh_ms']:.0f} ms"
     ),

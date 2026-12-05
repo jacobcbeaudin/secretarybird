@@ -96,7 +96,7 @@ Each rule is enforced at the code named, and tested.
 | No form of the key reaches a log line, an exception or any file but the Keychain; state.json holds only a 4-byte hash prefix | `dbkey.Key`, `dbkey.KeychainError`, `dbkey.fingerprint` |
 | No log line holds the dictated text or the earlier clipboard; an error logs its type, never its message | `logs.scrub`, `logs.type_name`, `dictation.described` |
 | Microphone names are never logged, only their kind | `audio_devices.py` |
-| The clipboard ends as it was or holding the text, on every path | `paste.Clipboard.paste`, `Interrupts.shield` |
+| The clipboard ends as it was or holding the text, on every path; only when macOS refuses a write and then its put-back is it left empty, and `clipboard.left_empty` says so | `paste.Clipboard.paste`, `paste.Stage`, `Interrupts.shield` |
 | A sleep, a lost device or a stream error fails the dictation with its audio saved, never pasted; late text is copied | `dictation.hold`, `microphone.Recording.problem`, `LATE_TEXT_S` |
 | The microphone is never left open, and is closed before the next dictation and before shutdown | `dictation.close_behind`, `dictation.ensure_closed` |
 | Every wait is bounded; Ctrl-C stops promptly; a hung model or microphone says so and exits | `interrupts.watchdog`, `dictation.hung` |

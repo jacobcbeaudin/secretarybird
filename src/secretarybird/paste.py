@@ -1,4 +1,4 @@
-"""Every clipboard call; the clipboard ends holding what it held before or the dictated text, nothing else."""
+"""Every clipboard call; the clipboard ends holding what it held before or the dictated text, or logged as empty."""
 
 from __future__ import annotations
 
@@ -73,6 +73,7 @@ class RestoreResult(StrEnum):
     CHANGED = "changed"  # copied since: the new contents are kept
     UNREAD = "unread"  # change count unreadable: left as it is
     FAILED = "failed"  # could not put back: the text is left on it
+    EMPTIED = "emptied"  # could not put back nor write the text again: left empty
 
 
 class Stage(StrEnum):
@@ -168,14 +169,14 @@ class Clipboard:
         """An ordinary copy, left on the clipboard; whether it was written."""
         self.restore_now()  # first, so this write is never restored over
         with self._shield():
-            _ours, error = _write(for_the_clipboard(text)[0], NOT_SAVED, self.desktop, transient=False)
+            _ours, error, _emptied = _write(for_the_clipboard(text)[0], NOT_SAVED, self.desktop, transient=False)
         return not error
 
     def copy_concealed(self, text: str) -> bool:
         """Copy a secret, concealed and cleared after CONCEALED_CLEAR_S; whether it was written."""
         self.restore_now()  # first, so this write is never restored over
         with self._shield():
-            ours, error = _write(text, NOT_SAVED, self.desktop, transient=True)
+            ours, error, _emptied = _write(text, NOT_SAVED, self.desktop, transient=True)
         if error:
             return False
         due = self._now() + round(CONCEALED_CLEAR_S * NS_PER_S)
@@ -223,12 +224,13 @@ class Clipboard:
         if joined:
             text = lead + text
         with self._shield():
-            ours, error = _write(text, saved, self.desktop, transient=not reason and not unread)
+            ours, error, emptied = _write(text, saved, self.desktop, transient=not reason and not unread)
             if not error and self.pending is not None:  # due at once, should a stop come before the post
                 self.pending = replace(self.pending, stage=Stage.WRITTEN, ours=ours, text=text, due_ns=self._now())
         if error:
             self.pending = None
-            return Pasted(Outcome.FAILED, f"the clipboard could not be written ({error})")
+            left = ", and it is left empty" if emptied else ""
+            return Pasted(Outcome.FAILED, f"the clipboard could not be written ({error}){left}")
         if reason:
             self.pending = None  # a copy is meant to stay
             return Pasted(Outcome.COPIED, reason)
@@ -257,11 +259,12 @@ class Clipboard:
                 if self.desktop.count() == pending.ours:
                     self.pending = replace(pending, dictation=dictation, stage=Stage.SAVED, due_ns=self._now())
                     return pending.saved, "", False
-            except Exception:  # noqa: S110
-                pass
+            except Exception as error:  # cannot tell if the user copied since: save afresh
+                log.warning("clipboard.count_failed", error_type=type(error).__name__)
         try:
             readable = self.desktop.access() in READABLE
-        except Exception:
+        except Exception as error:  # read as before the setting existed
+            log.warning("clipboard.access_failed", error_type=type(error).__name__)
             readable = True
         if not readable:
             return NOT_SAVED, "", True
@@ -288,7 +291,7 @@ class Clipboard:
             "clipboard.restored",
             dictation=pending.dictation,
             late_ms=round((now - pending.due_ns) / 1e6, RESTORED_DIGITS),
-            still_ours=result in {RestoreResult.RESTORED, RestoreResult.FAILED},
+            still_ours=result in {RestoreResult.RESTORED, RestoreResult.FAILED, RestoreResult.EMPTIED},
             result=str(result),
             error_type=error_type,
         )
@@ -301,15 +304,21 @@ class Clipboard:
 UNREAD_NOTE = "the clipboard was not read (macOS asks or denies it for this app), so it is not restored"
 
 
-def _write(text: str, saved: object, desktop: Desktop, *, transient: bool) -> tuple[int, str]:
-    """Write the text: (change count, "") or (0, error type)."""
+def _write(text: str, saved: object, desktop: Desktop, *, transient: bool) -> tuple[int, str, bool]:
+    """Write the text: (change count, "", False) or (0, error type, whether the clipboard was left empty)."""
     try:
-        return desktop.write(text, transient), ""
+        return desktop.write(text, transient), "", False
     except Exception as error:  # a failed write cleared the clipboard
-        if saved is not NOT_SAVED:
-            with suppress(Exception):
-                desktop.restore(saved)
-        return 0, type(error).__name__  # never the message: it could quote the text or the clipboard
+        error_type = type(error).__name__  # never the message: it could quote the text or the clipboard
+        if saved is NOT_SAVED:
+            _left_empty("write", error_type, "")
+            return 0, error_type, True
+        try:
+            desktop.restore(saved)
+        except Exception as second:
+            _left_empty("write", error_type, type(second).__name__)
+            return 0, error_type, True
+        return 0, error_type, False
 
 
 def _restore(text: str, saved: object, ours: int, desktop: Desktop) -> tuple[RestoreResult, str]:
@@ -323,7 +332,15 @@ def _restore(text: str, saved: object, ours: int, desktop: Desktop) -> tuple[Res
     try:
         desktop.restore(saved)
     except Exception as error:  # a failed restore cleared the clipboard: write the text again
-        with suppress(Exception):
+        try:
             desktop.write(text, False)
+        except Exception as second:
+            _left_empty("restore", type(error).__name__, type(second).__name__)
+            return RestoreResult.EMPTIED, type(error).__name__
         return RestoreResult.FAILED, type(error).__name__
     return RestoreResult.RESTORED, ""
+
+
+def _left_empty(after: str, error_type: str, second_type: str) -> None:
+    """The one way the clipboard ends neither as it was nor holding the text."""
+    log.error("clipboard.left_empty", after=after, error_type=error_type, second_error_type=second_type)

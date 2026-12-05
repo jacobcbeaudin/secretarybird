@@ -45,7 +45,7 @@ SECOND = 1_000_000_000
 
 @dataclass
 class Board:
-    """A clipboard that clears first on a write or restore, like NSPasteboard; `fail` and `stop` name a call."""
+    """A clipboard that clears first on a write or restore, like NSPasteboard; `fail`, `then` and `stop` name a call."""
 
     interrupts: Interrupts = field(default_factory=Interrupts)
     held: object = ORIGINAL
@@ -53,6 +53,7 @@ class Board:
     front: App | None = EDITOR
     granted: bool = True
     fail: str = ""
+    then: str = ""  # fails once `fail` has
     stop: str = ""
     access_behavior: int = ACCESS_DEFAULT
     concealed_saved: bool = False
@@ -85,7 +86,7 @@ class Board:
             self.stop = ""
             self.interrupts.handle(signal.SIGINT, None)
         if name == self.fail:
-            self.fail = ""
+            self.fail, self.then = self.then, ""
             raise OSError(f"{name} failed")
 
     def access(self) -> int:
@@ -370,6 +371,63 @@ def test_a_failed_write_puts_the_clipboard_back() -> None:
     assert board.paste().outcome == Outcome.FAILED
     assert board.held == ORIGINAL
     assert "posted" not in board.calls
+
+
+def events(said: list[str], name: str) -> list[dict[str, object]]:
+    return [line for line in map(json.loads, said) if line["event"] == name]
+
+
+def test_a_failed_write_whose_put_back_fails_too_says_the_clipboard_is_left_empty(
+    said: Callable[[], list[str]],
+) -> None:
+    logs.configure(Mode.APP)
+    board = Board(fail="write", then="restore")
+    pasted = board.paste()
+    assert pasted.outcome == Outcome.FAILED
+    assert pasted.reason == "the clipboard could not be written (OSError), and it is left empty"
+    assert board.held is None
+    [line] = events(said(), "clipboard.left_empty")
+    assert (line["after"], line["error_type"], line["second_error_type"]) == ("write", "OSError", "OSError")
+    assert "failed" not in "".join(said())  # the type, never the message
+
+
+def test_a_failed_restore_whose_rewrite_fails_too_says_the_clipboard_is_left_empty(
+    said: Callable[[], list[str]],
+) -> None:
+    logs.configure(Mode.APP)
+    board = Board(fail="restore", then="write")
+    board.paste()
+    board.wait(DELAY_S)
+    assert board.held is None
+    [line] = events(said(), "clipboard.left_empty")
+    assert (line["after"], line["error_type"], line["second_error_type"]) == ("restore", "OSError", "OSError")
+    [result] = restored(said())
+    assert (result["result"], result["still_ours"]) == ("emptied", True)
+
+
+def test_a_secret_the_clipboard_refuses_says_it_is_left_empty(said: Callable[[], list[str]]) -> None:
+    logs.configure(Mode.APP)
+    assert not Board(fail="write").clipboard.copy_concealed("RECOVERY-KEY")
+    [line] = events(said(), "clipboard.left_empty")
+    assert (line["after"], line["second_error_type"]) == ("write", "")
+
+
+@pytest.mark.parametrize(
+    ("fail", "event"), [("count", "clipboard.count_failed"), ("access", "clipboard.access_failed")]
+)
+def test_an_unreadable_count_or_access_behaviour_is_logged_by_its_type(
+    fail: str, event: str, said: Callable[[], list[str]]
+) -> None:
+    logs.configure(Mode.APP)
+    board = Board(fail=fail)
+    if fail == "count":
+        board.fail = ""
+        board.paste()  # pending, so the next paste reads the count
+        board.fail = fail
+    assert board.paste(text="the second text").outcome == Outcome.PASTED
+    [line] = events(said(), event)
+    assert (line["level"], line["error_type"]) == ("warning", "OSError")
+    assert f"{fail} failed" not in str(line)  # the type, never the message
 
 
 def test_a_failed_restore_leaves_the_text() -> None:

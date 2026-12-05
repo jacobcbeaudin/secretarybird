@@ -546,6 +546,31 @@ GOLDEN: list[tuple[str, dict[str, Any], str]] = [
         "the earlier clipboard could not be put back (OSError); the text is left on it",
     ),
     (
+        "clipboard.restored",
+        {"dictation": "d", "late_ms": 0.0, "still_ours": True, "result": "emptied", "error_type": "OSError"},
+        "",
+    ),
+    (
+        "clipboard.left_empty",
+        {"after": "restore", "error_type": "OSError", "second_error_type": "ValueError"},
+        "the clipboard is left empty: the restore failed (OSError, then ValueError)",
+    ),
+    (
+        "clipboard.left_empty",
+        {"after": "write", "error_type": "OSError", "second_error_type": ""},
+        "the clipboard is left empty: the write failed (OSError)",
+    ),
+    (
+        "clipboard.count_failed",
+        {"error_type": "OSError"},
+        "the clipboard's change count could not be read (OSError); it is saved afresh",
+    ),
+    (
+        "clipboard.access_failed",
+        {"error_type": "OSError"},
+        "the clipboard's access setting could not be read (OSError); it is read as allowed",
+    ),
+    (
         "dictionary.refused",
         {"why": "dictionary.toml: term 2: written as is empty"},
         "the dictionary did not load; the last good one is in use: dictionary.toml: term 2: written as is empty",

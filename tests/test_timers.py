@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import AppKit
+import Foundation
 import pytest
 
 from secretarybird.macos import runloop, timers
@@ -23,8 +24,10 @@ WAIT_S = 2.0  # Earlier UI tests can leave the run loop busy for a while.
 
 @pytest.fixture(autouse=True)
 def app() -> None:
-    """Create the shared application, which adds the event-tracking mode to the common modes."""
+    """Create the shared application and add the event-tracking mode to the main run loop's common modes."""
     AppKit.NSApplication.sharedApplication()
+    # In the running app AppKit adds the mode. Without a window server (as in CI) it may not, so add it here.
+    Foundation.CFRunLoopAddCommonMode(Foundation.CFRunLoopGetMain(), AppKit.NSEventTrackingRunLoopMode)
 
 
 def run_in(mode: Any, seconds: float) -> None:

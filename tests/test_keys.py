@@ -18,7 +18,9 @@ from secretarybird.keys import (
 
 RIGHT_OPTION = DICTATION_KEYS["right_option"]
 HELD = OPTION | RIGHT_OPTION.mask
-POSTED = (0, -1)  # The combined session state and a private state, which apps that paste post from.
+# The combined session state, the constant for a private state, and an id like the arbitrary one macOS gives each
+# private source, which is what a posted paste carries.
+POSTED = (0, -1, 269441500)
 
 
 def event(event_type: int, keycode: int, flags: int, source: int = HID_SYSTEM_STATE) -> KeyKind | None:

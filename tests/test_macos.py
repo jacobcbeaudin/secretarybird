@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import stat
 import subprocess
@@ -9,9 +10,11 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import AppKit
+import objc
 import pytest
 import Quartz
 
+from secretarybird import keys
 from secretarybird.keys import FLAGS_CHANGED, KEY_DOWN
 from secretarybird.macos import desktop, grants, runloop
 from tests import support
@@ -433,6 +436,8 @@ class Taps:
             CFRunLoopRemoveSource=lambda *_args: None,
             CGEventTapEnable=self.enable,
             CFMachPortInvalidate=self.invalidate,
+            CGEventGetIntegerValueField=Quartz.CGEventGetIntegerValueField,
+            CGEventGetFlags=Quartz.CGEventGetFlags,
         )
         center = SimpleNamespace(
             addObserverForName_object_queue_usingBlock_=self.watch, removeObserver_=self.removed.append
@@ -578,6 +583,162 @@ def test_a_tap_macos_disabled_is_enabled_again_and_its_event_is_not_handled(
     assert taps.callbacks[0](None, disabled, "the event", None) == "the event"
     assert taps.enabled == [("tap 0", True)]
     assert heard == []
+
+
+def posted_paste(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Return the events `post_paste` makes, without posting them."""
+    events: list[Any] = []
+    monkeypatch.setattr(Quartz, "CGEventPost", lambda _tap, event: events.append(event))
+    monkeypatch.setattr(desktop, "KEY_EVENT_GAP_S", 0.0)
+    desktop.post_paste()
+    return events
+
+
+def heard_by_the_tap(monkeypatch: pytest.MonkeyPatch, events: list[tuple[int, Any]]) -> list[tuple[int, int, int, int]]:
+    """Return what the tap's handler gets for each real (event type, event)."""
+    taps = Taps(monkeypatch)
+    heard: list[tuple[int, int, int, int]] = []
+    assert desktop.KeyTap(lambda *event: heard.append(event), Retries()).start()
+    for event_type, event in events:
+        assert taps.callbacks[0](None, event_type, event, None) is event
+    return heard
+
+
+def test_the_tap_reads_a_real_key_event_from_the_keyboard_driver(monkeypatch: pytest.MonkeyPatch) -> None:
+    key = keys.DICTATION_KEYS["right_option"]
+    source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
+    event = Quartz.CGEventCreateKeyboardEvent(source, key.keycode, True)
+    Quartz.CGEventSetType(event, FLAGS_CHANGED)
+    Quartz.CGEventSetFlags(event, keys.OPTION | key.mask)
+    heard = heard_by_the_tap(monkeypatch, [(FLAGS_CHANGED, event)])
+    assert heard == [(FLAGS_CHANGED, key.keycode, keys.OPTION | key.mask, keys.HID_SYSTEM_STATE)]
+    assert keys.classify(*heard[0], key) is keys.KeyKind.DOWN
+
+
+def test_the_tap_hears_the_apps_own_paste_from_another_source_so_it_is_no_chord(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = keys.DICTATION_KEYS["right_option"]
+    monkeypatch.setattr(desktop, "PASTE_KEY", desktop.PasteKey(lambda: {}))
+    posted = posted_paste(monkeypatch)
+    heard = heard_by_the_tap(monkeypatch, [(int(Quartz.CGEventGetType(event)), event) for event in posted])
+    command = int(Quartz.kCGEventFlagMaskCommand)
+    assert [(kind, code, flags & command) for kind, code, flags, _ in heard] == [
+        (FLAGS_CHANGED, desktop.COMMAND_KEY, command),
+        (KEY_DOWN, desktop.V_KEY, command),
+        (keys.KEY_UP, desktop.V_KEY, command),
+        (FLAGS_CHANGED, desktop.COMMAND_KEY, 0),
+    ]
+    # macOS gives a private source an arbitrary id, so only the keyboard driver's id can be told apart.
+    assert all(source != keys.HID_SYSTEM_STATE for *_, source in heard)
+    assert [keys.classify(*event, key) for event in heard] == [None] * 4
+
+
+DVORAK = {0x09: "k", 0x0B: "x", 0x2F: "v"}  # On Dvorak the US V key types K, and the US full stop key types V.
+
+
+@pytest.mark.parametrize(
+    ("typed", "code"),
+    [
+        ({0x09: "v", 0x0B: "b"}, 0x09),
+        (DVORAK, 0x2F),
+        ({0x02: "v", 0x09: "V", 0x2F: "v"}, 0x09),  # The US position wins when several keys type V.
+        ({0x2F: "v", 0x0B: "V"}, 0x0B),  # Otherwise the lowest key code wins, so the choice is the same every time.
+        ({0x09: "м"}, desktop.V_KEY),  # No key types V, so the paste keeps the US position.
+        ({}, desktop.V_KEY),
+    ],
+)
+def test_the_paste_key_is_the_one_that_types_v_in_the_layout(typed: dict[int, str], code: int) -> None:
+    assert desktop.paste_key(lambda: typed) == code
+
+
+def test_a_layout_that_cannot_be_read_pastes_with_the_us_key_and_logs_only_the_error_type() -> None:
+    logged = support.Logged()
+
+    def unreadable() -> dict[int, str]:
+        raise OSError("secret words")
+
+    assert desktop.paste_key(unreadable) == desktop.V_KEY
+    assert logged.lines == [("warning", "paste.layout_unread", {"error_type": "OSError"})]
+
+
+def layout_name() -> str:
+    """Return the id of this Mac's current keyboard layout, such as com.apple.keylayout.US."""
+    carbon, core = desktop._layout_libraries()
+    source = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+    try:
+        key = ctypes.c_void_p.in_dll(carbon, "kTISPropertyInputSourceID")
+        return str(objc.objc_object(c_void_p=carbon.TISGetInputSourceProperty(source, key)))
+    finally:
+        core.CFRelease(source)
+
+
+def test_this_macs_layout_is_read_and_its_paste_key_types_v() -> None:
+    typed = desktop.layout_letters()
+    assert set(typed) <= set(desktop.LAYOUT_KEYS)
+    assert sum(len(text) == 1 for text in typed.values()) >= 26
+    code = desktop.paste_key()
+    if any(text.lower() == "v" for text in typed.values()):
+        assert typed[code].lower() == "v"
+    else:
+        assert code == desktop.V_KEY
+    if layout_name() in ("com.apple.keylayout.US", "com.apple.keylayout.ABC"):
+        # With Command held these layouts type plain lower-case letters. Shift or Option would give others.
+        assert (typed[0x09], typed[0x07], code) == ("v", "x", 0x09)
+        assert set("abcdefghijklmnopqrstuvwxyz") <= set(typed.values())
+
+
+def test_a_desktop_made_off_the_main_thread_leaves_the_layout_to_the_main_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read_on: list[bool] = []
+
+    def read() -> dict[int, str]:
+        read_on.append(bool(AppKit.NSThread.isMainThread()))
+        return DVORAK
+
+    paste_key = desktop.PasteKey(read)
+    queued: list[Any] = []
+    monkeypatch.setattr(desktop, "PASTE_KEY", paste_key)
+    monkeypatch.setattr(desktop.runloop, "on_main_queue", queued.append)
+    monkeypatch.setattr(Quartz, "CFNotificationCenterAddObserver", lambda *_args: None)
+    thread = threading.Thread(target=desktop.desktop)
+    thread.start()
+    thread.join()
+    assert (read_on, paste_key.code, len(queued)) == ([], desktop.V_KEY, 1)
+    queued[0]()
+    assert (read_on, paste_key.code) == ([True], 0x2F)
+
+
+def test_the_paste_presses_the_layouts_v_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    paste_key = desktop.PasteKey(lambda: DVORAK)
+    paste_key.refresh()
+    monkeypatch.setattr(desktop, "PASTE_KEY", paste_key)
+    codes = [
+        int(Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode))
+        for event in posted_paste(monkeypatch)
+    ]
+    assert codes == [desktop.COMMAND_KEY, 0x2F, 0x2F, desktop.COMMAND_KEY]
+
+
+def test_the_paste_key_is_looked_up_with_the_desktop_and_again_when_the_layout_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    layout = {0x09: "v"}
+    paste_key = desktop.PasteKey(lambda: layout)
+    watched: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(desktop, "PASTE_KEY", paste_key)
+    monkeypatch.setattr(Quartz, "CFNotificationCenterAddObserver", lambda *args: watched.append(args))
+    desktop.desktop()
+    assert paste_key.code == 0x09
+    layout = DVORAK
+    desktop.desktop()  # A second desktop adds no second observer.
+    (_center, _observer, callback, name, _object, behaviour) = watched[0]
+    assert len(watched) == 1
+    assert (name, behaviour) == (desktop.LAYOUT_CHANGED, Quartz.CFNotificationSuspensionBehaviorDeliverImmediately)
+    paste_key.code = desktop.V_KEY
+    callback(None, None, desktop.LAYOUT_CHANGED, None, None)
+    assert paste_key.code == 0x2F
 
 
 def test_a_refused_tap_watches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

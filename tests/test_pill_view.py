@@ -15,8 +15,8 @@ import Quartz
 
 from secretarybird.indicator import Guarded, Mark, State
 from secretarybird.macos.runloop import use_accessory_policy
+from secretarybird.pill import cards, view
 from secretarybird.pill import shape as pill_logic
-from secretarybird.pill import view
 from secretarybird.pill.shape import HOVER_SIZE, SIZES, SLOW_SIZE, Display, Size
 from secretarybird.pill.view import (
     GLASS,
@@ -388,6 +388,39 @@ def test_while_macos_lists_no_display_the_pill_stays_on_the_last_one_listed() ->
     assert Pill.screen(seam) == main  # ty: ignore[invalid-argument-type]
 
 
+def test_a_pill_made_while_macos_lists_no_display_waits_for_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    main = real_screens()[0]
+    listed: list[Screen] = []
+    monkeypatch.setattr(view, "make_panel", unshown_panel)
+    pill = Pill(screens=lambda: listed, pointer_at=pointer_on_main)
+    try:
+        assert pill.screen() is None
+        assert pill.screen_frame() is None
+        pill.show(State.RECORDING)
+        settled()
+        pill.show(State.REST)  # This raises if the pill failed on the main thread.
+        listed.append(main)
+        pill.set_hover(False)
+        assert pill.screen() == main
+        assert pill.window.frame().origin.y == main[1][1]
+    finally:
+        pill.close()
+
+
+def test_the_front_window_is_unknown_while_macos_lists_no_display(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = SimpleNamespace(processIdentifier=os.getpid)
+    workspace = SimpleNamespace(sharedWorkspace=lambda: SimpleNamespace(frontmostApplication=lambda: app))
+    bounds = {"X": 0.0, "Y": 0.0, "Width": 800.0, "Height": 600.0}
+    monkeypatch.setattr(cards.desktop, "top_window", lambda _pid: {Quartz.kCGWindowBounds: bounds})
+    listed: list[Any] = []
+    monkeypatch.setattr(
+        cards, "AppKit", SimpleNamespace(NSWorkspace=workspace, NSScreen=SimpleNamespace(screens=lambda: listed))
+    )
+    assert cards.front_window() is None
+    listed.append(AppKit.NSScreen.screens()[0])
+    assert cards.front_window() is not None
+
+
 @screen
 @pytest.mark.usefixtures("terminal_app")
 def test_on_screen_the_pill_goes_to_the_pointers_display_when_it_leaves_rest_and_stays_there() -> None:
@@ -405,7 +438,8 @@ def test_on_screen_the_pill_goes_to_the_pointers_display_when_it_leaves_rest_and
         assert pill.screen() == second
         x, y, w, _ = pill.pill_rect()
         assert (x + w / 2, y) == pytest.approx((side_x + 960.0, 40.0 + PILL_BOTTOM_PT), abs=0.5)
-        assert pill.screen_frame()[1] == 0.0  # The hover floor is this display's bottom edge.
+        frame = pill.screen_frame()
+        assert frame is not None and frame[1] == 0.0  # The hover floor is this display's bottom edge.
         pointer[0] = (100.0, 100.0)  # The pointer moves back while recording, and the pill stays.
         spin(0.05)
         assert pill.screen() == second

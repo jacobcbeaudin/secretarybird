@@ -154,7 +154,10 @@ def front_window() -> Rect | None:
     info = desktop.top_window(int(app.processIdentifier()))
     if info is None:
         return None
-    main = AppKit.NSScreen.screens()[0].frame().size.height
+    listed = AppKit.NSScreen.screens()
+    if not listed:  # While displays change, macOS can list none for a moment.
+        return None
+    main = listed[0].frame().size.height
     b = info.get(quartz.kCGWindowBounds)
     return flipped((float(b["X"]), float(b["Y"]), float(b["Width"]), float(b["Height"])), float(main))
 
@@ -240,7 +243,8 @@ class Overlay:
         """Place the card, read the pointer, apply it, and schedule the next read."""
         self._card()
         x, y, pressed = self._pointer()
-        floor = self._pill.screen_frame()[1] + REACH_FLOOR_PT
+        frame = self._pill.screen_frame()
+        floor = (0.0 if frame is None else frame[1]) + REACH_FLOOR_PT
         seen = self.hover.read((x, y), self._pill.pill_rect(), self.card_rect(), pressed=pressed, floor=floor)
         if seen.click == "card":
             self.notice.dismiss()
@@ -276,8 +280,8 @@ class Overlay:
     def _middle(self) -> float:
         return float(self._pill.stage.bounds().size.width / 2)
 
-    def _card_screen(self) -> Screen:
-        """Return the screen of the front app's top window, or the pill's screen if there is none."""
+    def _card_screen(self) -> Screen | None:
+        """Return the screen of the front app's top window, or the pill's screen, or None if no display is listed."""
         front = self._front_window()
         on = None if front is None else screen_of(front, self._pill.screens())
         return self._pill.screen() if on is None else on

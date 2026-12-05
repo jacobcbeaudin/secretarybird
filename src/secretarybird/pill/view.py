@@ -528,15 +528,18 @@ class Pill:
         frame, (w, h) = self.window.frame(), self._motion.size()
         return (float(frame.origin.x + (frame.size.width - w) / 2), float(frame.origin.y + PILL_BOTTOM_PT), w, h)
 
-    def screen(self) -> Screen:
-        """Return the pill's display, or the main display if it is not listed."""
+    def screen(self) -> Screen | None:
+        """Return the pill's display, or the main display if it is not listed, or None if none was ever listed."""
         # While displays change, macOS can list none for a moment, so keep the last list.
         listed = self._listed = self.screens() or self._listed
+        if not listed:
+            return None
         return next((each for each in listed if each[0] == self._on), listed[0])
 
-    def screen_frame(self) -> Rect:
-        """Return the whole frame of the pill's screen."""
-        return self.screen()[0]
+    def screen_frame(self) -> Rect | None:
+        """Return the whole frame of the pill's screen, or None if no display was ever listed."""
+        on = self.screen()
+        return None if on is None else on[0]
 
     def set_hover(self, on: bool) -> None:
         self.hover = on
@@ -666,7 +669,9 @@ class Pill:
     def _place(self, *, active: bool) -> None:
         """Size the window in one step, at the usable bottom centre of the pill's display."""
         w, h = STAGE if active else REST_WINDOW
-        ax, ay, aw, _ = self.screen()[1]
+        if (on := self.screen()) is None:  # The window keeps its frame until a display is listed.
+            return
+        ax, ay, aw, _ = on[1]
         x, y = round(ax + (aw - w) / 2), ay
         frame = self.window.frame()
         if (frame.origin.x, frame.origin.y, frame.size.width, frame.size.height) != (x, y, w, h):

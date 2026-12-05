@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import ctypes
+import functools
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import AppKit
+import objc
 import Quartz
 
 from secretarybird import logs
@@ -20,8 +23,13 @@ TAP_DISABLED = (0xFFFFFFFE, 0xFFFFFFFF)  # kCGEventTapDisabledByTimeout, kCGEven
 REBUILD_ON = (AppKit.NSWorkspaceDidWakeNotification, AppKit.NSWorkspaceSessionDidBecomeActiveNotification)
 RETRY_S = (2.0, 5.0, 15.0, 40.0)  # Delays between retries after a failed rebuild, about a minute in total.
 COMMAND_KEY = 0x37  # kVK_Command
-# kVK_ANSI_V is where V sits on a US layout. The installed PyObjC cannot ask for the current layout.
-V_KEY = 0x09
+V_KEY = 0x09  # kVK_ANSI_V is where V sits on a US layout. It is used when the current layout cannot be read.
+CARBON = "/System/Library/Frameworks/Carbon.framework/Carbon"
+CORE_FOUNDATION = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+LAYOUT_KEYS = range(0x33)  # The key codes of the keys that type characters on ANSI, ISO and JIS keyboards.
+COMMAND_STATE = 0x01  # cmdKey >> 8, which is how UCKeyTranslate takes a held Command key.
+NO_DEAD_KEYS = 0x01  # kUCKeyTranslateNoDeadKeysMask
+LAYOUT_CHANGED = "com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"
 KEY_EVENT_GAP_S = 0.01  # Pause between the paste's four events so slow apps see them in order.
 CONCEALED = "org.nspasteboard.ConcealedType"  # Marks a password manager's copy, which is cleared after it is restored.
 CLIPBOARD_MARKERS = (
@@ -230,6 +238,11 @@ def clipboard_restore(saved: object) -> None:
 
 def desktop() -> Desktop:
     """Return the real `Desktop`. `paste.Clipboard` is the only caller of its clipboard writes."""
+    # The layout may only be read on the main thread, and the paste is posted from the dictation thread.
+    if AppKit.NSThread.isMainThread():
+        logs.guarded("layout", PASTE_KEY.watch)
+    else:
+        runloop.on_main_queue(PASTE_KEY.watch)
     return Desktop(
         frontmost=frontmost,
         accessibility=grants.accessibility_granted,
@@ -245,12 +258,132 @@ def desktop() -> Desktop:
     )
 
 
+@functools.cache
+def _layout_libraries() -> tuple[ctypes.CDLL, ctypes.CDLL]:
+    carbon, core = ctypes.CDLL(CARBON), ctypes.CDLL(CORE_FOUNDATION)
+    pointer = ctypes.c_void_p
+    carbon.TISCopyCurrentKeyboardLayoutInputSource.restype = pointer
+    carbon.TISGetInputSourceProperty.argtypes = (pointer, pointer)
+    carbon.TISGetInputSourceProperty.restype = pointer
+    carbon.LMGetKbdType.restype = ctypes.c_uint8
+    carbon.UCKeyTranslate.argtypes = (
+        pointer,
+        ctypes.c_uint16,
+        ctypes.c_uint16,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.c_ulong,
+        ctypes.POINTER(ctypes.c_ulong),
+        ctypes.POINTER(ctypes.c_uint16),
+    )
+    carbon.UCKeyTranslate.restype = ctypes.c_int32
+    core.CFDataGetBytePtr.argtypes = (pointer,)
+    core.CFDataGetBytePtr.restype = pointer
+    core.CFRelease.argtypes = (pointer,)
+    return carbon, core
+
+
+def layout_letters() -> dict[int, str]:
+    """Return what each key types in the current keyboard layout while Command is held, by key code.
+
+    Call this on the main thread only, because some macOS versions abort the process otherwise.
+    """
+    carbon, core = _layout_libraries()
+    source = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+    if not source:
+        raise OSError("no keyboard layout")
+    try:
+        key = ctypes.c_void_p.in_dll(carbon, "kTISPropertyUnicodeKeyLayoutData")
+        data = carbon.TISGetInputSourceProperty(source, key)
+        if not data:
+            raise OSError("the keyboard layout has no key data")
+        layout, keyboard = core.CFDataGetBytePtr(data), carbon.LMGetKbdType()
+        typed = {}
+        for code in LAYOUT_KEYS:
+            dead, length, text = ctypes.c_uint32(0), ctypes.c_ulong(0), (ctypes.c_uint16 * 4)()
+            status = carbon.UCKeyTranslate(
+                layout,
+                code,
+                0,
+                COMMAND_STATE,
+                keyboard,
+                NO_DEAD_KEYS,
+                ctypes.byref(dead),
+                4,
+                ctypes.byref(length),
+                text,
+            )
+            if status == 0:
+                typed[code] = "".join(chr(unit) for unit in text[: length.value])
+        return typed
+    finally:
+        core.CFRelease(source)
+
+
+def paste_key(read: Callable[[], Mapping[int, str]] = layout_letters) -> int:
+    """Return the key code that types V while Command is held in the current layout, or `V_KEY`. This never raises."""
+    # Apps match Command-V by the character the layout gives the key, so on Dvorak the US position is Command-K.
+    # Layouts such as Russian and "Dvorak - QWERTY Command" type a QWERTY V while Command is held.
+    try:
+        typed = read()
+        if typed.get(V_KEY, "").lower() == "v":
+            return V_KEY
+        return next((code for code in sorted(typed) if typed[code].lower() == "v"), V_KEY)
+    except Exception as error:
+        log.warning("paste.layout_unread", error_type=type(error).__name__)
+        return V_KEY
+
+
+class PasteKey:
+    """Hold the key code of the paste's V. The main thread looks it up and the dictation thread reads it."""
+
+    def __init__(self, read: Callable[[], Mapping[int, str]] = layout_letters) -> None:
+        self.code = V_KEY
+        self._read = read
+        self._watched = False
+
+    def refresh(self) -> None:
+        """Look the key up again. Call this on the main thread."""
+        self.code = paste_key(self._read)
+
+    def watch(self) -> None:
+        """Look the key up now and again whenever the keyboard layout changes. Call this on the main thread."""
+        self.refresh()
+        if self._watched:
+            return
+        self._watched = True
+        # The app is rarely the active one, and macOS holds back a distributed notification from an app that is not
+        # active unless told to deliver it at once.
+        Quartz.CFNotificationCenterAddObserver(
+            Quartz.CFNotificationCenterGetDistributedCenter(),
+            None,
+            _ON_LAYOUT_CHANGED,
+            LAYOUT_CHANGED,
+            None,
+            Quartz.CFNotificationSuspensionBehaviorDeliverImmediately,
+        )
+
+
+PASTE_KEY = PasteKey()
+
+
+def _layout_changed(_center: object, _observer: object, _name: object, _object: object, _info: object) -> None:
+    PASTE_KEY.refresh()
+
+
+# PyObjC only passes on a callback that it has wrapped for this call.
+_ON_LAYOUT_CHANGED: Any = objc.callbackFor(Quartz.CFNotificationCenterAddObserver)(_layout_changed)
+
+
 def post_paste() -> None:
     """Post Command-V from a private event source, so the key tap does not count it."""
     # Set only the Command flag, so a modifier the user is holding does not join the chord.
     source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStatePrivate)
     command = Quartz.kCGEventFlagMaskCommand
-    steps = ((COMMAND_KEY, True, command), (V_KEY, True, command), (V_KEY, False, command), (COMMAND_KEY, False, 0))
+    v_key = PASTE_KEY.code
+    steps = ((COMMAND_KEY, True, command), (v_key, True, command), (v_key, False, command), (COMMAND_KEY, False, 0))
     for n, (code, down, flags) in enumerate(steps):
         event = Quartz.CGEventCreateKeyboardEvent(source, code, down)
         if event is None:

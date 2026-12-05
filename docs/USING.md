@@ -33,6 +33,11 @@ The app only asks for a permission when you click a button on a setup screen or 
   app relaunches itself, at most 3 times in 10 minutes.
 - The log is at `~/Library/Logs/Secretarybird/secretarybird.log`, one JSON object per line.
 
+## Updating
+
+With Homebrew, run `brew upgrade --cask secretarybird`. With the DMG, quit Secretarybird, then replace the app
+in Applications with the new one. Your history and the model stay.
+
 ## Hot keys
 
 These work in any app.
@@ -74,4 +79,9 @@ and shows no card.
   are the keys where V and X sit on a US keyboard.
 - If the Mac sleeps, the input device changes or the audio stream stops during a recording, the dictation
   fails. Its audio is saved and nothing is pasted.
-- Notarization and Developer ID builds haven't been tested yet.
+- English only. The speech model is an English model.
+- Every dictation is saved with its audio. No setting turns the history off yet, and it has no size limit.
+- The app and model take about 3 GB of disk. It uses about 3 GB of memory at rest and more during a long
+  dictation.
+- On many keyboard layouts outside the US, Right Option types characters. Choose another dictation key on the
+  Settings page.

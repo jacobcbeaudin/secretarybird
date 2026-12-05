@@ -628,6 +628,18 @@ def test_the_status_item_shows_the_icon_and_follows_the_phase() -> None:
         bar.remove()
 
 
+def test_a_dictation_in_flight_under_another_phase_turns_off_paste_copy_and_recent() -> None:
+    def enabled(status: Status) -> list[bool]:
+        items = build(snapshot(status=status), NOW)
+        choices = {Choice.PASTE_LAST, Choice.COPY_LAST}
+        lasts = [item for item in items if item.click is not None and item.click.choice in choices]
+        recent = next(item for item in items if item.title == menubar.TITLES[Choice.RECENT])
+        return [item.enabled for item in (*lasts, recent.children[0])]
+
+    assert enabled(Status(Phase.KEY_NOT_HEARD)) == [True] * 3
+    assert enabled(Status(Phase.KEY_NOT_HEARD, in_flight=True)) == [False] * 3
+
+
 @pytest.mark.parametrize(("unread", "words"), [(False, menubar.NO_DICTATION), (True, menubar.NOT_READ)])
 def test_with_nothing_recent_the_last_items_say_whether_the_read_failed(unread: bool, words: str) -> None:
     items = build(snapshot(recent=(), unread=unread), NOW)

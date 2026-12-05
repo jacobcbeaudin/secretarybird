@@ -1091,7 +1091,7 @@ def test_a_dictation_deleted_in_history_is_never_pasted_or_copied_after_nor_afte
 
 
 def test_a_store_that_cannot_be_read_leaves_paste_last_empty_and_the_start_goes_on(rig: Rig) -> None:
-    def broken(_folder: Path, _key: dbkey.Key) -> history.Recent:
+    def broken(_folder: Path, _key: dbkey.Key) -> tuple[history.Recent, list[str]]:
         raise OSError
 
     session = rig.session()
@@ -1105,6 +1105,15 @@ def test_a_store_that_cannot_be_read_leaves_paste_last_empty_and_the_start_goes_
         assert session.recent_unread
     finally:
         stop(session)
+
+
+def test_a_history_read_that_reports_a_problem_marks_the_recent_dictations_unread(rig: Rig) -> None:
+    session = rig.session()
+    session.read_recent(support.TEST_KEY)  # The folder has no history yet, so the read-only open fails.
+    assert (session.recent_unread, session.find_recent(None)) == (True, None)
+    support.history_in(rig.folder)
+    session.read_recent(support.TEST_KEY)
+    assert not session.recent_unread
 
 
 def test_a_hot_key_while_the_history_cannot_open_does_nothing(rig: Rig) -> None:
@@ -1288,6 +1297,9 @@ def test_a_dictation_in_flight_shows_recording_then_transcribing(rig: Rig) -> No
         assert session.menu_status().phase in {Shows.RECORDING, Shows.TRANSCRIBING}
         assert in_model.wait(WAIT_S)
         assert session.menu_status().phase is Shows.TRANSCRIBING
+        session.key_heard(False)  # A lost key tap outranks the dictation, which is still in flight.
+        assert session.menu_status() == menubar.Status(Shows.KEY_NOT_HEARD, "right_option", in_flight=True)
+        session.key_heard(True)
         release.set()
         wait_for(lambda: session.current is None)
         assert session.menu_status().phase is Shows.READY
@@ -1469,6 +1481,7 @@ def test_grants_seen_on_from_two_windows_are_merged_never_replaced(rig: Rig) -> 
     session = rig.session()
     session.remember_seen(("accessibility",))
     session.remember_seen(("microphone",))
+    assert state.load(rig.folder / "state.json").onboarding.seen_on == ("accessibility", "microphone")
     session.remember_seen(("accessibility", "microphone"))
     assert state.load(rig.folder / "state.json").onboarding.seen_on == ("accessibility", "microphone")
 
@@ -1756,6 +1769,7 @@ def test_a_first_run_shows_the_recovery_window_and_presses_wait_until_it_closes(
         assert window.model.key == support.TEST_KEY
         assert session.started is not None
         assert session.started.outcome is dbkey.Outcome.FIRST_RUN
+        assert not session.recent_unread  # The new history is empty, which is not a failed read.
         assert session.gated()
         window.close()
         assert not session.gated()

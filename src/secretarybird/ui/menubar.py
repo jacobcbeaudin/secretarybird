@@ -68,6 +68,7 @@ class Status:
     phase: Phase = Phase.LOADING
     key: str = "right_option"  # The key the running loop listens to.
     paused: bool = False  # Pause can be on whatever phase is shown.
+    in_flight: bool = False  # A dictation can be in flight under a phase that outranks it, such as KEY_NOT_HEARD.
 
 
 STATUS_WORDS = {
@@ -237,7 +238,8 @@ def build(snap: Snapshot, now: datetime) -> tuple[Item, ...]:
     """Build the whole menu in its fixed order."""
     phase = snap.status.phase
     # A request made while in flight, not running or loading would be dropped.
-    runs = phase not in IN_FLIGHT and phase not in {Phase.NOT_RUNNING, Phase.LOADING}
+    in_flight = snap.status.in_flight or phase in IN_FLIGHT
+    runs = not in_flight and phase not in {Phase.NOT_RUNNING, Phase.LOADING}
     last = snap.recent[0] if snap.recent else None
     paused = snap.status.paused
     status = Item(status_words(snap.status), enabled=False, symbol=DOT_SYMBOL, dot=dot_for(phase))

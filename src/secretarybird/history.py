@@ -163,7 +163,7 @@ class Span:
 class Fixed:
     text: str = field(repr=False)
     spans: tuple[Span, ...] = ()
-    skipped: int = 0  # The number of corrections that no longer fit the text.
+    skipped: int = 0  # The number of corrections that could not be applied.
 
 
 def apply(text: str, corrections: Iterable[Correction]) -> Fixed:

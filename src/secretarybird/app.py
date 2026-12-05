@@ -110,11 +110,13 @@ class Running:
     wake: Callable[[], None]
 
 
-def last_dictations(folder: Path, key: dbkey.Key) -> history.Recent:
-    """Return the store of the last N dictations, read from the history. It is empty when the read fails."""
+def last_dictations(folder: Path, key: dbkey.Key) -> tuple[history.Recent, list[str]]:
+    """Return the store of the last N dictations and the problems of the read that filled it.
+
+    The reader returns a failed read as a problem and never raises it, so the caller has to look at the problems.
+    """
     recent = history.Recent()
-    recent.seed(history.Reader(folder, key))  # The History page shows any problem with this read.
-    return recent
+    return recent, recent.seed(history.Reader(folder, key))
 
 
 def loop_clock_s() -> float:
@@ -170,7 +172,7 @@ class Parts:
     restore_window: Callable[[recovery.RestoreModel], Any] = lambda _model: None
     authenticate: Callable[[str, Callable[[Asked], None]], None] = lambda _reason, answer: answer(Asked.DENIED)
     confirm: Callable[[tuple[str, str, str]], bool] = lambda _alert: False
-    last_dictations: Callable[[Path, dbkey.Key], history.Recent] = last_dictations
+    last_dictations: Callable[[Path, dbkey.Key], tuple[history.Recent, list[str]]] = last_dictations
     close_extras: Callable[[], None] = lambda: None
     refresh_menu: Callable[[], None] = lambda: None
     accessibility: Callable[[], bool] = grants.accessibility_granted
@@ -626,8 +628,8 @@ class Session:
     def read_recent(self, key: dbkey.Key) -> None:
         """Load recent dictations. On failure the list stays empty and the menu shows an error."""
         try:
-            self.recent = self.parts.last_dictations(self.parts.folder, key)
-            self.recent_unread = False
+            self.recent, problems = self.parts.last_dictations(self.parts.folder, key)
+            self.recent_unread = bool(problems)  # The History page shows the problems themselves.
         except Exception as error:
             self.recent_unread = True
             log.error("app.error", where="last_dictations", error_type=type(error).__name__)
@@ -761,7 +763,8 @@ class Session:
             (not self.microphone_on, phase.NEEDS_MICROPHONE),
             (not self.accessibility, phase.NEEDS_ACCESSIBILITY),
         )
-        return menubar.Status(next((shown for holds, shown in found if holds), phase.READY), key, self.paused)
+        shown = next((shown for holds, shown in found if holds), phase.READY)
+        return menubar.Status(shown, key, self.paused, in_flight=entry is not None)
 
     def pause(self, on: bool) -> None:
         self.paused = on

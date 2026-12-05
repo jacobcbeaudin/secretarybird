@@ -47,9 +47,10 @@ def test_the_key_shows_in_two_lines_and_copy_says_it_clears() -> None:
     failed = RecoveryModel(KEY, Seen(copies=False).actions())
     failed.copy()
     assert failed.copy_line == recovery.NOT_COPIED
+    assert "by hand" not in recovery.NOT_COPIED  # Copying the selection by hand would skip the concealed copy.
 
 
-def test_i_saved_it_hides_the_key_and_the_last_group_confirms_it_by_the_typing_rules() -> None:
+def test_i_saved_it_hides_the_key_and_the_whole_key_confirms_it_by_the_typing_rules() -> None:
     seen = Seen()
     logged = support.Logged()
     model = RecoveryModel(KEY, seen.actions())
@@ -61,12 +62,24 @@ def test_i_saved_it_hides_the_key_and_the_last_group_confirms_it_by_the_typing_r
     model.show_again()
     assert model.shown_key()
     model.saved_it()
-    typed = KEY.last_group().lower().replace("O", "0")
+    typed = KEY.recovery().lower().replace("o", "0").replace("-", " ")
     assert model.check(f" {typed} ")
     assert seen.confirmed == [dbkey.fingerprint(KEY)]
     assert seen.closed == 1
     assert ("info", "dbkey.confirmed", {}) in logged.lines
     assert KEY.last_group() not in repr(logged.lines)
+
+
+def test_a_saved_copy_with_a_typo_in_one_group_is_not_confirmed_by_its_last_group() -> None:
+    seen = Seen()
+    model = RecoveryModel(KEY, seen.actions())
+    model.saved_it()
+    assert not model.check(KEY.last_group())
+    groups = KEY.recovery().split("-")
+    groups[4] = ("B" if groups[4][0] == "A" else "A") + groups[4][1:]
+    assert not model.check("-".join(groups))
+    assert model.missed
+    assert (seen.confirmed, seen.closed) == ([], 0)
 
 
 def test_a_confirmed_fingerprint_already_shows_done_with_no_check() -> None:
@@ -128,6 +141,7 @@ def test_the_recovery_window_builds_offscreen_out_of_capture_and_forgets_the_key
     assert not window.window.isRestorable()
     assert str(window.key.stringValue()) == "\n".join(KEY.recovery_lines())
     assert not window.key.isEditable()
+    assert not window.key.isSelectable()  # A selectable key could be copied with Cmd-C, outside the concealed copy.
     window.model.saved_it()
     assert all(view.isHidden() for view in window.show_parts)
     assert str(window.key.stringValue()) == ""
@@ -135,6 +149,23 @@ def test_the_recovery_window_builds_offscreen_out_of_capture_and_forgets_the_key
     window.closed()
     assert str(window.key.stringValue()) == ""
     assert not window.shown
+
+
+def test_the_check_field_asks_for_the_whole_key_and_confirm_refuses_the_last_group_alone() -> None:
+    seen = Seen()
+    window = recovery.RecoveryWindow(RecoveryModel(KEY, seen.actions()))
+    window.model.saved_it()
+    assert window.check.isKindOfClass_(AppKit.NSSecureTextField)
+    assert str(window.check.placeholderString()).count("XXXX") == len(KEY.recovery().split("-"))
+    assert "whole" in recovery.CHECK_BODY
+    window.check.setStringValue_(KEY.last_group())
+    window.confirm()
+    assert not window.missed.isHidden()
+    assert str(window.check.stringValue()) == KEY.last_group()  # A miss keeps what was typed.
+    assert (seen.confirmed, seen.closed) == ([], 0)
+    window.check.setStringValue_(KEY.recovery())
+    window.confirm()
+    assert (seen.confirmed, seen.closed) == ([dbkey.fingerprint(KEY)], 1)
 
 
 def test_restore_window_takes_the_key_in_a_secure_field_quits_on_cmd_q_and_forgets_it() -> None:

@@ -29,11 +29,12 @@ SAVE_BODY = (
 KEEP_LINE = "Keep it in a password manager, not in a note on this Mac."
 NOW_LINE = "Do this once, now: it is the only way to open your history on a new Mac."
 COPIED = f"Copied. Clears in {CONCEALED_CLEAR_S:.0f} seconds."
-NOT_COPIED = "It could not be copied. Select the key and copy it by hand."
+NOT_COPIED = "It could not be copied. Try Copy again, or write the key down."
 LATER_TIP = "Until you save it, a lost Keychain means lost history."
 CHECK_HEADING = "Check your copy"
-CHECK_BODY = "Type the last group of the recovery key you saved."
+CHECK_BODY = "Type or paste the whole recovery key from the copy you saved."
 MISSED = "That does not match. Check your saved copy."
+KEY_PLACEHOLDER = "-".join(["XXXX"] * 14)
 RESTORE_HEADING = "Enter your recovery key"
 RESTORE_BODY = (
     "This Mac's Keychain does not have the encryption key for your Secretarybird history. Enter the recovery key "
@@ -110,8 +111,8 @@ class RecoveryModel:
         self.changed()
 
     def check(self, typed: str) -> bool:
-        """Check the typed group against the key's last group."""
-        if dbkey.canonical(typed) != dbkey.canonical(self.key.last_group()):
+        """Check the whole typed key, because the last group alone would pass a copy with a typo elsewhere."""
+        if dbkey.parse(typed) != self.key:
             self.missed = True
             self.changed()
             return False
@@ -238,13 +239,14 @@ class RecoveryWindow:
         self.window = _window(TITLE, self.target)
         self.key = design.label("", Style.BODY)
         _monospaced(self.key)
-        self.key.setSelectable_(True)
+        # A selected key could be copied with Cmd-C as plain text, which syncs to other devices and is never cleared.
+        self.key.setSelectable_(False)
         self.key.setAccessibilityLabel_("Recovery key")
         self.copy_line = design.label("", Style.CALLOUT, secondary=True)
         self.check = AppKit.NSSecureTextField.alloc().init()
         _monospaced(self.check)
-        self.check.setPlaceholderString_("XXXX")
-        self.check.setAccessibilityLabel_("Last group of the recovery key")
+        self.check.setPlaceholderString_(KEY_PLACEHOLDER)
+        self.check.setAccessibilityLabel_("Recovery key from your saved copy")
         self.missed = design.label(MISSED, Style.CALLOUT)
         self.missed.setTextColor_(design.color(design.SIGNAL))
         t = self.target
@@ -292,9 +294,8 @@ class RecoveryWindow:
             self.window.makeFirstResponder_(self.check)
 
     def confirm(self) -> None:
-        if self.model.check(str(self.check.stringValue())):
-            return
-        self.check.setStringValue_("")
+        # A miss keeps the typed key, so one typo doesn't mean typing all 14 groups again.
+        self.model.check(str(self.check.stringValue()))
 
     def close(self) -> None:
         self.window.close()
@@ -310,7 +311,7 @@ class RecoveryWindow:
 
 
 class RestoreWindow:
-    """The restore window, with a field for the recovery key and Restore and Quit buttons."""
+    """The restore window, with a field for the recovery key and Start Over, Quit and Restore buttons."""
 
     def __init__(self, model: RestoreModel) -> None:
         self.model = model
@@ -320,7 +321,7 @@ class RestoreWindow:
         self.window = _window(RESTORE_TITLE, self.target)
         self.field = AppKit.NSSecureTextField.alloc().init()  # Turns on Secure Event Input while the key is typed.
         _monospaced(self.field)
-        self.field.setPlaceholderString_("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX")
+        self.field.setPlaceholderString_(KEY_PLACEHOLDER)
         self.field.setAccessibilityLabel_("Recovery key")
         self.line = design.label("", Style.CALLOUT, wrapping=True)
         self.line.setTextColor_(design.color(design.SIGNAL))

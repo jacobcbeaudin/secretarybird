@@ -517,10 +517,13 @@ def test_each_key_equivalent_reaches_its_action() -> None:
 
 
 def test_after_fires_while_a_menu_tracks() -> None:
+    # AppKit adds the event tracking mode to the common modes when NSApplication is created. The app always has
+    # one; without this, the test passed only when an earlier test had created it.
+    AppKit.NSApplication.sharedApplication()
     fired: list[str] = []
     timers.after(0.01, lambda: fired.append("fired"))
     deadline = time.monotonic() + 1.0
-    while not fired and time.monotonic() < deadline:  # the mode a menu runs the loop in; default-mode timers wait
+    while not fired and time.monotonic() < deadline:  # a menu runs the loop in this mode
         AppKit.NSRunLoop.currentRunLoop().runMode_beforeDate_(
             AppKit.NSEventTrackingRunLoopMode, AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.05)
         )

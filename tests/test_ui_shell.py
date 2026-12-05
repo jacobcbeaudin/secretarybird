@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, override
 
 import AppKit
+import Foundation
 import pytest
 import Quartz
 
@@ -517,9 +518,9 @@ def test_each_key_equivalent_reaches_its_action() -> None:
 
 
 def test_after_fires_while_a_menu_tracks() -> None:
-    # AppKit adds the event tracking mode to the common modes when NSApplication is created. The app always has
-    # one; without this, the test passed only when an earlier test had created it.
-    AppKit.NSApplication.sharedApplication()
+    # In the running app, AppKit adds the event tracking mode to the main run loop's common modes. Tests may have
+    # no NSApplication or window server (as in CI), so add it here the same way.
+    Foundation.CFRunLoopAddCommonMode(Foundation.CFRunLoopGetMain(), AppKit.NSEventTrackingRunLoopMode)
     fired: list[str] = []
     timers.after(0.01, lambda: fired.append("fired"))
     deadline = time.monotonic() + 1.0
@@ -559,6 +560,7 @@ def run_for(seconds: float) -> None:
 AUTOMATIC_OPEN = """
 import json
 import AppKit
+import Foundation
 from secretarybird.macos import runloop
 from tests import support
 from tests.test_ui_shell import CLOSE_LIMIT_S, SCREEN_S, SETTINGS, run_for, stand_in_shell, window_numbers

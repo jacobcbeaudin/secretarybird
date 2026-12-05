@@ -561,6 +561,11 @@ GOLDEN: list[tuple[str, dict[str, Any], str]] = [
         "the clipboard is left empty: the write failed (OSError)",
     ),
     (
+        "clipboard.busy",
+        {"waited_s": 1.0},
+        "the clipboard was not given back: a clipboard call was still running after 1 s",
+    ),
+    (
         "clipboard.count_failed",
         {"error_type": "OSError"},
         "the clipboard's change count could not be read (OSError); it is saved afresh",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -25,6 +26,7 @@ READABLE = frozenset({ACCESS_DEFAULT, ACCESS_ALLOW})  # a never-asked app report
 CONCEALED_CLEAR_S = 90.0  # clear a concealed item this long after, if nothing was copied since
 NS_PER_S = 1_000_000_000
 RESTORED_DIGITS = 1  # `late_ms` to 0.1 ms
+LOCK_WAIT_S = 1.0  # a `restore_now` from another thread waits this long for a stuck clipboard call
 
 
 @dataclass(frozen=True)
@@ -136,7 +138,7 @@ def replaced_note(count: int) -> str:
 
 
 class Clipboard:
-    """The paste, the copy and the one pending restore. Loop thread only, except `restore_now` at a hang exit."""
+    """The paste, the copy and the one pending restore. Loop thread only, except `restore_now` at a hang or quit."""
 
     def __init__(
         self,
@@ -146,6 +148,7 @@ class Clipboard:
     ) -> None:
         self.desktop, self._now, self._shield = desktop, now, shield
         self.pending: Pending | None = None
+        self._lock = threading.RLock()  # `restore_now` may come from another thread
 
     def paste(
         self,
@@ -160,7 +163,8 @@ class Clipboard:
     ) -> Pasted:
         """`on_posted` runs once Cmd+V is posted; it must return at once and not raise."""
         text, replaced = for_the_clipboard(text)
-        pasted = self._paste(text, target, copy_reason, restore_delay_s, on_posted, dictation, lead)
+        with self._lock:
+            pasted = self._paste(text, target, copy_reason, restore_delay_s, on_posted, dictation, lead)
         if not replaced:
             return pasted
         return replace(pasted, reason="; ".join(note for note in (pasted.reason, replaced_note(replaced)) if note))
@@ -168,43 +172,52 @@ class Clipboard:
     def copy(self, text: str) -> bool:
         """An ordinary copy, left on the clipboard; whether it was written."""
         self.restore_now()  # first, so this write is never restored over
-        with self._shield():
+        with self._lock, self._shield():
             _ours, error, _emptied = _write(for_the_clipboard(text)[0], NOT_SAVED, self.desktop, transient=False)
         return not error
 
     def copy_concealed(self, text: str) -> bool:
         """Copy a secret, concealed and cleared after CONCEALED_CLEAR_S; whether it was written."""
         self.restore_now()  # first, so this write is never restored over
-        with self._shield():
-            ours, error, _emptied = _write(text, NOT_SAVED, self.desktop, transient=True)
-        if error:
-            return False
-        due = self._now() + round(CONCEALED_CLEAR_S * NS_PER_S)
-        self.pending = Pending(NOT_SAVED, ours, due, "", concealed=True, stage=Stage.CLEAR)
-        return True
+        with self._lock:
+            with self._shield():
+                ours, error, _emptied = _write(text, NOT_SAVED, self.desktop, transient=True)
+            if error:
+                return False
+            due = self._now() + round(CONCEALED_CLEAR_S * NS_PER_S)
+            self.pending = Pending(NOT_SAVED, ours, due, "", concealed=True, stage=Stage.CLEAR)
+            return True
 
     def due_in(self) -> float | None:
-        if self.pending is None:
-            return None
-        return max(0.0, (self.pending.due_ns - self._now()) / NS_PER_S)
-
-    def poll(self) -> None:
-        pending = self.pending
-        if pending is not None and self._now() >= pending.due_ns:
-            with self._shield():
-                self._settle(pending)
-
-    def restore_now(self) -> None:
-        """Never raises."""
         pending = self.pending
         if pending is None:
+            return None
+        return max(0.0, (pending.due_ns - self._now()) / NS_PER_S)
+
+    def poll(self) -> None:
+        with self._lock:
+            pending = self.pending
+            if pending is not None and self._now() >= pending.due_ns:
+                with self._shield():
+                    self._settle(pending)
+
+    def restore_now(self) -> None:
+        """Never raises; any thread, waiting at most LOCK_WAIT_S for a clipboard call in flight."""
+        if not self._lock.acquire(timeout=LOCK_WAIT_S):
+            log.warning("clipboard.busy", waited_s=LOCK_WAIT_S)
             return
-        with suppress(Exception), self._shield():
-            if pending.stage is not Stage.CLEAR:
-                self._settle(pending)
-            if self.pending is not None:  # no later poll will clear it
-                self._settle(self.pending)
-        self.pending = None
+        try:
+            pending = self.pending
+            if pending is None:
+                return
+            with suppress(Exception), self._shield():
+                if pending.stage is not Stage.CLEAR:
+                    self._settle(pending)
+                if self.pending is not None:  # no later poll will clear it
+                    self._settle(self.pending)
+            self.pending = None
+        finally:
+            self._lock.release()
 
     def _paste(
         self,

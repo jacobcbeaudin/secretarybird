@@ -7,12 +7,13 @@ import itertools
 import json
 import re
 import signal
+import threading
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 import pytest
 
-from secretarybird import logs
+from secretarybird import logs, paste
 from secretarybird.interrupts import Interrupts
 from secretarybird.paste import (
     ACCESS_ALLOW,
@@ -229,6 +230,33 @@ def test_give_back_now_gives_back_at_once_and_never_raises() -> None:
     board.clipboard.restore_now()
     assert board.held == TEXT  # the count could not be read: left as it is
     board.clipboard.restore_now()  # nothing pending: nothing done
+
+
+def test_give_back_now_from_another_thread_waits_for_a_clipboard_call_in_flight_then_gives_up(
+    said: Callable[[], list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logs.configure(Mode.APP)
+    monkeypatch.setattr(paste, "LOCK_WAIT_S", 0.05)
+    board = Board()
+    board.paste()
+    held, release = threading.Event(), threading.Event()
+
+    def stuck() -> None:  # the loop thread, hung inside a clipboard call
+        with board.clipboard._lock:
+            held.set()
+            release.wait()
+
+    thread = threading.Thread(target=stuck)
+    thread.start()
+    held.wait()
+    board.clipboard.restore_now()
+    assert board.held == TEXT  # never raced the call in flight
+    [line] = events(said(), "clipboard.busy")
+    assert line["waited_s"] == 0.05
+    release.set()
+    thread.join()
+    board.clipboard.restore_now()
+    assert board.held == ORIGINAL
 
 
 def test_a_concealed_item_is_given_back_and_cleared_later_if_still_ours() -> None:

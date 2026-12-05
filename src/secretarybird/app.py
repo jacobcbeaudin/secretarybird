@@ -851,7 +851,7 @@ class Session:
                 self.running.close()
         with suppress(Exception):
             self.parts.close_extras()
-        self.before_loop.restore_now()
+        self.before_loop.restore_now(with_loop=True)  # a loop past the quit limit still owes its restore
         entry, saver = self.current, self.saver
         if late and entry is not None and entry.is_dictation and saver is not None:
             entry.fail(f"the app quit before this dictation finished, after {runloop.QUIT_LIMIT_S:.0f} s")

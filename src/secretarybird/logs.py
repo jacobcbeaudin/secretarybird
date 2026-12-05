@@ -190,6 +190,9 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
     "press.ignored_settings": lambda _e: "ignored a press made in Secretarybird's own Settings page",
     "clipboard.restored": restored_line,
     "clipboard.left_empty": left_empty_line,
+    "clipboard.busy": lambda e: (
+        f"the clipboard was not given back: a clipboard call was still running after {e['waited_s']:g} s"
+    ),
     "clipboard.count_failed": lambda e: (
         f"the clipboard's change count could not be read ({e['error_type']}); it is saved afresh"
     ),

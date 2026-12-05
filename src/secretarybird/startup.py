@@ -217,6 +217,7 @@ class PreLoop:
     """The clipboard while no loop runs; the app schedules `settle`, and a quit or hang calls `restore_now`."""
 
     clipboard: paste.Clipboard
+    handed: paste.Clipboard | None = None  # the loop's, from `hand_over`
 
     @classmethod
     def on(cls, desk: paste.Desktop) -> PreLoop:
@@ -235,9 +236,13 @@ class PreLoop:
 
     def hand_over(self, out: Outside) -> None:
         out.clipboard.pending, self.clipboard.pending = self.clipboard.pending, None
+        self.handed = out.clipboard
 
-    def restore_now(self) -> None:
+    def restore_now(self, *, with_loop: bool = False) -> None:
+        """`with_loop` also settles the loop's, whose thread may be stuck: at a quit."""
         self.clipboard.restore_now()
+        if with_loop and self.handed is not None:
+            self.handed.restore_now()
 
 
 def mac_desktop() -> paste.Desktop:

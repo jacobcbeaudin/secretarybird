@@ -888,6 +888,24 @@ def test_a_recovery_copy_while_loading_is_handed_to_the_loop_which_clears_it(rig
     assert rig.clipboard.held == ""  # the loop's `finally` cleared it
 
 
+def test_a_late_quit_gives_back_the_clipboard_the_stuck_loop_still_owes(rig: Rig) -> None:
+    session = rig.session()
+    session.prepare()
+    rig.screen.run_main()  # `begin`: the loop runs
+    before = rig.clipboard.held
+    try:
+        assert session.running is not None
+        clipboard = session.running.out.clipboard
+        pasted = clipboard.paste("the dictated text", EDITOR, copy_reason="", restore_delay_s=3600.0)
+        assert pasted.outcome == "pasted"  # a restore the loop, stuck in the model, never reaches
+        assert rig.clipboard.held == "the dictated text"
+        session.wind_down(late=True)  # the quit limit passed
+        assert rig.clipboard.held == before
+        assert clipboard.pending is None
+    finally:
+        stop(session)
+
+
 def test_two_recovery_copies_with_no_loop_each_last_their_own_90_s(rig: Rig) -> None:
     rig.reads.update(NO_INPUT_MONITORING)
     session = rig.start()

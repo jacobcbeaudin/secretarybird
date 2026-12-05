@@ -52,13 +52,17 @@ For older dictations, use Copy in History or Paste Recent in the menu bar.
 - The text is copied instead of pasted if the front app or its front window changed after you pressed the key,
   the front app can't be identified, Secretarybird is in front, Accessibility is off, or the text was ready
   more than 10 s after the recording ended. The recording ends `release_tail_s` after you release the key.
-- After a paste, your previous clipboard is restored after `restore_delay_s`.
+- After a paste, your previous clipboard is restored after `restore_delay_s`. If you copied something else in
+  the meantime, that is kept instead. If macOS doesn't let Secretarybird read the clipboard, nothing is
+  restored and the dictated text stays on it.
 
 ## Nothing was pasted
 
 Each dictation's line in the log has an `outcome` (`pasted`, `copied`, `empty`, `failed` or `ignored`) and a
-`reason`. A tap or a key chord is `ignored`: it shows no card and doesn't appear in History. A hold shorter
-than 1 s with nothing heard is `empty` and shows no card.
+`reason`. A tap or a key chord is `ignored`: it shows no card and doesn't appear in History. A hold of 0.3 s or
+longer that you release before the microphone delivers any audio is also `ignored` and isn't in History, but
+it shows a card saying the microphone started too late. A hold shorter than 1 s with nothing heard is `empty`
+and shows no card.
 
 ## Known limits
 

@@ -107,7 +107,7 @@ Report a vulnerability privately as described in [SECURITY.md](SECURITY.md).
 
 ## How it fails safely
 
-If anything changes while it transcribes, the text is copied instead of pasted into the wrong place. Each dictation is saved together with its audio in a single transaction. If the disk can't be written, the dictation is kept in memory and retried. If your Mac sleeps or the microphone disconnects, the dictation fails but its audio is kept. The microphone is never left open, and your clipboard always ends up with either its earlier contents or the dictated text. Each of these rules is enforced in a specific place in the code and covered by tests. See [Failure rules](ARCHITECTURE.md#failure-rules).
+If anything changes while it transcribes, the text is copied instead of pasted into the wrong place. Each dictation is saved together with its audio in a single transaction. If the disk can't be written, the dictation is kept in memory and retried. If your Mac sleeps or the microphone disconnects, the dictation fails but its audio is kept. The microphone is never left open. Your clipboard ends up with its earlier contents, the dictated text, or whatever you copied in the meantime. In the rare case that the text can't be written and the earlier contents can't be put back either, the clipboard is left empty and the log says so. Each of these rules is enforced in a specific place in the code and covered by tests. See [Failure rules](ARCHITECTURE.md#failure-rules).
 
 ## FAQ
 

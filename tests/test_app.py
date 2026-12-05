@@ -423,6 +423,22 @@ def test_each_setup_failure_shows_its_line_in_the_windows_banner_and_the_start_s
         held.close()
 
 
+def test_an_unexpected_start_up_error_is_shown_and_logged_by_its_type_never_its_message(rig: Rig) -> None:
+    logs.configure(Mode.APP)
+    session = rig.session()
+
+    def steps() -> None:
+        raise RuntimeError("could not read /Users/someone/notes")
+
+    session.guarded(steps)
+    rig.screen.run_main()
+    assert session.phase is app.Phase.STOPPED
+    assert rig.screen.window.banner is not None
+    assert rig.screen.window.banner.cause == "the start-up failed: RuntimeError"
+    assert not any("someone" in line for line in rig.screen.said)
+    assert any("the start-up failed: RuntimeError" in line for line in rig.screen.said)
+
+
 @pytest.mark.parametrize(
     ("app_path", "writable", "stops"),
     [
@@ -990,7 +1006,7 @@ def test_paste_last_after_a_restart_pastes_the_last_dictation_read_from_the_hist
         stop(first)
     rig.screen.queued.clear()
     rig.clipboard.pasted.clear()
-    second = rig.start()  # The next run reads the store from dictations.jsonl.
+    second = rig.start()  # The next run reads the history from secretarybird.db.
     try:
         assert rig.clipboard is not None
         assert second.find_recent(None) is not None

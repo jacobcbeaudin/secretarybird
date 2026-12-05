@@ -176,6 +176,42 @@ def test_the_default_that_refuses_raises(portaudio: PortAudio) -> None:
         mic(Watch()).open(Cards())
 
 
+def test_a_refusal_names_the_cause_by_its_type_and_never_repeats_portaudios_message(
+    portaudio: PortAudio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    portaudio.refuse = {None}
+    with pytest.raises(MicrophoneError) as refused:
+        mic(Watch()).open(Cards())
+    assert str(refused.value) == "the input stream could not be made (PortAudioError)"
+
+    def not_an_input(*_given: object, **_named: object) -> object:
+        raise ValueError("Not an input device: 'Alex\u2019s AirPods'")  # As sounddevice words it.
+
+    monkeypatch.setattr(microphone.sd, "query_devices", not_an_input)
+    with pytest.raises(MicrophoneError) as refused:
+        mic(Watch()).open(Cards())
+    assert str(refused.value) == "no input device (ValueError)"
+
+
+def test_a_stream_that_does_not_start_is_closed_and_named_by_its_type_only(
+    portaudio: PortAudio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[bool] = []
+
+    class Stalled:
+        def start(self) -> None:
+            raise microphone.sd.PortAudioError("Internal PortAudio error on 'Alex\u2019s AirPods'")
+
+        def close(self) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr(microphone.sd, "InputStream", lambda **_given: Stalled())
+    with pytest.raises(MicrophoneError) as refused:
+        mic(Watch()).open(Cards())
+    assert str(refused.value) == "the input stream did not start (PortAudioError)"
+    assert closed  # The half-open stream is not left behind.
+
+
 def test_portaudio_restarts_between_dictations_only_when_the_watch_saw_a_change(portaudio: PortAudio) -> None:
     watch = Watch()
     microphone_ = mic(watch)

@@ -54,6 +54,7 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
     The loop does one thing at a time.
     """
     out.indicator.show(State.REST)
+    out.presses.attach(out.indicator)  # A key-down during a request can come before the first dictation.
     told_unread = told_unsaved = False
     kept: KeyEvent | None = None
     join: dictation.Join | None = None
@@ -63,8 +64,11 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
             out.check_stop()
             out.clipboard.poll()
             while kept is None and (request := out.next_request()) is not None:
+                # Serving can wait up to 2.5 s for the menu and the modifiers, so a key-down in that time waits too.
+                out.presses.busy(on=True)
                 serve_request(request, out, settings, busy)
                 join = None
+                kept = waiting(out, join)
             if kept is None:
                 refreshed = refresh(out)
                 down = out.next_key(min(IDLE_POLL_S, out.clipboard.due_in() or IDLE_POLL_S))
@@ -75,9 +79,11 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
                 # A key-down before the refresh ended had to wait for it.
                 free_at = refreshed if refreshed is not None and down.t < refreshed else None
             else:
-                down, kept, free_at = kept, None, out.now()
+                down, kept = kept, None
                 if ignored(out):
                     continue
+                refresh(out)  # A device change while the loop was busy leaves PortAudio's device list stale.
+                free_at = out.now()
             out.presses.busy(on=True)
             begun: list[dictation.Entry] = []
             try:
@@ -139,7 +145,7 @@ def ignored(out: dictation.Outside) -> bool:
 
 
 def waiting(out: dictation.Outside, join: dictation.Join | None) -> KeyEvent | None:
-    """Return the key-down that came while busy, if its key is still down.
+    """Return the key-down that came during a dictation or a request, if its key is still down.
 
     Other key-downs are refused, and chords are dropped quietly.
     """

@@ -214,7 +214,8 @@ class Microphone:
             rate = round(float(info["default_samplerate"]))
             name = str(info["name"])
         except (sd.PortAudioError, ValueError, KeyError, TypeError) as error:
-            raise MicrophoneError(f"no input device ({error})") from error
+            # PortAudio's message can name the device, so the reason gives the error's type only.
+            raise MicrophoneError(f"no input device ({type(error).__name__})") from error
         opened_on = audio_devices.default_input_uid() if device is None else None
 
         # A chosen device is used whatever the default is, and losing it shows up as a stall.
@@ -243,13 +244,13 @@ class Microphone:
                 finished_callback=finished,
             )
         except (sd.PortAudioError, ValueError) as error:
-            raise MicrophoneError(str(error)) from error
+            raise MicrophoneError(f"the input stream could not be made ({type(error).__name__})") from error
         recording.close_stream = stream.close
         try:
             stream.start()
         except sd.PortAudioError as error:
             recording.close()
-            raise MicrophoneError(str(error)) from error
+            raise MicrophoneError(f"the input stream did not start ({type(error).__name__})") from error
         self._last, self._last_uid = recording, uid
         return recording
 

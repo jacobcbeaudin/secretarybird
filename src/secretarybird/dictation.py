@@ -46,7 +46,7 @@ SHORTEST_PRESS_S = 0.3  # A shorter press is a tap, not a dictation.
 SLEEP_GAP_S = 1.0  # If the clock that counts sleep gets this far ahead of the one that does not, the Mac slept.
 LIMIT_WHY = "stopped at the"
 UNHEARD_WHY = "the microphone gave no audio before the release"
-LATE_TEXT_S = 10.0  # Text that is ready later than this after the release is copied, never pasted.
+LATE_TEXT_S = 10.0  # Text that is ready later than this after the release tail is copied, never pasted.
 MIC_OPEN_LIMIT_S = 10.0
 MIC_CLOSE_LIMIT_S = 5.0
 CLOSE_THREAD = "microphone close"
@@ -285,6 +285,7 @@ class Join:
     posted_ns: int
     ends_in_word: bool
     typed: bool = False  # Another key was pressed since the paste, so the cursor may have moved.
+    window: int | None = None  # The window pasted into. A click into another window is never seen as a key.
 
     @classmethod
     def after(cls, entry: Entry) -> Join | None:
@@ -292,7 +293,7 @@ class Join:
             return None
         last = entry.pasted.rstrip()[-1:]
         word = bool(last) and (last.isalpha() or unicodedata.category(last).startswith("P"))
-        return cls(entry.app.bundle_id, entry.posted_ns, word)
+        return cls(entry.app.bundle_id, entry.posted_ns, word, window=entry.app.window)
 
     def saw(self, event: KeyEvent) -> None:
         if event.kind is KeyKind.OTHER and event.t >= self.posted_ns:
@@ -301,7 +302,7 @@ class Join:
     def space(self, app: App | None, down_ns: int, text: str) -> str:
         """Return JOIN_SPACE when the new text continues this one, otherwise an empty string."""
         soon = (down_ns - self.posted_ns) / NS_PER_S < JOIN_WINDOW_S
-        same = app is not None and app.bundle_id == self.bundle_id
+        same = app is not None and app.bundle_id == self.bundle_id and app.window == self.window
         fits = self.ends_in_word and text[:1].isalnum()
         return JOIN_SPACE if soon and same and fits and not self.typed else ""
 
@@ -387,12 +388,13 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         ready = out.now()
         entry.span("text", ended_at, ready)
         # Paste into the app that was frontmost at the key-down, or copy the text.
-        paste_text(entry, out, settings, ended_at, ready, why=why, join=join)
+        paste_text(entry, out, settings, ended_at, ready, tail_end=tail_end, why=why, join=join)
     except KeyboardInterrupt:
         entry.stopped = True
         entry.fail("stopped by Ctrl-C, the terminal closing or the app quitting")
         raise
     except MicrophoneError as error:
+        # The text of a MicrophoneError is written by `microphone` and names the cause by its type only.
         entry.fail(f"the microphone could not be opened ({error})", NO_MICROPHONE)
     except Exception as error:
         entry.fail(f"unexpected error: {described(error)}")
@@ -401,10 +403,19 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
 
 
 def paste_text(
-    entry: Entry, out: Outside, settings: Settings, released: int, ready: int, *, why: str, join: Join | None
+    entry: Entry,
+    out: Outside,
+    settings: Settings,
+    released: int,
+    ready: int,
+    *,
+    tail_end: int,
+    why: str,
+    join: Join | None,
 ) -> None:
     """Paste the text, or copy it if it is late, then read the pill's draw stamps."""
-    late = (ready - released) / NS_PER_S > LATE_TEXT_S
+    # The tail is a wait the user chose, so it does not count as lateness.
+    late = (ready - tail_end) / NS_PER_S > LATE_TEXT_S
     pasted = out.clipboard.paste(
         entry.pasted,
         entry.app,
@@ -622,7 +633,7 @@ def ensure_warmed(entry: Entry, warming: Warming, out: Outside) -> None:
     if warming.first is not None:
         entry.span("warm", *warming.first)
     if warming.error is not None:
-        problem = f"the model warm-up failed ({warming.error!r})"
+        problem = f"the model warm-up failed ({described(warming.error)})"
         entry.reason = "; ".join(note for note in (entry.reason, problem) if note)
 
 
@@ -822,7 +833,9 @@ def hung(out: Outside, what: str, limit_s: float, entry: Entry | None = None) ->
 
     def act() -> None:
         try:
-            out.clipboard.restore_now()  # Do this first, because the exit skips every finally block.
+            # Do this first, because the exit skips every finally block. The loop's shield is skipped, because
+            # after a stop it would raise KeyboardInterrupt on this thread and skip the save below.
+            out.clipboard.restore_now(shielded=False)
             if entry is not None:
                 entry.fail(f"{what} did not return within {limit_s:.0f} s")
                 with suppress(Exception):

@@ -278,7 +278,7 @@ class Session:
         except ModelError as error:
             self.fail(startup.Step.MODEL, [f"the model could not be loaded: {error}"])
         except Exception as error:
-            self.fail(startup.Step.STARTUP, [f"the start-up failed: {type(error).__name__}: {error}"])
+            self.fail(startup.Step.STARTUP, [f"the start-up failed: {type(error).__name__}"])
 
     def open_history(self) -> None:
         """Check the place, grants, settings and lock, then open the history."""

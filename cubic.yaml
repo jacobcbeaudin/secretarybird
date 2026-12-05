@@ -121,8 +121,8 @@ reviews:
         pull request description and flag:
         - a description that gives no reason a user or the maintainer would want the change (comment
           on the first changed line);
-        - a new setting where a fixed default would do (every setting is a cost to the user). Flag
-          this even when the setting is the purpose of the change, and say which fixed value would do;
+        - a new setting where a fixed default would do (every setting is a cost to the user). This
+          one is a suggestion: start it with "Optional:" and say which fixed value would do;
         - a new wrapper class or module that only one place uses and that adds no state or behaviour
           of its own;
         - a new dependency the description does not name;

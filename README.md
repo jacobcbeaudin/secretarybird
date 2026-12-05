@@ -123,7 +123,9 @@ If anything changes while it transcribes, the text is copied instead of pasted i
 
 ## Motivation
 
-<!-- To write in your own words: about 5 sentences on why you built Secretarybird and what bothered you about the alternatives. -->
+I'm a machine learning engineer, and I like taking things apart to see how they work. After building [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script and slides into a narrated video, I wanted to go deeper into voice AI, this time on the listening side. Around then my Wispr Flow subscription ran out. A speech model that runs well on a laptop was already available, so I built my own dictation app in place of renewing.
+
+Building it meant working through the parts a subscription hides: running the model on the Mac's GPU, getting text into whatever app is in front, and keeping every recording private. It saves me the subscription, and I use it every day. It's also where I try out new ideas in speech.
 
 ## Build from source
 

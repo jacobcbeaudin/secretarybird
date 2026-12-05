@@ -55,7 +55,7 @@ def test_the_ring_is_absent_at_400_ms_and_comes_after_500_ms() -> None:
     assert not is_slow(RING_DELAY_S - 0.001)
     assert is_slow(RING_DELAY_S)
     assert ring_alpha(0.4, reduce_motion=False) == 0
-    # 600 ms after the grow began, the ring is fully drawn.
+    # 720 ms after the release, the ring is fully drawn.
     assert ring_alpha(0.6 + FADE_S, reduce_motion=False) == 1
 
 

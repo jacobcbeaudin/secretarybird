@@ -453,6 +453,7 @@ class Pill:
         self._starting = False
         self._device = ""  # The microphone's name, which appears only on screen.
         self._watch: Any = None  # The observer for display settings.
+        self._arranged: Any = None  # The observer for the list of displays.
         self._motion = Motion(SIZES[State.REST], clock, lambda: display().reduce_motion)
         self._heights, self._holds = [0.0] * BAR_COUNT, set[str]()
         self._failed: Exception | None = None
@@ -486,6 +487,13 @@ class Pill:
         centre = AppKit.NSWorkspace.sharedWorkspace().notificationCenter()
         self._watch = centre.addObserverForName_object_queue_usingBlock_(
             getattr(AppKit, DISPLAY_CHANGED, DISPLAY_CHANGED),
+            None,
+            AppKit.NSOperationQueue.mainQueue(),
+            lambda _note: self._guard(self._update),
+        )
+        # At rest nothing else runs `_update`, so a pill that found no display would keep its old frame.
+        self._arranged = AppKit.NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+            AppKit.NSApplicationDidChangeScreenParametersNotification,
             None,
             AppKit.NSOperationQueue.mainQueue(),
             lambda _note: self._guard(self._update),
@@ -561,6 +569,9 @@ class Pill:
         if self._watch is not None:
             AppKit.NSWorkspace.sharedWorkspace().notificationCenter().removeObserver_(self._watch)
             self._watch = None
+        if self._arranged is not None:
+            AppKit.NSNotificationCenter.defaultCenter().removeObserver_(self._arranged)
+            self._arranged = None
         self.window.orderOut_(None)
 
     # The methods below run on the main thread.

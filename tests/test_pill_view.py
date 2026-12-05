@@ -407,6 +407,31 @@ def test_a_pill_made_while_macos_lists_no_display_waits_for_one(monkeypatch: pyt
         pill.close()
 
 
+def test_a_resting_pill_takes_its_place_when_macos_lists_a_display_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    main = real_screens()[0]
+    listed: list[Screen] = []
+    monkeypatch.setattr(view, "make_panel", unshown_panel)
+    pill = Pill(screens=lambda: listed, pointer_at=pointer_on_main)
+    centre = AppKit.NSNotificationCenter.defaultCenter()
+    try:
+        before = pill.window.frame()
+        listed.append(main)
+        centre.postNotificationName_object_(AppKit.NSApplicationDidChangeScreenParametersNotification, None)
+        settled()
+        (x, y, w, _), (rest_w, rest_h) = main[1], REST_WINDOW
+        after = pill.window.frame()
+        assert (after.origin.x, after.origin.y) == (round(x + (w - rest_w) / 2), y)
+        assert (after.size.width, after.size.height) == (rest_w, rest_h)
+        assert (after.origin.x, after.origin.y) != (before.origin.x, before.origin.y)
+        pill.close()
+        listed[0] = (main[0], (x + 100, y, w, main[1][3]))
+        centre.postNotificationName_object_(AppKit.NSApplicationDidChangeScreenParametersNotification, None)
+        settled()
+        assert pill.window.frame().origin.x == after.origin.x  # A closed pill no longer hears the change.
+    finally:
+        pill.close()
+
+
 def test_the_front_window_is_unknown_while_macos_lists_no_display(monkeypatch: pytest.MonkeyPatch) -> None:
     app = SimpleNamespace(processIdentifier=os.getpid)
     workspace = SimpleNamespace(sharedWorkspace=lambda: SimpleNamespace(frontmostApplication=lambda: app))

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pytest
 
 from secretarybird import audio_devices, microphone
@@ -216,3 +218,62 @@ def test_a_failed_portaudio_restart_is_logged_once_and_tried_again_each_second_u
     assert portaudio.restarts == 1
     assert microphone_.refresh() is None
     assert said() == ["the input devices changed, but PortAudio did not restart (PortAudioError); it tries again"]
+
+
+def recording_shown_on(indicator: Any) -> microphone.Recording:
+    return microphone.Recording("stand-in", 48_000, 0, lambda: True, lambda: None, indicator=indicator)
+
+
+@dataclass
+class Shown:
+    """Each state shown; a show of Recording waits for `go`, as an audio thread paused there would."""
+
+    states: list[State] = field(default_factory=list)
+    levels: list[float] = field(default_factory=list)
+    showing: threading.Event = field(default_factory=threading.Event)
+    go: threading.Event = field(default_factory=threading.Event)
+
+    def show(self, state: State) -> None:
+        if state is State.RECORDING:
+            self.showing.set()
+            self.go.wait(5.0)
+        self.states.append(state)
+
+    def level(self, value: float) -> None:
+        self.levels.append(value)
+
+    def notice(self, *_args: object) -> None:
+        pass
+
+    def microphone(self, _name: str) -> None:
+        pass
+
+
+def test_a_first_frame_racing_the_release_is_shown_as_recording_before_transcribing() -> None:
+    shown = Shown()
+    recording = recording_shown_on(shown)
+    block = np.full(256, 0.1, dtype=np.float32)
+    audio = threading.Thread(target=recording.feed, args=(block, 1), kwargs={"overflow": False})
+    audio.start()
+    assert shown.showing.wait(5.0)  # the audio thread is in its show of Recording
+    loop = threading.Thread(target=recording.release, args=(lambda: shown.show(State.TRANSCRIBING),))
+    loop.start()
+    loop.join(0.2)
+    assert loop.is_alive()  # the release waits for the first frame's show
+    shown.go.set()
+    audio.join(5.0)
+    loop.join(5.0)
+    assert shown.states == [State.RECORDING, State.TRANSCRIBING]
+    assert recording.phase is microphone.Phase.TAIL
+
+
+def test_a_first_frame_after_the_release_is_kept_but_never_shown() -> None:
+    shown = Shown()
+    recording = recording_shown_on(shown)
+    called: list[bool] = []
+    recording.release(lambda: called.append(True))
+    recording.feed(np.full(256, 0.1, dtype=np.float32), 1, overflow=False)
+    assert (called, shown.states, shown.levels, len(recording.blocks)) == ([], [], [], 1)
+    recording.stop_taking()
+    recording.feed(np.zeros(256, dtype=np.float32), 2, overflow=False)
+    assert len(recording.blocks) == 1  # dropped while the stream closes

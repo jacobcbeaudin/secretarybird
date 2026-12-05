@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -30,6 +32,14 @@ class MicrophoneError(RuntimeError):
     """The input stream could not be opened."""
 
 
+class Phase(StrEnum):
+    """Where a capture is; changed only under its lock, so the pill's calls keep their order."""
+
+    HELD = "held"  # blocks kept and shown
+    TAIL = "tail"  # released: kept, not shown
+    CLOSING = "closing"  # blocks dropped while the stream closes
+
+
 @dataclass
 class Recording:
     """One capture: its blocks and what went wrong with the stream."""
@@ -47,26 +57,40 @@ class Recording:
     timed_out: bool = False  # no first frame within FIRST_FRAME_LIMIT_S
     closed: bool = False
     indicator: Indicator = field(default_factory=NullIndicator)
-    held: bool = True  # off after release: the tail is recorded but not shown
-    taking: bool = True  # off after the tail: blocks while the stream closes are dropped
+    phase: Phase = Phase.HELD
     voiced_ns: int | None = None  # start of the last held block above the voice floor
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def feed(self, block: np.ndarray, t: int, *, overflow: bool) -> None:
-        """Audio thread: append the block; never waits."""
-        if not self.taking:
-            return
-        if self.first_frame_ns is None:
-            self.first_frame_ns = t
-            if self.held:
-                self.indicator.show(State.RECORDING)
-        self.last_frame_ns = t
-        self.overflows += overflow
-        self.blocks.append(block)
-        if self.held:
-            level = voice_level(block)
-            if level > 0:
-                self.voiced_ns = t
-            self.indicator.level(level)
+        """Audio thread: append the block; waits only for a phase change."""
+        level = voice_level(block)
+        with self._lock:
+            if self.phase is Phase.CLOSING:
+                return
+            held = self.phase is Phase.HELD
+            if self.first_frame_ns is None:
+                self.first_frame_ns = t
+                if held:
+                    self.indicator.show(State.RECORDING)
+            self.last_frame_ns = t
+            self.overflows += overflow
+            self.blocks.append(block)
+            if held:
+                if level > 0:
+                    self.voiced_ns = t
+                self.indicator.level(level)
+
+    def release(self, then: Callable[[], None] | None = None) -> None:
+        """Held to tail; `then` runs under the lock if a frame came, so no Recording or level follows it."""
+        with self._lock:
+            self.phase = Phase.TAIL
+            if then is not None and self.first_frame_ns is not None:
+                then()
+
+    def stop_taking(self) -> None:
+        """Drop the blocks that come while the stream closes."""
+        with self._lock:
+            self.phase = Phase.CLOSING
 
     def problem(self, now: int) -> str:
         """Why this capture cannot go on, or "" while it is healthy."""

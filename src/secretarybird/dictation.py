@@ -453,13 +453,15 @@ def hold(
 
 def let_go(end: End, ended_at: int, recording: Recording, out: Outside, settings: Settings) -> int:
     """End the hold; after a release show Transcribing and record the tail. Returns when the tail ended."""
-    recording.held = False
+
+    def transcribing() -> None:
+        out.drawn.arm(Mark.RELEASE)
+        out.indicator.show(State.TRANSCRIBING)
+
+    recording.release(transcribing if end is End.RELEASED else None)
     if end is End.RELEASED:
-        if recording.first_frame_ns is not None:
-            out.drawn.arm(Mark.RELEASE)
-            out.indicator.show(State.TRANSCRIBING)
         out.sleep(max(0.0, settings.release_tail_s - (out.now() - ended_at) / NS_PER_S))
-    recording.taking = False
+    recording.stop_taking()
     return out.now()
 
 

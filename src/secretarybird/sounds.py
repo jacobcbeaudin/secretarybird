@@ -1,4 +1,4 @@
-"""Sound cues for recording start, recording stop, and a result that was not pasted. Off by default."""
+"""Play sound cues when recording starts, when it stops, and when a result was not pasted. Cues are off by default."""
 
 from __future__ import annotations
 
@@ -17,23 +17,23 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-STOP_CUE_MARGIN_S = 0.05  # after the release tail, so the stop cue is never recorded
-DROPPED_NOTICE_S = 10.0  # at most one dropped-press cue per this many seconds
-CUES = ASSETS / "cues"  # made by scripts/make_cues.py
+STOP_CUE_MARGIN_S = 0.05  # Play the stop cue after the release tail, so it is never recorded.
+DROPPED_NOTICE_S = 10.0  # Play at most one dropped-press cue in this many seconds.
+CUES = ASSETS / "cues"  # scripts/make_cues.py makes these files.
 PROBLEM_STATES = frozenset({State.COPIED, State.TROUBLE})
 NOTHING_HEARD = NoticeKind.NOTHING_HEARD
 DROPPED = NoticeKind.DROPPED
 
 
 class Cue(StrEnum):
-    """Each value is its file name without `.caf`."""
+    """List the sound cues. Each value is the cue's file name without `.caf`."""
 
     START = "start"
     STOP = "stop"
     PROBLEM = "problem"
 
 
-WARM = "warm"  # silent, played once at launch
+WARM = "warm"  # A silent cue, played once at launch.
 
 
 class Player(Protocol):
@@ -41,7 +41,7 @@ class Player(Protocol):
 
 
 class Cues:
-    """An `Indicator` wrapper that plays the cue due. All state lives on the main thread."""
+    """Wrap an `Indicator` and play the cue that each change calls for. All state lives on the main thread."""
 
     def __init__(
         self,
@@ -65,7 +65,7 @@ class Cues:
         self._now = now
         self._off = threading.Event()
         self._failing = threading.Lock()
-        self._armed = True  # the next RECORDING is a new dictation
+        self._armed = True  # The next RECORDING starts a new dictation.
         self._problem_shown = False
         self._dropped_at: float | None = None
 
@@ -96,7 +96,7 @@ class Cues:
     def _shown(self, state: State) -> None:
         self._problem_shown = state in PROBLEM_STATES
         if state is State.RECORDING:
-            # the mic would record a cue from the built-in speakers; unknown counts as speakers
+            # The mic would record a cue played from the built-in speakers, and an unknown device counts as speakers.
             if self._armed and self._speakers() is False:
                 self._play(Cue.START)
             self._armed = False
@@ -127,8 +127,8 @@ class Cues:
             return
         try:
             work()
-        except Exception as error:  # a failing cue turns cues off, nothing else
-            with self._failing:  # can fail on the audio and main threads at once
+        except Exception as error:  # A failing cue turns cues off and does nothing else.
+            with self._failing:  # Cues can fail on the audio and main threads at once.
                 first = not self._off.is_set()
                 self._off.set()
             if first:
@@ -136,7 +136,7 @@ class Cues:
 
 
 class SoundError(Exception):
-    """A cue could not be loaded."""
+    """Raised when a cue could not be loaded."""
 
 
 IS_UI_SOUND = audio_devices.four("isui")  # kAudioServicesPropertyIsUISound
@@ -171,7 +171,7 @@ def _core_foundation() -> ctypes.CDLL:
 
 
 def effects_on_speakers() -> bool | None:
-    """Whether the sound-effects device is the built-in speakers; None when unknown."""
+    """Return whether the sound-effects device is the built-in speakers, or None when that is unknown."""
     audio = audio_devices.CoreAudio()
     device = audio.u32(audio_devices.SYSTEM_OBJECT, SYSTEM_OUTPUT)
     transport = None if device in {None, UNKNOWN_OBJECT} else audio.u32(device, audio_devices.TRANSPORT)
@@ -179,7 +179,7 @@ def effects_on_speakers() -> bool | None:
 
 
 class SystemSounds:
-    """Cues as system sounds, so the system sound-effects switch and volume apply."""
+    """Play cues as system sounds, so the system sound-effects switch and volume apply to them."""
 
     def __init__(self, folder: Path = CUES) -> None:
         self._folder = folder
@@ -190,7 +190,7 @@ class SystemSounds:
             self._ids[name] = self._create(self._folder / f"{name}.caf")
 
     def warm(self) -> None:
-        """Pay the first-use cost (about 24 ms for core audio) before the first real cue."""
+        """Pay the first-use cost, about 24 ms for Core Audio, before the first real cue."""
         _toolbox().AudioServicesPlaySystemSound(self._ids[WARM])
         effects_on_speakers()
 
@@ -223,7 +223,7 @@ class SystemSounds:
         status = toolbox.AudioServicesGetProperty(
             IS_UI_SOUND, audio_devices.U32, ctypes.byref(spec), ctypes.byref(size), ctypes.byref(value)
         )
-        if status != 0 or value.value != 1:  # never keep a sound that ignores the sound-effects switch
+        if status != 0 or value.value != 1:  # Never keep a sound that ignores the sound-effects switch.
             toolbox.AudioServicesDisposeSystemSoundID(sound.value)
             raise SoundError(f"{path.name}: isui is {value.value} (status {status}), not 1")
         return sound.value

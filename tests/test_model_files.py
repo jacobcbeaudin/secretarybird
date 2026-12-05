@@ -6,7 +6,7 @@ import stat
 import urllib.error
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 import pytest
 
@@ -34,7 +34,7 @@ MODEL = Manifest("stand-in/parakeet", REVISION, (entry("model.safetensors", WEIG
 
 @dataclass
 class Served:
-    """One GET's answer: the bytes, in reads of `read_bytes`, and where it fails."""
+    """Answer one GET with the bytes, in reads of `read_bytes`, failing at `fail_after` if it is set."""
 
     status: int
     data: bytes
@@ -54,11 +54,11 @@ class Served:
 
 @dataclass
 class Hub:
-    """huggingface.co as the download sees it: Range honoured unless `ignores_range`."""
+    """Stand in for huggingface.co as the download sees it. It honours Range unless `ignores_range` is set."""
 
     files: dict[str, bytes] = field(default_factory=lambda: {"model.safetensors": WEIGHTS, "config.json": CONFIG})
     ignores_range: bool = False
-    drop_after: int | None = None  # bytes of the next GET before the connection drops
+    drop_after: int | None = None  # Bytes the next GET sends before the connection drops.
     asked: list[tuple[str, int]] = field(default_factory=list)
 
     @contextmanager
@@ -139,6 +139,39 @@ def test_a_file_that_does_not_match_its_checksum_is_deleted_and_nothing_is_in_pl
     assert not model_files.installed(where)
 
 
+def test_a_server_that_sends_more_than_the_pinned_size_is_stopped_at_that_size(tmp_path: Path) -> None:
+    where = tmp_path / REVISION
+    sizes: list[int] = []
+    told: list[tuple[int, int]] = []
+
+    class Endless(Served):
+        @override
+        def read(self, size: int) -> bytes:
+            partial = where / "model.safetensors.partial"
+            sizes.append(partial.stat().st_size)
+            assert self.at <= len(WEIGHTS) + 1, "the download read on past the pinned size"
+            self.at += size
+            return b"\x00" * size
+
+    @contextmanager
+    def fetch(_url: str, _start: int) -> Generator[Served]:
+        yield Endless(200, b"")
+
+    with pytest.raises(ChecksumError):
+        model_files.download(where, lambda done, total: told.append((done, total)), fetch=fetch, model=MODEL)
+    assert max(sizes) <= len(WEIGHTS)
+    assert max(done for done, _ in told) <= len(WEIGHTS)
+    assert list(where.iterdir()) == []
+
+
+def test_a_right_prefix_followed_by_more_bytes_is_a_mismatch(tmp_path: Path) -> None:
+    where = tmp_path / REVISION
+    hub = Hub(files={"model.safetensors": WEIGHTS + b"x", "config.json": CONFIG})
+    with pytest.raises(ChecksumError):
+        download(where, hub)
+    assert list(where.iterdir()) == []
+
+
 def test_a_partial_longer_than_its_file_is_started_again(tmp_path: Path) -> None:
     where = tmp_path / REVISION
     where.mkdir()
@@ -194,9 +227,9 @@ def test_the_engine_reads_the_download_once_complete_else_the_users_cache_at_the
         engine.snapshot()
     assert not engine.present()
     cache.mkdir(parents=True)
-    assert engine.snapshot() == cache  # the user's cache
+    assert engine.snapshot() == cache  # The user's cache is used.
     assert asked[-1] == {"repo": engine.REPO, "revision": model_files.MODEL.revision, "local_files_only": True}
     downloaded.mkdir(parents=True)
     (downloaded / model_files.COMPLETE).touch()
-    assert engine.snapshot() == downloaded  # the app's own download wins once complete
-    assert engine.snapshot().name == model_files.MODEL.revision  # the record's model stamp
+    assert engine.snapshot() == downloaded  # The app's own download wins once complete.
+    assert engine.snapshot().name == model_files.MODEL.revision  # The folder name is the record's model stamp.

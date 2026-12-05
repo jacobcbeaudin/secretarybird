@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 _files = support.only_tmp_files
 SENTINEL = "SENTINEL-zebra-quartz"
-SPIN_LIMIT_S = 5.0  # the real writer and worker answer well within this
+SPIN_LIMIT_S = 5.0  # The real writer and worker answer well within this.
 SCREEN_S = 0.5
 
 TERMS = (
@@ -51,12 +51,12 @@ TEXTS = (
 
 
 class SyncWriter:
-    """The writer's `submit`, run at once on the calling thread."""
+    """Stand in for the writer's `submit` by running each job at once on the calling thread."""
 
     def submit(self, job: Callable[[], object], done: Callable[[object], None]) -> None:
         try:
             result = job()
-        except Exception as error:  # as the real writer does
+        except Exception as error:  # The real writer does the same.
             result = error
         done(result)
 
@@ -107,13 +107,13 @@ def test_the_page_reads_the_file_newest_first_with_the_guard_and_the_base_rate(t
     assert {r.term.written: r.guarded for r in model.rows()} == {
         "Linear": True,
         "README": True,
-        "NeMo": True,  # "ne mo" is two ordinary words
+        "NeMo": True,  # "ne mo" is two ordinary words.
         "400 IM": False,
     }
     assert {r.term.written: r.matches for r in model.rows()} == {"Linear": 1, "README": 1, "NeMo": 1, "400 IM": 1}
-    assert model.subtitle() == "4 terms · changes 2 of 4 past dictations"  # the live preview
+    assert model.subtitle() == "4 terms · changes 2 of 4 past dictations"  # The live preview.
     lines = [text for text, _ in model.lines()]
-    assert lines == [FOOTNOTE]  # one footnote: no Held line, no preview line
+    assert lines == [FOOTNOTE]  # One footnote, with no Held line and no preview line.
     assert s.heard == [model.dictionary]
 
 
@@ -121,7 +121,7 @@ def test_matches_counts_each_term_as_allowed_and_the_whole_as_saved() -> None:
     saved = dictionary.check(TERMS)
     counted = matches(saved, TEXTS)
     assert counted.counts == {"400 IM": 1, "NeMo": 1, "README": 1, "Linear": 1}
-    assert counted.would_change == 2  # "former IM" and "Nemo": the held terms change nothing yet
+    assert counted.would_change == 2  # "former IM" and "Nemo". The held terms change nothing yet.
     assert counted.of == len(TEXTS)
     (example,) = counted.examples["README"]
     assert (example.before, example.after) == (TEXTS[1], "Open the README and check the linear ramp.")
@@ -130,12 +130,14 @@ def test_matches_counts_each_term_as_allowed_and_the_whole_as_saved() -> None:
 def test_every_example_shows_and_its_no_names_what_made_the_change() -> None:
     texts = ("The former IM fix.", "Another former IM.", "The linear ramp.", "Nemo again.", "The read me.")
     counted = matches(dictionary.check(TERMS), texts)
-    assert [e.forms for e in counted.examples["400 IM"]] == [("former IM",), ("former IM",)]  # no cap
+    # The examples are not capped.
+    assert [e.forms for e in counted.examples["400 IM"]] == [("former IM",), ("former IM",)]
     assert [e.forms for e in counted.examples["README"]] == [("read me",)]
     (linear,) = counted.examples["Linear"]
-    assert not linear.refusable  # held, so Allow is off already: nothing to take out
+    assert not linear.refusable  # Held, so Allow is already off and there is nothing to take out.
     (nemo,) = counted.examples["NeMo"]
-    assert not nemo.refusable  # casing by the written form of a word that is not ordinary: the term itself
+    # The change is casing by the written form of a word that is not ordinary, so it comes from the term itself.
+    assert not nemo.refusable
     allowed_linear = matches(dictionary.check((Term("Linear", replace_common=True),)), texts).examples["Linear"]
     assert [(e.forms, e.replace_common_off) for e in allowed_linear] == [((), True)]
 
@@ -151,7 +153,7 @@ def test_no_takes_the_form_or_allow_out_of_the_file_and_keeps_its_comments(tmp_p
     text = s.path.read_text()
     assert text.startswith("# mine\n")
     assert dictionary.parse(text).terms == (Term("400 IM", ("four hundred I M",)), Term("Linear"))
-    assert model.examples("400 IM") == ()  # the file is the only state: the count no longer finds it
+    assert model.examples("400 IM") == ()  # The file is the only state, so the count no longer finds it.
     undo, name = s.undos[0]
     assert name == "Not What I Said"
     undo()
@@ -162,12 +164,12 @@ def test_no_takes_the_form_or_allow_out_of_the_file_and_keeps_its_comments(tmp_p
 def test_revert_undoes_only_the_terms_an_edit_touched_and_puts_them_back_in_place() -> None:
     before = dictionary.check(TERMS)
     after = ui_dictionary.remove_all(before, ["NeMo"])
-    since = dictionary.add_term(after, "Pixi")  # another save made meanwhile
+    since = dictionary.add_term(after, "Pixi")  # Another save made in the meantime.
     undone = revert(since, before, after)
     assert [t.written for t in undone.terms] == ["400 IM", "NeMo", "README", "Linear", "Pixi"]
     renamed = ui_dictionary.rename(before, "NeMo", "Nemo2")
     assert [t.written for t in revert(renamed, before, renamed).terms] == [t.written for t in TERMS]
-    assert revert(revert(renamed, before, renamed), renamed, before) == renamed  # Redo
+    assert revert(revert(renamed, before, renamed), renamed, before) == renamed  # Redo.
 
 
 def test_add_rename_sounds_like_and_remove_reach_the_file(tmp_path: Path) -> None:
@@ -188,7 +190,7 @@ def test_add_rename_sounds_like_and_remove_reach_the_file(tmp_path: Path) -> Non
 
 
 def test_with_the_real_writer_a_save_runs_off_the_main_thread_and_answers_on_it(tmp_path: Path) -> None:
-    import threading  # only this test looks at threads
+    import threading  # Only this test looks at threads.
 
     answered: list[Callable[[], None]] = []
     s = stand(tmp_path)
@@ -212,7 +214,7 @@ def test_with_the_real_writer_a_save_runs_off_the_main_thread_and_answers_on_it(
         s.model.writer.close()
     assert seen == ["test-writer"]
     assert dictionary.parse(s.path.read_text()).find("Pixi") is not None
-    assert s.heard[-1].find("Pixi") is not None  # the answer reached the page
+    assert s.heard[-1].find("Pixi") is not None  # The answer reached the page.
 
 
 def test_an_empty_new_row_is_dropped_and_a_refused_edit_says_why_in_the_pages_words(tmp_path: Path) -> None:
@@ -223,11 +225,11 @@ def test_an_empty_new_row_is_dropped_and_a_refused_edit_says_why_in_the_pages_wo
     assert not model.drafting
     model.start_draft()
     assert model.commit_draft("readme") == "Already in the dictionary"
-    assert model.drafting  # the row stays, outlined, until the user fixes it
+    assert model.drafting  # The row stays, outlined, until the user fixes it.
     assert model.rename("NeMo", "") == "Written as is empty"
     too_long = " ".join(["word"] * (dictionary.FIX_MAX_WORDS + 1))
     assert model.set_forms("NeMo", [too_long]) == f"A heard form is longer than {dictionary.FIX_MAX_WORDS} words"
-    assert dictionary.parse(s.path.read_text()) == dictionary.check(TERMS)  # nothing refused was written
+    assert dictionary.parse(s.path.read_text()) == dictionary.check(TERMS)  # Nothing refused was written.
 
 
 def test_a_written_form_that_is_an_ordinary_word_is_held_until_allow(tmp_path: Path) -> None:
@@ -259,7 +261,7 @@ def test_a_file_that_does_not_load_turns_editing_off_and_is_kept_byte_for_byte(t
 def test_a_file_that_breaks_after_it_loaded_refuses_the_save_and_shows_the_last_good_terms(tmp_path: Path) -> None:
     s = stand(tmp_path)
     s.path.write_text("not toml [")
-    assert s.model.remove(["NeMo"]) == ""  # taken on screen, then the save finds the file broken
+    assert s.model.remove(["NeMo"]) == ""  # Taken on screen, then the save finds the file broken.
     assert s.model.state is State.FILE_ERROR
     assert s.model.note.startswith("Not saved: ")
     assert "NeMo" in written(s.model)
@@ -283,10 +285,10 @@ def test_every_page_edit_and_its_undo_keep_the_files_comments(tmp_path: Path) ->
     assert s.model.rename("NeMo", "NeMo 2") == ""
     assert s.model.set_forms("400 IM", ["former IM", "for IM"]) == ""
     assert s.model.remove(["Linear"]) == ""
-    assert s.path.read_text().count("#") == kept - 1  # the removed term's own comment went with it
+    assert s.path.read_text().count("#") == kept - 1  # The removed term's own comment went with it.
     for undo, _name in list(reversed(s.undos)):
         undo()
-    assert s.path.read_text().count("#") == kept - 1  # an undone remove writes the term back without it
+    assert s.path.read_text().count("#") == kept - 1  # An undone remove writes the term back without its comment.
     assert dictionary.parse(s.path.read_text()) == dictionary.check(TERMS)
     assert not any("comments" in line for line, _signal in s.model.lines())
 
@@ -298,7 +300,7 @@ def test_undo_and_redo_go_through_the_file(tmp_path: Path) -> None:
     assert name == "Remove Terms"
     undo()
     assert [t.written for t in dictionary.parse(s.path.read_text()).terms] == [t.written for t in TERMS]
-    redo, _ = s.undos.pop()  # the undo registered its own undo: Redo
+    redo, _ = s.undos.pop()  # The undo registered its own undo, which is Redo.
     redo()
     assert [t.written for t in dictionary.parse(s.path.read_text()).terms] == ["400 IM", "Linear"]
 
@@ -320,7 +322,7 @@ def test_hiding_drops_the_past_texts_and_a_count_that_comes_back_late_is_dropped
     assert model.texts is not None
     late: list[Callable[[], None]] = []
     model.run = lambda job, done: late.append(lambda: done(job()))
-    model.set_replace_common("README", replace_common=True)  # a recount starts and waits
+    model.set_replace_common("README", replace_common=True)  # A recount starts and waits.
     model.close()
     assert (model.texts, model.matches) == (None, None)
     late[0]()
@@ -339,7 +341,7 @@ def test_no_text_reaches_the_log_when_the_read_or_the_save_fails(
     monkeypatch.setattr(model.reader, "dictations", fail)
     model.close()
     model.open()
-    monkeypatch.setattr(model.store, "save", lambda _change, **_kw: fail())  # a failure the job does not expect
+    monkeypatch.setattr(model.store, "save", lambda _change, **_kw: fail())  # A failure the job does not expect.
     model.remove(["NeMo"])
     assert s.log.lines == [
         ("error", "ui.error", {"where": "dictionary.matches", "error_type": "ValueError"}),
@@ -359,7 +361,7 @@ def page_for(s: Stand) -> DictionaryPage:
 
 
 def cell(page: DictionaryPage, column: str, row: int) -> Any:
-    """The control centred in a cell view."""
+    """Return the control centred in a cell view."""
     return page.control_at(page.table.columnWithIdentifier_(column), row)
 
 
@@ -389,7 +391,7 @@ def test_the_table_has_four_columns_and_a_common_word_term_offers_replace_anyway
     replace_common = cell(page, ui_dictionary.COMMON, 1)
     assert (replace_common.title(), replace_common.state()) == ("Replace anyway", AppKit.NSControlStateValueOff)
     assert replace_common.toolTip() == "A common word: replaced only when you allow it."
-    assert not cell(page, ui_dictionary.COMMON, 3).isKindOfClass_(AppKit.NSButton)  # 400 IM: nothing there
+    assert not cell(page, ui_dictionary.COMMON, 3).isKindOfClass_(AppKit.NSButton)  # 400 IM has nothing there.
     assert cell(page, ui_dictionary.MATCHES, 1).title() == "1"
     words = texts_under(page.view())
     assert FOOTNOTE in words
@@ -421,7 +423,7 @@ def test_the_cells_edit_the_model(tmp_path: Path) -> None:
     page.target.replaceCommonClicked_(replace_common)
     assert s.model.dictionary.find("README") == Term("README", ("read me",), replace_common=True)
     field_ = cell(page, ui_dictionary.WRITTEN, 2)
-    field_.setStringValue_("NeMo")  # row 2 is NeMo already: nothing to save
+    field_.setStringValue_("NeMo")  # Row 2 is NeMo already, so there is nothing to save.
     page.target.writtenEdited_(field_)
     field_ = cell(page, ui_dictionary.WRITTEN, 2)
     field_.setStringValue_("README")
@@ -444,11 +446,11 @@ def test_delete_and_the_context_menu_remove_and_cmd_z_puts_back(tmp_path: Path) 
         None,
         "\x7f",
         "\x7f",
-        False,  # not a repeat
+        False,  # Not a repeat.
         ui_dictionary.DELETE_KEYS[0],
     )
     page.table.keyDown_(delete)
-    support.spin(0.01)  # the undo manager groups by run-loop turn: one turn is one Cmd-Z
+    support.spin(0.01)  # The undo manager groups by run-loop turn, so one turn is one Cmd-Z.
     assert written(s.model) == ["README", "NeMo", "400 IM"]
     assert page.table.menu().itemArray()[0].title() == "Remove"
     page.table.selectRowIndexes_byExtendingSelection_(AppKit.NSIndexSet.indexSetWithIndex_(2), False)
@@ -503,7 +505,7 @@ def test_a_file_error_shows_its_line_and_no_cell_is_editable(tmp_path: Path) -> 
     s = stand(tmp_path, text="not toml [")
     page = page_for(s)
     assert any(t.startswith(f"{s.path}: not TOML") for t in texts_under(page.view()))
-    s.model.dictionary = dictionary.check(TERMS)  # as if these were the last good terms before the file broke
+    s.model.dictionary = dictionary.check(TERMS)  # As if these were the last good terms before the file broke.
     page.refresh()
     assert not cell(page, ui_dictionary.WRITTEN, 0).isEditable()
     assert not cell(page, ui_dictionary.HEARD, 0).isEditable()
@@ -557,7 +559,7 @@ def test_a_count_that_beats_the_files_read_waits_for_it(tmp_path: Path) -> None:
     model.writer = QueuedWriter()
     model.close()
     model.state = State.LOADING
-    model.open()  # the count runs at once; the read waits on the writer
+    model.open()  # The count runs at once, and the read waits on the writer.
     assert model.matches is None
     queued.pop()()
     assert model.matches is not None

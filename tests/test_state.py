@@ -42,6 +42,15 @@ def test_an_unknown_key_is_read_past_and_not_written_back(tmp_path: Path) -> Non
     assert "coach_seen" not in json.loads(file.read_text())
 
 
+def test_an_older_file_that_asked_for_a_new_key_loads_and_drops_the_flag_on_the_next_write(tmp_path: Path) -> None:
+    file = tmp_path / "state.json"
+    file.write_text(json.dumps({"rotate_key": True, "confirmed_fingerprint": "0a1b2c3d"}))
+    loaded = state.load(file)
+    assert loaded == State(confirmed_fingerprint="0a1b2c3d")
+    state.change(file, paused=True)
+    assert "rotate_key" not in json.loads(file.read_text())
+
+
 def test_a_wrong_type_falls_back_to_its_default() -> None:
     loaded = state.parse(json.dumps({"paused": "yes", "onboarding": {"done": True, "skipped": [1]}}))
     assert loaded == State(onboarding=Onboarding(done=True))

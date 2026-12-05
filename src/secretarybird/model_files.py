@@ -1,4 +1,7 @@
-"""The speech model's pinned files and the one download. The only module that reaches the network, when asked."""
+"""Describe the speech model's pinned files and download them.
+
+This is the only module that reaches the network, and it does so only when asked.
+"""
 
 from __future__ import annotations
 
@@ -29,13 +32,13 @@ MANIFEST = Path(__file__).parent / "assets" / "model.toml"
 URL = "https://huggingface.co/{repo}/resolve/{revision}/{name}"
 HOST = "huggingface.co"
 MODELS = "models"
-PARTIAL = ".partial"  # kept between tries, so a download resumes
-COMPLETE = "complete"  # written last
+PARTIAL = ".partial"  # Kept between attempts so that a download can resume.
+COMPLETE = "complete"  # This marker file is written last.
 USER_AGENT = "Secretarybird"
 TIMEOUT_S = 30.0
 CHUNK_BYTES = 1 << 20
 PROGRESS_EVERY_BYTES = 16 << 20
-GB = 1_000_000_000  # decimal, as Finder shows sizes
+GB = 1_000_000_000  # Decimal, because Finder shows sizes that way.
 PARTIAL_CONTENT = 206
 OK = 200
 
@@ -84,7 +87,7 @@ def gb(count: int) -> str:
 
 
 class Got(StrEnum):
-    """Where the model stands for this run."""
+    """Describe the state of the model for this run."""
 
     NEEDED = "needed"
     DOWNLOADING = "downloading"
@@ -97,10 +100,10 @@ class Progress:
     got: Got = Got.DONE
     done: int = 0
     total: int = MODEL.total
-    why: str = ""  # FAILED: what stopped it
+    why: str = ""  # For FAILED, what stopped the download.
 
     def words(self) -> str:
-        """1.2 of 2.5 GB"""
+        """Return the progress in words, such as "1.2 of 2.5 GB"."""
         return f"{self.done / GB:.1f} of {gb(self.total)}"
 
 
@@ -109,7 +112,7 @@ class ChecksumError(Exception):
 
 
 class AnswerError(Exception):
-    """The server answered neither 200 nor 206."""
+    """Raised when the server answers with neither 200 nor 206."""
 
     def __init__(self, status: int) -> None:
         super().__init__(status)
@@ -128,7 +131,7 @@ class Response(Protocol):
 
 
 def https(url: str, start: int) -> AbstractContextManager[Response]:
-    """GET `url` from byte `start`, trusting what macOS trusts."""
+    """GET `url` from byte `start`, trusting the certificates that macOS trusts."""
     headers = {"User-Agent": USER_AGENT} | ({"Range": f"bytes={start}-"} if start else {})
     request = urllib.request.Request(url, headers=headers)  # noqa: S310
     context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -137,7 +140,10 @@ def https(url: str, start: int) -> AbstractContextManager[Response]:
 
 
 def describe(error: BaseException) -> str:
-    """What stopped a download, in words the user can act on; never an error's message."""
+    """Describe what stopped a download in words the user can act on.
+
+    Only a ChecksumError's own message is returned, because this module writes it. No other error's message is.
+    """
     if isinstance(error, ChecksumError):
         return str(error)
     if isinstance(error, urllib.error.HTTPError):
@@ -153,7 +159,7 @@ def describe(error: BaseException) -> str:
 
 @dataclass
 class Counter:
-    """Bytes done across the files, told to `progress` now and then."""
+    """Count the bytes done across all files and pass the count to `progress` from time to time."""
 
     total: int
     progress: Callable[[int, int], None]
@@ -195,26 +201,32 @@ def fetched(
     fetch: Callable[[str, int], AbstractContextManager[Response]],
     url: str,
 ) -> None:
-    """One file: resume its partial, hash, check, rename into place. A mismatch deletes the partial."""
+    """Fetch one file by resuming its partial download, hashing and checking it, and renaming it into place.
+
+    A mismatch deletes the partial file, and so does a server that sends more than the file's pinned size.
+    """
     partial = where / (file.name + PARTIAL)
     digest: Digest = hashlib.sha256()
-    have = 0
+    have, surplus = 0, False
     if partial.is_file() and partial.stat().st_size <= file.bytes:
         have = hashed(partial, digest)
     counter.add(have, now=True)
     with open(partial, "r+b" if have else "wb", opener=private_opener) as out:
         if have < file.bytes:
             with fetch(url, have) as response:
-                if response.status == OK and have:  # the whole file, not the rest: start again
+                if response.status == OK and have:
+                    # The server sent the whole file instead of the rest, so start again.
                     counter.add(-have)
                     digest, have = hashlib.sha256(), 0
                     out.truncate(0)
                 elif response.status not in {OK, PARTIAL_CONTENT}:
                     raise AnswerError(response.status)
                 out.seek(have)
-                have += copied(response, out, digest, counter)
+                have += copied(response, out, digest, counter, file.bytes - have)
+                # One more byte than the pinned size is a mismatch, and reading on could fill the disk.
+                surplus = bool(response.read(1))
         flush_to_drive(out)
-    if have != file.bytes or digest.hexdigest() != file.sha256:
+    if surplus or have != file.bytes or digest.hexdigest() != file.sha256:
         partial.unlink()
         raise ChecksumError(f"{file.name} did not match its checksum, so it was deleted: Try Again fetches it again")
     partial.replace(where / file.name)
@@ -222,7 +234,7 @@ def fetched(
 
 
 def hashed(path: Path, digest: Digest) -> int:
-    """Its size."""
+    """Add the file's bytes to `digest` and return the file's size."""
     size = 0
     with path.open("rb") as held:
         while block := held.read(CHUNK_BYTES):
@@ -231,9 +243,10 @@ def hashed(path: Path, digest: Digest) -> int:
     return size
 
 
-def copied(response: Response, out: IO[bytes], digest: Digest, counter: Counter) -> int:
+def copied(response: Response, out: IO[bytes], digest: Digest, counter: Counter, limit: int) -> int:
+    """Copy at most `limit` bytes of the response to `out` and return the count."""
     size = 0
-    while block := response.read(CHUNK_BYTES):
+    while size < limit and (block := response.read(min(CHUNK_BYTES, limit - size))):
         out.write(block)
         digest.update(block)
         size += len(block)
@@ -243,7 +256,7 @@ def copied(response: Response, out: IO[bytes], digest: Digest, counter: Counter)
 
 
 def failed(error: BaseException) -> str:
-    """Log a stopped download by its error type; its line."""
+    """Log a stopped download by its error type and return the line that describes it."""
     why = describe(error)
     log.warning("model.download_failed", error_type=type(error).__name__, why=why)
     return why

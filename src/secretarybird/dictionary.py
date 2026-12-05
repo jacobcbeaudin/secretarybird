@@ -1,4 +1,4 @@
-"""The personal dictionary: exact casing and heard-form fixes to the model's text, kept in dictionary.toml."""
+"""Apply the personal dictionary in dictionary.toml, which fixes casing and misheard words in the model's text."""
 
 from __future__ import annotations
 
@@ -17,25 +17,25 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
 DEFAULT_FILE = Path("~/.config/secretarybird/dictionary.toml").expanduser()
-VERSION = 1  # bump for every new term field: an older reader refuses unknown keys
-FIX_MAX_WORDS = 6  # the longest heard form
-TERM_KEYS = ("written", "heard", "replace_common")  # in the order they are written
+VERSION = 1  # Bump this for every new term field, because an older reader refuses unknown keys.
+FIX_MAX_WORDS = 6  # The longest heard form, in words.
+TERM_KEYS = ("written", "heard", "replace_common")  # In the order they are written to the file.
 TIER_CASING = 1
 TIER_SPOKEN = 2
-JOINED_MAX_WORDS = 4  # "Fast A P I" for "FastAPI"
+JOINED_MAX_WORDS = 4  # The most words joined into one key, as "Fast A P I" joins into "FastAPI".
 CANNOT_KEEP = "this file's layout cannot be edited in place without losing its comments; edit it by hand"
-ORDINARY_WORDS = ASSETS / "wordlist" / "ordinary-words.txt.gz"  # SCOWL size 50, see LICENSE.txt
+ORDINARY_WORDS = ASSETS / "wordlist" / "ordinary-words.txt.gz"  # The SCOWL size 50 list. See LICENSE.txt.
 
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'._]*[A-Za-z0-9]|[A-Za-z0-9]")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class DictionaryError(ValueError):
-    """The file or a change cannot be used; the message names the term's number, never its words."""
+    """Raised when the file or a change cannot be used. The message names the term's number but never its words."""
 
 
 def words(text: str) -> tuple[str, ...]:
-    """The lower-cased words of `text`, as match keys take them."""
+    """Return the lower-cased words of `text`, in the form that match keys use."""
     return tuple(m.group().lower() for m in WORD.finditer(text))
 
 
@@ -45,7 +45,10 @@ def _tidy(text: str) -> str:
 
 @dataclass(frozen=True)
 class Term:
-    """The text pasted, the forms the model writes for it, and the guard's switch."""
+    """A dictionary entry.
+
+    It holds the text to paste, the forms the model writes for it, and whether it may replace common words.
+    """
 
     written: str
     heard: tuple[str, ...] = ()
@@ -58,18 +61,21 @@ def ordinary_words() -> frozenset[str]:
 
 
 def ordinary(run: Iterable[str]) -> bool:
-    """Every word common English or a numeral."""
+    """Return whether every word in `run` is common English or a numeral."""
     known = ordinary_words()
     return all(word in known or word.isdigit() for word in run)
 
 
 def _guarded(term: Term, run: tuple[str, ...]) -> bool:
-    """The guard, for `apply` and `guarded`: a run of common words is never replaced without replace_common."""
+    """Return whether the guard blocks `run` for `term`.
+
+    `apply` and `guarded` use this guard. A run of common words is never replaced unless `replace_common` is set.
+    """
     return not term.replace_common and ordinary(run)
 
 
 def _forms(term: Term) -> tuple[tuple[tuple[str, ...], int], ...]:
-    """The term's match keys and tiers: its written words, each heard form, then its joined form."""
+    """Return the term's match keys and tiers, in order: its written words, each heard form, then its joined form."""
     own = words(term.written)
     return (
         (own, TIER_CASING if len(own) == 1 else TIER_SPOKEN),
@@ -79,20 +85,20 @@ def _forms(term: Term) -> tuple[tuple[tuple[str, ...], int], ...]:
 
 
 def form_of(term: Term, heard: str) -> str | None:
-    """The heard form of `term` that `apply` matched as `heard`; None when its written form did."""
+    """Return the heard form of `term` that `apply` matched as `heard`, or None when the written form matched."""
     run = words(heard)
     keys = (run, ("".join(run),)) if _joined_runs(len(run)) else (run,)
     return next((f for f in term.heard if words(f) in keys), None)
 
 
 def _joined_runs(n: int) -> bool:
-    """Whether `apply` tries `n` words run together as one key."""
+    """Return whether `apply` tries `n` words run together as one key."""
     return 1 < n <= JOINED_MAX_WORDS
 
 
 def _splits_into_ordinary(joined: str) -> bool:
-    """Whether a run of common words that `apply` joins can give `joined` ("read me")."""
-    reach: dict[int, set[int]] = {0: {0}}  # offset reached: piece counts
+    """Return whether `joined` splits into a run of common words that `apply` would join, such as "read me"."""
+    reach: dict[int, set[int]] = {0: {0}}  # Maps each offset reached to the piece counts that reach it.
     for end in range(1, len(joined) + 1):
         counts = {
             n + 1
@@ -110,14 +116,14 @@ def _ordinary_piece(piece: str) -> bool:
 
 
 def guarded(term: Term) -> bool:
-    """Whether the guard, with `replace_common` off, holds some run that `apply` would replace with the term."""
+    """Return whether, with `replace_common` off, the guard blocks some run that `apply` would replace with the term."""
     off = replace(term, replace_common=False)
     return any(_guarded(off, key) or (len(key) == 1 and _splits_into_ordinary(key[0])) for key, _tier in _forms(term))
 
 
 @dataclass(frozen=True)
 class Change:
-    """One replacement `apply` made, with offsets into its input."""
+    """One replacement that `apply` made, with offsets into its input."""
 
     start: int
     end: int
@@ -140,7 +146,7 @@ class _Key:
 
 @dataclass(frozen=True)
 class Dictionary:
-    """The terms, newest last; build one with `check`, `parse` or the helpers."""
+    """An ordered collection of terms, newest last. Build one with `check`, `parse` or the helper functions."""
 
     terms: tuple[Term, ...] = ()
 
@@ -150,7 +156,7 @@ class Dictionary:
         for term in self.terms:
             for key, tier in _forms(term)[:-1]:
                 keys[key] = _Key(term, tier)
-        for term in self.terms:  # joined forms last, so they never take another's key
+        for term in self.terms:  # Add joined forms last so they never take a key that another term uses.
             key, tier = _forms(term)[-1]
             keys.setdefault(key, _Key(term, tier))
         return keys
@@ -184,9 +190,9 @@ def _checked(number: int, term: Term) -> Term:
 
 
 def check(terms: Iterable[Term]) -> Dictionary:
-    """A `Dictionary` of `terms`, tidied; refuses an unusable term or a repeated form."""
+    """Return a `Dictionary` of the tidied `terms`. Raise `DictionaryError` for an unusable term or a repeated form."""
     tidy: list[Term] = []
-    owner: dict[tuple[str, ...], int] = {}  # match key: term number
+    owner: dict[tuple[str, ...], int] = {}  # Maps each match key to the number of the term that owns it.
     for number, raw in enumerate(terms, start=1):
         term = _checked(number, raw)
         if any(words(t.written) == words(term.written) for t in tidy):
@@ -200,7 +206,7 @@ def check(terms: Iterable[Term]) -> Dictionary:
 
 
 def apply(dictionary: Dictionary, text: str) -> Applied:
-    """`text` with the longest matching run at each word replaced by its term."""
+    """Return `text` with the longest matching run at each word replaced by its term."""
     keys = dictionary._keys
     if not keys:
         return Applied(text, ())
@@ -213,7 +219,7 @@ def apply(dictionary: Dictionary, text: str) -> Applied:
         hit: tuple[int, _Key] | None = None
         for n in range(min(dictionary._longest, len(spans) - i), 0, -1):
             if any(text[spans[i + k][1] : spans[i + k + 1][0]].strip(" ") for k in range(n - 1)):
-                continue  # punctuation inside the run
+                continue  # The run has punctuation inside it, so it cannot match.
             run = tuple(lowered[i : i + n])
             key = keys.get(run) or (keys.get(("".join(run),)) if _joined_runs(n) else None)
             if key is not None and not _guarded(key.term, run):
@@ -238,7 +244,10 @@ def would_change(dictionary: Dictionary, texts: Iterable[str]) -> int:
 
 
 def add_term(dictionary: Dictionary, written: str, *, replace_common: bool = False) -> Dictionary:
-    """The dictionary with `written` as a term with no heard forms; `replace_common` only ever ticks the switch."""
+    """Return the dictionary with `written` added as a term with no heard forms.
+
+    For an existing term, `replace_common` can turn the switch on but never turns it off.
+    """
     written = _tidy(written)
     existing = dictionary.find(written)
     if existing is not None:
@@ -251,7 +260,7 @@ def add_term(dictionary: Dictionary, written: str, *, replace_common: bool = Fal
 
 
 def add_heard(dictionary: Dictionary, written: str, heard: str) -> Dictionary:
-    """The dictionary with `heard`, the words the model wrote, as a heard form of `written`."""
+    """Return the dictionary with `heard`, the words the model wrote, added as a heard form of `written`."""
     written, heard = _tidy(written), _tidy(heard)
     if len(words(heard)) > FIX_MAX_WORDS:
         raise DictionaryError(f"a heard form is longer than {FIX_MAX_WORDS} words")
@@ -293,7 +302,7 @@ def _term(number: int, raw: object) -> Term:
 
 
 def parse(text: str) -> Dictionary:
-    """The dictionary in a TOML text; anything unknown or unusable is refused."""
+    """Parse a TOML text into a `Dictionary`. Raise `DictionaryError` for anything unknown or unusable."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -310,7 +319,7 @@ def parse(text: str) -> Dictionary:
 
 
 def _forms_value(forms: Iterable[str]) -> str:
-    """A one-line TOML array."""
+    """Return `forms` as a one-line TOML array."""
     return "[" + ", ".join(json.dumps(f, ensure_ascii=False) for f in forms) + "]"
 
 
@@ -335,7 +344,7 @@ _COMMENT = re.compile(r"^[ \t]*#")
 
 
 def edited(text: str, before: Dictionary, after: Dictionary) -> str | None:
-    """`text` edited in place from `before` to `after`, keeping its comments; None when it cannot be."""
+    """Return `text` edited in place from `before` to `after` with its comments kept, or None if that is impossible."""
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"
@@ -343,12 +352,12 @@ def edited(text: str, before: Dictionary, after: Dictionary) -> str | None:
     if len(heads) != len(before.terms):
         return None
     starts = []
-    for head in heads:  # a block starts at the comments above its header
+    for head in heads:  # A block starts at the comments above its header.
         start = head
         while start > 0 and _COMMENT.match(lines[start - 1]):
             start -= 1
         starts.append(start)
-    tail = len(lines)  # trailing comments stay at the file's end
+    tail = len(lines)  # Trailing comments stay at the end of the file.
     while heads and tail > heads[-1] + 1 and (_COMMENT.match(lines[tail - 1]) or not lines[tail - 1].strip()):
         tail -= 1
     ends = [*starts[1:], tail] if starts else []
@@ -395,7 +404,7 @@ class Saved:
 
 @dataclass
 class DictionaryFile:
-    """The dictionary of one file; the last good one is kept while the file does not load."""
+    """Load and save the dictionary in one file, keeping the last good dictionary while the file does not load."""
 
     path: Path = DEFAULT_FILE
     dictionary: Dictionary = EMPTY
@@ -425,7 +434,10 @@ class DictionaryFile:
         return self.dictionary
 
     def save(self, change: Callable[[Dictionary], Dictionary]) -> Saved:
-        """Apply `change` to the file as it is now, so a hand edit is kept; a file that does not load is left."""
+        """Apply `change` to the file as it is now, so that a hand edit is kept.
+
+        If the file does not load, raise `DictionaryError` and leave the file alone.
+        """
         raw = self._read()
         reloaded = raw != self._seen
         if reloaded:
@@ -445,20 +457,23 @@ class DictionaryFile:
 
 @dataclass
 class Current:
-    """The dictionary each dictation uses, read at the key-down and parsed only when it changed; never raises."""
+    """Provide the dictionary each dictation uses.
+
+    The file is read at key-down and parsed only when it has changed. Reading never raises.
+    """
 
     store: DictionaryFile = field(default_factory=DictionaryFile)
     _told: str | None = None
 
     def read(self) -> tuple[Dictionary, str | None]:
-        """The dictionary in use, and why the file did not load, once."""
+        """Return the dictionary in use, and why the file did not load if that reason is new since the last call."""
         store = self.store
         try:
             raw = store._read()
             if raw != store._seen:
                 store._take(raw)
-                _ = store.dictionary._keys, ordinary_words()  # warm now, not after the model call
-        except Exception as error:  # dictation goes on
+                _ = store.dictionary._keys, ordinary_words()  # Warm the caches now, not after the model call.
+        except Exception as error:  # Dictation continues with the last good dictionary.
             store.error = f"{store.path}: could not be read ({type(error).__name__})"
         new = store.error if store.error != self._told else None
         self._told = store.error

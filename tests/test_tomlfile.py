@@ -51,7 +51,7 @@ def test_one_line_changes_and_the_comments_order_and_blank_lines_stay(tmp_path: 
 
 def test_a_new_key_is_appended_after_the_others(tmp_path: Path) -> None:
     file = tmp_path / "settings.toml"
-    file.write_text("# mine\npill = true")  # no newline at the end
+    file.write_text("# mine\npill = true")  # No newline at the end.
     tomlfile.write(file, {"precision": "bfloat16"}, settings.parse_values)
     assert file.read_text() == '# mine\npill = true\nprecision = "bfloat16"\n'
 
@@ -74,9 +74,9 @@ def test_an_older_checkouts_loader_reads_every_file_the_writer_writes(tmp_path: 
     [
         (True, None, "true"),
         (3, None, "3"),
-        (0.1 + 0.05, 2, "0.15"),  # three 0.05 stepper clicks from 0.0 is 0.15000000000000002
+        (0.1 + 0.05, 2, "0.15"),  # Three 0.05 stepper clicks from 0.0 give 0.15000000000000002.
         (300.0, 0, "300.0"),
-        # device names can hold a curly apostrophe
+        # Device names can contain a curly apostrophe.
         ("Alex’s iPhone Microphone", None, '"Alex’s iPhone Microphone"'),  # noqa: RUF001
         ('a "quoted" \\ name\n\t', None, '"a \\"quoted\\" \\\\ name\\n\\t"'),
         ("bell\x07 and del\x7f", None, '"bell\\u0007 and del\\u007F"'),
@@ -113,9 +113,9 @@ def test_windows_line_endings_stay() -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        'dictation_key = "caps_lock"\n',  # out of range: the loader refuses it
-        "dictation_key = \n",  # not TOML
-        "trigger = 1\n",  # unknown to this version's loader
+        'dictation_key = "caps_lock"\n',  # Out of range, so the loader refuses it.
+        "dictation_key = \n",  # Not TOML.
+        "trigger = 1\n",  # Unknown to this version's loader.
     ],
 )
 def test_a_file_that_does_not_load_is_never_written(tmp_path: Path, text: str) -> None:
@@ -128,7 +128,7 @@ def test_a_file_that_does_not_load_is_never_written(tmp_path: Path, text: str) -
 
 def test_a_form_the_line_edit_cannot_handle_is_refused_and_the_file_kept(tmp_path: Path) -> None:
     file = tmp_path / "settings.toml"
-    file.write_text('"dictation_key" = "right_option"\n')  # a quoted key: the edit appends a second key
+    file.write_text('"dictation_key" = "right_option"\n')  # With a quoted key, the line edit would append a second key.
     with pytest.raises(TomlFileError, match="cannot edit"):
         tomlfile.write(file, {"dictation_key": "fn"}, settings.parse_values)
     assert file.read_text() == '"dictation_key" = "right_option"\n'
@@ -167,7 +167,7 @@ def test_a_hand_edit_between_the_read_and_the_rename_is_kept_and_the_change_made
 
     def parse_and_edit_by_hand(text: str) -> dict[str, Any]:
         calls[0] += 1
-        if calls[0] == 1:  # after the first read: the user saves the file in an editor
+        if calls[0] == 1:  # After the first read, the user saves the file in an editor.
             file.write_text(HAND_WRITTEN.replace("pill = true", 'pill = true\nprecision = "bfloat16"'))
         return settings.parse_values(text)
 
@@ -204,7 +204,7 @@ def test_a_symlink_stays_a_symlink_and_its_target_is_written(tmp_path: Path) -> 
 
 
 class MainQueue:
-    """A stand-in main queue: runs what `on_main` was given when the test says."""
+    """Fake the main queue, running what `on_main` was given when the test says."""
 
     def __init__(self) -> None:
         self.work: list[Callable[[], None]] = []
@@ -234,7 +234,7 @@ def test_the_writer_runs_each_write_on_its_one_worker_and_answers_through_on_mai
     writer.submit(lambda: tomlfile.write(file, {"pill": False}, parse), results.append)
     writer.submit(
         lambda: tomlfile.write(file, {"dictation_key": "trigger"}, parse), results.append
-    )  # out of range: an error
+    )  # Out of range, so the result is an error.
     writer.close()
     main.run()
     assert results[0] is Outcome.WRITTEN

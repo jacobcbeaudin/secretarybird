@@ -16,7 +16,7 @@ COMMIT = "4c59129" + "0" * 33
 
 
 class Git:
-    """A stand-in for subprocess.run that answers rev-parse and status and records each argv."""
+    """Stand in for subprocess.run, answering rev-parse and status and recording each argv."""
 
     def __init__(self, status: str = "", *, fails: bool = False, raises: Exception | None = None) -> None:
         self.status, self.fails, self.raises = status, fails, raises
@@ -32,7 +32,7 @@ class Git:
 
 @pytest.fixture(autouse=True)
 def git_is_there(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """A GIT_PATH that exists, so the stand-in runner is reached."""
+    """Point GIT_PATH at a file that exists, so the stand-in runner is reached."""
     found = tmp_path / "git"
     found.touch()
     monkeypatch.setattr(stamp, "GIT_PATH", found)
@@ -47,7 +47,8 @@ def test_terminal_mode_reads_the_commit_and_whether_tracked_files_changed(git_is
         ["rev-parse", "HEAD"],
         ["status", "--porcelain", "--untracked-files=no"],
     ]
-    assert {argv[0] for argv in clean.calls + dirty.calls} == {str(git_is_there)}  # the real git, never the shim
+    # The real git is called, never the shim.
+    assert {argv[0] for argv in clean.calls + dirty.calls} == {str(git_is_there)}
     assert {argv[2] for argv in clean.calls} == {str(stamp.REPOSITORY)}
 
 
@@ -58,7 +59,7 @@ def test_app_mode_reads_the_commit_once_and_never_the_dirty_flag() -> None:
 
 
 def test_a_release_bundle_gives_the_commit_its_build_wrote_and_never_runs_git_in_app_mode() -> None:
-    no_repo, around = Git(fails=True), Git()  # around: a repository that holds the bundle, such as a dotfiles home
+    no_repo, around = Git(fails=True), Git()  # `around` is a repository that holds the bundle, such as a dotfiles home.
     assert read_version(Mode.APP, "0.1.0", bundled="abc1234", run=no_repo) == Version("abc1234", None, "0.1.0")
     assert read_version(Mode.APP, "0.1.0", bundled="abc1234", run=around) == Version("abc1234", None, "0.1.0")
     assert (no_repo.calls, around.calls) == ([], [])

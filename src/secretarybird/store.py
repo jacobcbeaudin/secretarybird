@@ -1,4 +1,4 @@
-"""The history: one owner-only SQLCipher database; never plaintext on disk, and temp tables stay in memory."""
+"""Keep the history in one owner-only SQLCipher database that is never plaintext on disk, with temp tables in memory."""
 
 from __future__ import annotations
 
@@ -24,24 +24,24 @@ if TYPE_CHECKING:
 
 DATA_FOLDER = Path("~/Library/Application Support/Secretarybird").expanduser()
 DB_FILE = "secretarybird.db"
-SET_ASIDE_PREFIX = "set aside "  # Start Over's folder, then its time
-NEW_SUFFIX = ".new"  # built here, then linked to DB_FILE
+SET_ASIDE_PREFIX = "set aside "  # Start Over's folder name is this prefix followed by its time.
+NEW_SUFFIX = ".new"  # A new history is built under this name, then linked to DB_FILE.
 WAL_SUFFIX = "-wal"
 SHM_SUFFIX = "-shm"
 BUSY_TIMEOUT_S = 5.0
-UNSAVED_LIMIT = 20  # unsaved dictations kept in memory; past it the oldest goes
+UNSAVED_LIMIT = 20  # Unsaved dictations kept in memory. Past this limit the oldest is dropped.
 KEY_HEX = re.compile(r"[0-9a-f]{64}")
-NOT_A_DATABASE = "SQLITE_NOTADB"  # a wrong key or a damaged first page: indistinguishable
+NOT_A_DATABASE = "SQLITE_NOTADB"  # A wrong key and a damaged first page give the same error.
 DISK_FULL = "SQLITE_FULL"
 PRAGMAS = (
-    ("journal_mode", "WAL"),  # readers never block the writer
-    ("synchronous", "FULL"),  # a commit is durable when it returns
-    ("fullfsync", "ON"),  # macOS's fsync leaves data in the drive's cache
+    ("journal_mode", "WAL"),  # Readers never block the writer.
+    ("synchronous", "FULL"),  # A commit is durable when it returns.
+    ("fullfsync", "ON"),  # Needed because macOS's fsync leaves data in the drive's cache.
     ("checkpoint_fullfsync", "ON"),
     ("foreign_keys", "ON"),
-    ("secure_delete", "ON"),  # zero freed bytes, so a deleted dictation's pages hold nothing
-)  # every read-write connection, after the key
-SCHEMA_VERSION = 1  # frozen while released builds hold histories: tests/test_store.py pins SCHEMA's text
+    ("secure_delete", "ON"),  # Zero freed bytes so that a deleted dictation's pages hold nothing.
+)  # Applied to every read-write connection, after the key.
+SCHEMA_VERSION = 1  # Frozen while released builds hold histories. tests/test_store.py pins SCHEMA's text.
 SCHEMA = """
     CREATE TABLE dictations (
         seq    INTEGER PRIMARY KEY,
@@ -62,13 +62,13 @@ SCHEMA = """
         written TEXT NOT NULL,
         CHECK (0 <= start AND start < end)
     ) STRICT;
-"""  # audio last, so a select without it never reads the BLOB's pages
-TEXT_FIELDS = frozenset({"text", "changes", "audio"})  # own columns, never in `record`'s JSON
-SAVE_WAIT_S = 2.0  # then give up, so a quit always ends
+"""  # Audio is the last column, so a select without it never reads the BLOB's pages.
+TEXT_FIELDS = frozenset({"text", "changes", "audio"})  # These have their own columns and are never in `record`'s JSON.
+SAVE_WAIT_S = 2.0  # Give up after this long so that a quit always ends.
 
 type Connection = sqlcipher3.Connection
 Error = cast("type[Exception]", sqlcipher3.Error)
-Refused = cast("type[Exception]", sqlcipher3.IntegrityError)  # a duplicate id, or a CHECK
+Refused = cast("type[Exception]", sqlcipher3.IntegrityError)  # Raised for a duplicate id or a failed CHECK.
 
 
 class Key(Protocol):
@@ -76,7 +76,7 @@ class Key(Protocol):
 
 
 def error_name(error: BaseException) -> str:
-    """SQLite's name for an error (SQLITE_NOTADB), or the exception's type name."""
+    """Return SQLite's name for an error (such as SQLITE_NOTADB), or the exception's type name."""
     return str(getattr(error, "sqlite_errorname", "") or type(error).__name__)
 
 
@@ -89,7 +89,7 @@ def wal_path(folder: Path) -> Path:
 
 
 def set_aside(folder: Path, stamp: str) -> Path:
-    """Move the history's files into a new private folder beside them; never delete one."""
+    """Move the history's files into a new private folder beside them. This never deletes a file."""
     aside = folder / f"{SET_ASIDE_PREFIX}{stamp}"
     make_private_folder(aside)
     moved = 0
@@ -110,7 +110,7 @@ def _hex(key: Key) -> str:
 
 
 def _opened(connection: Connection, hex_key: str, first: tuple[str, ...], then: tuple[str, ...]) -> Connection:
-    """Run the key, `first`, a read that fails for a wrong key, then `then`."""
+    """Run the key, then `first`, then a read that fails for a wrong key, then `then`."""
     try:
         connection.execute(f"PRAGMA key = \"x'{hex_key}'\"")
         for statement in first:
@@ -125,24 +125,25 @@ def _opened(connection: Connection, hex_key: str, first: tuple[str, ...], then: 
 
 
 def connect(folder: Path, key: Key, *, write: bool, new: bool = False) -> Connection:
-    """Open the history with `key`, read-write or read-only; one connection per thread."""
-    hex_key = _hex(key)  # checked: a pragma takes no parameter
+    """Open the history with `key`, read-write or read-only. Use one connection per thread."""
+    hex_key = _hex(key)  # Checked because a pragma cannot take a bound parameter.
     uri = f"file:{quote(str(folder / (DB_FILE + NEW_SUFFIX) if new else db_path(folder)))}"
     if not write:
         return _opened(sqlcipher3.connect(f"{uri}?mode=ro", uri=True, isolation_level=None), hex_key, (), ())
-    folder.chmod(PRIVATE_DIR_MODE)  # an older version may have made it 0755
-    # mode=rw never creates: a missing file is SQLITE_CANTOPEN, never an empty one that any key opens
+    folder.chmod(PRIVATE_DIR_MODE)  # An older version may have made it 0755.
+    # mode=rw never creates a file. A missing file gives SQLITE_CANTOPEN rather than an empty database that any key
+    # opens.
     connection = sqlcipher3.connect(f"{uri}?mode=rw", uri=True, timeout=BUSY_TIMEOUT_S, isolation_level=None)
-    first = ("PRAGMA auto_vacuum = INCREMENTAL",) if new else ()  # before the first page, or never
+    first = ("PRAGMA auto_vacuum = INCREMENTAL",) if new else ()  # This only works before the first page is written.
     return _opened(connection, hex_key, first, tuple(f"PRAGMA {name} = {value}" for name, value in PRAGMAS))
 
 
 class SchemaError(ValueError):
-    """The history's schema is not the one this version reads."""
+    """Raised when the history's schema is not the one this version reads."""
 
 
 def probe(folder: Path, key: Key) -> None:
-    """Raise unless `key` opens the history; read-only, since a failed read-write open rewrites the file."""
+    """Raise unless `key` opens the history. Open it read-only, because a failed read-write open rewrites the file."""
     connection = connect(folder, key, write=False)
     try:
         (version,) = connection.execute("PRAGMA user_version").fetchone()
@@ -157,23 +158,24 @@ def probe(folder: Path, key: Key) -> None:
 
 
 def create(folder: Path, key: Key) -> None:
-    """Build a new history aside, then link it to DB_FILE; never replaces a file there."""
+    """Build a new history under a separate name, then link it to DB_FILE. This never replaces a file there."""
     make_private_folder(folder)
     aside = folder / (DB_FILE + NEW_SUFFIX)
     for leftover in (aside, aside.with_name(aside.name + WAL_SUFFIX), aside.with_name(aside.name + SHM_SUFFIX)):
         leftover.unlink(missing_ok=True)
-    os.close(private_opener(aside, os.O_RDWR | os.O_CREAT))  # owner-only before SQLite opens it; -wal and -shm inherit
+    # Make the file owner-only before SQLite opens it. The -wal and -shm files inherit its mode.
+    os.close(private_opener(aside, os.O_RDWR | os.O_CREAT))
     connection = connect(folder, key, write=True, new=True)
     try:
         connection.executescript(f"BEGIN IMMEDIATE; {SCHEMA}; PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;")
     finally:
-        connection.close()  # the last close checkpoints the WAL into the file and removes it
+        connection.close()  # The last close checkpoints the WAL into the file and removes it.
     os.link(aside, db_path(folder))
     aside.unlink()
 
 
 def clean(value: Any) -> Any:
-    """A value as strict JSON can hold it."""
+    """Return `value` in a form that strict JSON can hold."""
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if value is None or isinstance(value, str | int):
@@ -192,7 +194,7 @@ def _keeps(value: object) -> bool:
 def add_dictation(connection: Connection, record: dict[str, Any], audio: bytes | None) -> None:
     """Write one dictation and its FLAC bytes in one transaction."""
     rest = clean({name: value for name, value in record.items() if name not in TEXT_FIELDS})
-    text = str(record.get("text") or "").encode("utf-8", errors="replace").decode("utf-8")  # a lone surrogate
+    text = str(record.get("text") or "").encode("utf-8", errors="replace").decode("utf-8")  # Replaces a lone surrogate.
     changes = json.dumps(clean(list(record.get("changes") or ())), ensure_ascii=True, allow_nan=False)
     with _transaction(connection):
         connection.execute(
@@ -215,12 +217,12 @@ def _transaction(connection: Connection) -> Generator[None]:
 
 
 class CorrectionError(ValueError):
-    """A correction that cannot be kept; the message never holds the text."""
+    """Raised for a correction that cannot be kept. The message never contains the text."""
 
 
 @dataclass(frozen=True)
 class Correction:
-    """A fix made in History: the dictation, offsets into its model text, and the two texts."""
+    """A fix made in History, with the dictation, offsets into its model text, and the heard and written texts."""
 
     id: str
     start: int
@@ -257,24 +259,24 @@ def add_correction(connection: Connection, fix: Correction) -> None:
 
 
 def delete_dictation(connection: Connection, dictation_id: str) -> bool:
-    """Delete a dictation, its corrections and audio in one transaction; whether it existed."""
+    """Delete a dictation, its corrections and its audio in one transaction. Return whether it existed."""
     with _transaction(connection):
         connection.execute("DELETE FROM corrections WHERE dictation = ?", (dictation_id,))
         found = bool(connection.execute("DELETE FROM dictations WHERE id = ?", (dictation_id,)).rowcount)
-        connection.execute("PRAGMA incremental_vacuum").fetchall()  # the freed pages leave the file
-    connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()  # the deleted rows leave the -wal
+        connection.execute("PRAGMA incremental_vacuum").fetchall()  # Remove the freed pages from the file.
+    connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()  # Remove the deleted rows from the -wal file.
     return found
 
 
 def records(connection: Connection, *, text: bool) -> list[dict[str, Any]]:
-    """Every record, oldest first, with "text" and "changes" when asked; never the audio."""
+    """Return every record, oldest first, with "text" and "changes" when asked. The audio is never included."""
     columns = "id, record, text, changes" if text else "id, record"
     rows = connection.execute(f"SELECT {columns} FROM dictations ORDER BY seq")  # noqa: S608
     return [_record(row, text=text) for row in rows]
 
 
 def newest(connection: Connection) -> Iterator[dict[str, Any]]:
-    """Records with "text" and "changes", newest first, read one row at a time; never the audio."""
+    """Yield records with "text" and "changes", newest first, one row at a time. The audio is never included."""
     for row in connection.execute("SELECT id, record, text, changes FROM dictations ORDER BY seq DESC"):
         yield _record(row, text=True)
 
@@ -292,7 +294,7 @@ def audio(connection: Connection, dictation_id: str) -> bytes | None:
 
 
 def corrections(connection: Connection, ids: Sequence[str] | None = None) -> list[Correction]:
-    """Every correction, or those of `ids`, oldest first."""
+    """Return every correction, or only those for `ids`, oldest first."""
     columns = "SELECT dictation, start, end, heard, written FROM corrections"
     if ids is None:
         rows = connection.execute(f"{columns} ORDER BY seq")
@@ -310,7 +312,10 @@ class Unsaved:
 
 @dataclass
 class Saver:
-    """The loop's writer, from any thread; what it could not save yet stays in memory, never in a file."""
+    """Write dictations for the loop from any thread.
+
+    Dictations that cannot be saved yet stay in memory and are never written to another file.
+    """
 
     folder: Path
     key: Key = field(repr=False)
@@ -318,7 +323,7 @@ class Saver:
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def save(self, record: dict[str, Any], audio: bytes | None) -> BaseException | None:
-        """Save this dictation and every earlier unsaved one; the error that kept any back."""
+        """Save this dictation and every earlier unsaved one. Return the error that held any back, or None."""
         if not self._lock.acquire(timeout=SAVE_WAIT_S):
             return TimeoutError("another save held the history")
         try:
@@ -331,7 +336,7 @@ class Saver:
             self._lock.release()
 
     def _retry(self) -> BaseException | None:
-        """Save what is unsaved, oldest first; one the file can never take is dropped, not retried."""
+        """Save what is unsaved, oldest first. Drop a dictation the database can never accept instead of retrying it."""
         if not self.unsaved:
             return None
         try:
@@ -345,7 +350,7 @@ class Saver:
                 try:
                     add_dictation(connection, first.record, first.audio)
                 except (Refused, KeyError, TypeError, ValueError) as error:
-                    if not _saved(connection, first):  # a hang's save may have written it already
+                    if not _saved(connection, first):  # A save during a hang may have written it already.
                         log.error("history.dropped", dictation=first.record.get("id"), why=type(error).__name__)
                         refused = refused or error
                 except (Error, OSError) as error:
@@ -357,7 +362,7 @@ class Saver:
         return refused
 
     def forget(self, dictation_id: str) -> bool:
-        """Let an unsaved dictation go, so no later retry writes it; whether one was held."""
+        """Forget an unsaved dictation so no later retry writes it. Return whether one was held."""
         if not self._lock.acquire(timeout=SAVE_WAIT_S):
             raise TimeoutError("another save held the history")
         try:
@@ -368,7 +373,7 @@ class Saver:
             self._lock.release()
 
     def close(self) -> int:
-        """One last retry at quit; how many are lost."""
+        """Retry one last time at quit. Return how many dictations are lost."""
         turn = self._lock.acquire(timeout=SAVE_WAIT_S)
         try:
             if turn:

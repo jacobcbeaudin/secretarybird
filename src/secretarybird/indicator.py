@@ -1,4 +1,4 @@
-"""What shows the loop's state; no AppKit here, since the loop imports it."""
+"""Define how the loop's state is shown. This module avoids AppKit because the loop imports it."""
 
 from __future__ import annotations
 
@@ -15,31 +15,32 @@ if TYPE_CHECKING:
 
 class State(StrEnum):
     REST = "rest"
-    STARTING = "starting"  # key down, no first frame yet
+    STARTING = "starting"  # The key is down but no frame has arrived yet.
     RECORDING = "recording"
-    TRANSCRIBING = "transcribing"  # released: saving, the model and the paste
-    COPIED = "copied"  # copied, not pasted
+    TRANSCRIBING = "transcribing"  # The key is released. This covers saving, the model and the paste.
+    COPIED = "copied"  # The text was copied but not pasted.
     TROUBLE = "trouble"
 
 
 class NoticeKind(StrEnum):
-    """A card's kind, for the cues and VoiceOver."""
+    """List the kinds of card. The kind decides a card's cues and what VoiceOver says."""
 
     TROUBLE = "trouble"
     NOTHING_HEARD = "nothing_heard"
-    DROPPED = "dropped"  # a refused key-down or request
-    GRANT = "grant"  # a permission or privacy setting is in the way
+    DROPPED = "dropped"  # A key-down or request was refused.
+    GRANT = "grant"  # A permission or privacy setting is in the way.
     COPIED = "copied"
-    INFO = "info"  # not a problem: the recording limit, a quiet microphone
+    INFO = "info"  # This is not a problem, for example the recording limit or a quiet microphone.
 
 
 class Indicator(Protocol):
-    """Shows the tool's state. Every method is safe from any thread and returns at once."""
+    """Show the tool's state. Every method is safe to call from any thread and returns at once."""
 
     def show(self, state: State) -> None: ...
-    def level(self, value: float) -> None: ...  # 0 to 1, while recording
+    def level(self, value: float) -> None: ...  # The value runs from 0 to 1 while recording.
     def notice(self, title: str, detail: str, kind: NoticeKind = NoticeKind.TROUBLE) -> None: ...
-    def microphone(self, name: str) -> None: ...  # the input recording now, shown only; "" when unknown
+    # Show the input that is recording now, or "" when unknown. This only changes the display.
+    def microphone(self, name: str) -> None: ...
 
 
 class NullIndicator:
@@ -57,7 +58,7 @@ class NullIndicator:
 
 
 class Guarded:
-    """An indicator whose first error is logged once and switches it off."""
+    """Wrap an indicator so that its first error is logged once and switches it off."""
 
     def __init__(self, inner: Indicator) -> None:
         self._inner = inner
@@ -86,7 +87,7 @@ class Guarded:
         try:
             method(*args)
         except Exception as error:
-            with self._lock:  # only the first failing thread logs
+            with self._lock:  # Only the first failing thread logs.
                 first = not self._off.is_set()
                 self._off.set()
             if first:
@@ -94,18 +95,21 @@ class Guarded:
 
 
 class Mark(StrEnum):
-    """The changes whose first draw is timed."""
+    """List the changes whose first draw is timed."""
 
     DOWN = "down"
     RELEASE = "release"
 
 
 def _monotonic_ns() -> int:
-    return time.clock_gettime_ns(time.CLOCK_MONOTONIC)  # the loop's clock
+    return time.clock_gettime_ns(time.CLOCK_MONOTONIC)  # The loop uses this clock.
 
 
 class DrawSlot:
-    """When the pill first drew each armed change, taken once by the loop. Any thread."""
+    """Record when the pill first drew each armed change, for the loop to take once.
+
+    Any thread may call it.
+    """
 
     def __init__(self, clock: Callable[[], int] = _monotonic_ns) -> None:
         self._clock = clock

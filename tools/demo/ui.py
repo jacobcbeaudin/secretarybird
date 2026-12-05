@@ -40,7 +40,7 @@ BEZELS = {"push": "NSBezelStylePush", "glass": "NSBezelStyleGlass"}
 
 
 class SamplePage(Page):
-    """Made-up dictations in a list, a text field above them, and search over them."""
+    """Show made-up dictations in a list, with a text field above them and search over them."""
 
     searchable = True
 
@@ -53,7 +53,7 @@ class SamplePage(Page):
         self._view: Any = None
 
     @override
-    def view(self) -> Any:  # an NSView
+    def view(self) -> Any:  # Returns an NSView.
         if self._view is not None:
             return self._view
         self.field = AppKit.NSTextField.textFieldWithString_("")
@@ -120,7 +120,7 @@ PAGES: dict[str, Callable[[Path], PageFactory]] = {
 def factory_for(name: str, folder: Path) -> tuple[str, PageFactory]:
     if name == SAMPLE:
         return SAMPLE_SLOT, lambda _shell: SamplePage()
-    ui_shell.ShellModel.slot(name)  # fails on an unknown page, naming the pages
+    ui_shell.ShellModel.slot(name)  # Fails on an unknown page and names the known pages.
     return name, PAGES[name](folder)
 
 
@@ -139,13 +139,13 @@ def make_shell(name: str, folder: Path, ended: Callable[[], None] = lambda: None
     return shell, slot
 
 
-def size_of(view: Any) -> list[float]:  # an NSView
+def size_of(view: Any) -> list[float]:  # `view` is an NSView.
     size = view.fittingSize()
     return [round(float(size.width), 1), round(float(size.height), 1)]
 
 
 def control_sizes() -> dict[str, Any]:
-    """A button's fitting size and alignment insets' height, per size and bezel."""
+    """Return a button's fitting size and the height of its alignment insets, for each size and bezel."""
     out: dict[str, Any] = {}
     for bezel, bezel_name in BEZELS.items():
         for size, size_name in CONTROL_SIZES.items():
@@ -163,7 +163,7 @@ def control_sizes() -> dict[str, Any]:
 
 
 def measure(shell: Shell) -> dict[str, Any]:
-    """The shell's sizes after a layout, off screen."""
+    """Return the shell's sizes after a layout, off screen."""
     window = shell.window
     window.contentView().layoutSubtreeIfNeeded()
     frame, layout = window.frame(), window.contentLayoutRect()
@@ -225,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--self-test", type=Path, metavar="OUT.json", help="measure without showing, write OUT.json")
     args = parser.parse_args(argv)
     if runloop.own_app_path() is None:
-        runloop.use_accessory_policy()  # no Dock icon
+        runloop.use_accessory_policy()  # Run with no Dock icon.
     else:
         AppKit.NSApplication.sharedApplication()
     if args.self_test is not None:

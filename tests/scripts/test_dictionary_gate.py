@@ -1,4 +1,4 @@
-"""scripts/dictionary_gate.py: the counts, the verdict, the history read, and never a text on any line."""
+"""Test the counts, verdict and history read of scripts/dictionary_gate.py, and that no line prints a text."""
 
 from __future__ import annotations
 
@@ -19,10 +19,11 @@ from tests.support import FakeKeychain
 if TYPE_CHECKING:
     from pathlib import Path
 
-RATE = 44_100  # not 16 kHz: the gate resamples as a dictation does
+RATE = 44_100  # This is not 16 kHz, so the gate must resample as a dictation does.
 SAID = {
     "t0.wav": ("Today I swam the former IM in five minutes.", "400 IM"),
-    "t1.flac": ("Run pie test on the module.", "pytest"),  # held: "pie test" is ordinary words
+    # The dictionary holds this edit back because "pie test" is ordinary words.
+    "t1.flac": ("Run pie test on the module.", "pytest"),
     "c0.wav": ("The former manager left in June.", ""),
     "c1.wav": ("I am going to the store after lunch.", ""),
 }
@@ -31,12 +32,12 @@ PAST = "We ship the former IM fix after lunch."
 
 @pytest.fixture(autouse=True)
 def no_latency_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Wall-clock latency fails under load; test_dictionary's speed test covers it."""
+    """Turn off the latency verdict, which fails under load. test_dictionary's speed test covers latency."""
     monkeypatch.setattr(dictionary_gate, "GATE_P90_MS", math.inf)
 
 
 def setup(tmp_path: Path, terms: list[Term]) -> list[str]:
-    """Write the recordings, TSV, dictionary and a one-dictation history; the gate's arguments."""
+    """Write the recordings, TSV, dictionary and a one-dictation history, and return the gate's arguments."""
     folder = tmp_path / "recordings"
     folder.mkdir()
     for n, name in enumerate(SAID):
@@ -47,7 +48,8 @@ def setup(tmp_path: Path, terms: list[Term]) -> list[str]:
     return [str(folder), str(tmp_path / "terms.tsv"), "--dictionary", str(tmp_path / "dictionary.toml")]
 
 
-def stand_in_model(samples: np.ndarray) -> str:  # each recording's text, by its length
+# Return each recording's text, picked by the recording's length.
+def stand_in_model(samples: np.ndarray) -> str:
     return list(SAID.values())[round(len(samples) / 1600) - 1][0]
 
 
@@ -83,7 +85,7 @@ def test_a_stall_in_apply_never_fails_the_gate_under_test(
     apply = dictionary.apply
 
     def stalled(terms: dictionary.Dictionary, text: str) -> dictionary.Applied:
-        time.sleep(0.01)  # a scheduler stall, as under load
+        time.sleep(0.01)  # Simulate a scheduler stall, as under load.
         return apply(terms, text)
 
     monkeypatch.setattr(dictionary, "apply", stalled)

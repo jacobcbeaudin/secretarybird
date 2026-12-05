@@ -36,7 +36,7 @@ FIX = Correction("d-1", START, START + len("former IM"), "former IM", "400 IM")
 
 
 def flac(seconds: float, seed: int) -> tuple[bytes, np.ndarray]:
-    """FLAC bytes of seeded noise, 16 kHz and 16-bit, and the samples they decode to."""
+    """Return FLAC bytes of seeded noise at 16 kHz and 16-bit, and the samples they decode to."""
     samples = np.random.default_rng(seed).uniform(-0.5, 0.5, round(seconds * RATE)).astype(np.float32)
     buffer = io.BytesIO()
     sf.write(buffer, samples, RATE, subtype=FLAC_SUBTYPE, format="FLAC")
@@ -79,7 +79,7 @@ def seeded_record(rng: random.Random, number: int) -> dict[str, Any]:
 
 def test_a_dictation_and_its_audio_read_back_field_for_field_and_byte_for_byte(tmp_path: Path) -> None:
     db = made(tmp_path)
-    rng = random.Random(7)  # reproducible, not a secret
+    rng = random.Random(7)  # Seeded so it is reproducible. It is not a secret.
     sounds = [(None, None), flac(0.1, 1), flac(3.0, 2), flac(300.0, 3)]
     kept = []
     for number in range(200):
@@ -93,7 +93,7 @@ def test_a_dictation_and_its_audio_read_back_field_for_field_and_byte_for_byte(t
         assert store.audio(db, item["id"]) == data
         if data is not None and samples is not None:
             decoded, _ = sf.read(io.BytesIO(store.audio(db, item["id"]) or b""), dtype="float32")
-            assert np.array_equal(decoded, samples)  # the model hears what is stored
+            assert np.array_equal(decoded, samples)  # The model hears exactly what is stored.
 
 
 def test_a_record_never_holds_its_text_changes_or_audio_and_a_reader_without_text_gets_none(tmp_path: Path) -> None:
@@ -116,7 +116,7 @@ def test_a_record_never_holds_its_text_changes_or_audio_and_a_reader_without_tex
 def test_create_makes_the_one_schema_with_incremental_vacuum_and_a_probe_refuses_any_other(tmp_path: Path) -> None:
     db = made(tmp_path)
     assert db.execute("PRAGMA user_version").fetchone() == (store.SCHEMA_VERSION,)
-    assert db.execute("PRAGMA auto_vacuum").fetchone() == (2,)  # incremental
+    assert db.execute("PRAGMA auto_vacuum").fetchone() == (2,)  # 2 means incremental.
     store.probe(tmp_path, KEY)
     db.execute(f"PRAGMA user_version = {store.SCHEMA_VERSION + 1}")
     db.close()
@@ -133,14 +133,16 @@ def test_start_over_sets_the_history_aside_whole_and_never_deletes_it(tmp_path: 
     assert {p.name: p.read_bytes() for p in aside.iterdir()} == before
     assert not [p for p in tmp_path.iterdir() if p.name.startswith(store.DB_FILE)]
     assert stat.S_IMODE(aside.stat().st_mode) == 0o700
-    store.probe(aside, KEY)  # it still opens with its own key
+    store.probe(aside, KEY)  # The set-aside history still opens with its own key.
 
 
-FROZEN_SCHEMA = (1, "d9d0e5776a634e9df3965993fc5c7501ce347e5b9703e45c0e9b340f058ac2fe")  # version and text hash
+# The schema version and the hash of its text.
+FROZEN_SCHEMA = (1, "d9d0e5776a634e9df3965993fc5c7501ce347e5b9703e45c0e9b340f058ac2fe")
 
 
 def test_schema_1_is_frozen_for_release_builds() -> None:
-    # a history opens only with its own schema: change this pin only with a step-up from 1 that ships with it
+    # A history opens only with its own schema.
+    # Change this pin only together with a step-up from 1 that ships with it.
     schema = hashlib.sha256(" ".join(store.SCHEMA.split()).encode()).hexdigest()
     assert (store.SCHEMA_VERSION, schema) == FROZEN_SCHEMA
 
@@ -160,7 +162,7 @@ def test_a_dictation_the_file_can_never_take_is_dropped_and_holds_back_nothing(t
     store.create(tmp_path, KEY)
     saver = Saver(tmp_path, KEY)
     logged = support.Logged()
-    assert saver.save({"text": SENTINEL}, None) is not None  # no id: it can never be a row
+    assert saver.save({"text": SENTINEL}, None) is not None  # Without an id, the record can never be a row.
     assert saver.unsaved == []
     assert saver.save(record("d-2"), None) is None
     assert [r["id"] for r in store.records(store.connect(tmp_path, KEY, write=False), text=False)] == ["d-2"]
@@ -184,7 +186,7 @@ def test_a_save_that_cannot_get_its_turn_gives_up_and_says_so(tmp_path: Path, mo
 def test_every_connection_runs_the_pragmas_and_every_file_is_owner_only(tmp_path: Path, umask: int) -> None:
     folder = tmp_path / "Secretarybird"
     folder.mkdir(mode=0o755)
-    folder.chmod(0o755)  # as older versions made it
+    folder.chmod(0o755)  # Older versions made the folder with this mode.
     old = os.umask(umask)
     try:
         db = made(folder)
@@ -209,7 +211,7 @@ def test_every_connection_runs_the_pragmas_and_every_file_is_owner_only(tmp_path
 def test_create_links_a_built_file_into_place_and_never_replaces_one(tmp_path: Path) -> None:
     (tmp_path / (store.DB_FILE + store.NEW_SUFFIX)).write_bytes(b"left by a crash")
     store.create(tmp_path, KEY)
-    assert files(tmp_path) == {store.DB_FILE}  # the leftover went; the WAL was checkpointed at the close
+    assert files(tmp_path) == {store.DB_FILE}  # The leftover is gone, and the WAL was checkpointed at the close.
     before = (tmp_path / store.DB_FILE).read_bytes()
     with pytest.raises(FileExistsError):
         store.create(tmp_path, OTHER)
@@ -239,7 +241,7 @@ def test_a_write_connection_never_creates_a_missing_file(tmp_path: Path) -> None
 def test_a_wrong_key_is_not_a_database_and_a_read_only_probe_changes_neither_file(tmp_path: Path) -> None:
     db = made(tmp_path)
     store.add_dictation(db, record("d-1"), b"x")
-    held = store.connect(tmp_path, KEY, write=False)  # a reader keeps the WAL from being checkpointed away
+    held = store.connect(tmp_path, KEY, write=False)  # An open reader keeps the WAL from being checkpointed away.
     db.close()
     wal = tmp_path / (store.DB_FILE + store.WAL_SUFFIX)
     before = ((tmp_path / store.DB_FILE).read_bytes(), wal.read_bytes())
@@ -308,9 +310,9 @@ def test_a_delete_takes_the_dictation_its_corrections_and_audio_and_leaves_the_o
     assert store.audio(db, "d-1") is None
     assert store.audio(db, "d-0") == b"fLaC"
     assert store.corrections(db) == [replace(FIX, id="d-2")]
-    assert db.execute("PRAGMA freelist_count").fetchone()[0] == 0  # the audio's pages left the file
+    assert db.execute("PRAGMA freelist_count").fetchone()[0] == 0  # The audio's pages have left the file.
     assert db.execute("PRAGMA page_count").fetchone()[0] < pages
-    assert store.wal_path(tmp_path).stat().st_size == 0  # nor a copy of them in the -wal
+    assert store.wal_path(tmp_path).stat().st_size == 0  # There is no copy of them in the -wal either.
     assert not db.in_transaction
 
 
@@ -324,7 +326,7 @@ def test_deleting_an_unknown_id_changes_nothing(tmp_path: Path) -> None:
 
 
 class FailsOn:
-    """A connection whose statement starting `failing` raises, as a full disk would."""
+    """Wrap a connection so a statement starting with `failing` raises, as a full disk would."""
 
     def __init__(self, db: store.Connection, failing: str) -> None:
         self.db, self.failing = db, failing
@@ -397,7 +399,7 @@ def test_a_full_disk_keeps_the_dictation_in_memory_and_the_next_save_writes_both
         connection = real(*args, **kwargs)
         if capped:
             (pages,) = connection.execute("PRAGMA page_count").fetchone()
-            connection.execute(f"PRAGMA max_page_count = {pages + 2}")  # a disk with two pages left
+            connection.execute(f"PRAGMA max_page_count = {pages + 2}")  # Act as a disk with two pages left.
         return connection
 
     monkeypatch.setattr(store, "connect", connect)
@@ -447,7 +449,7 @@ def test_an_id_saved_already_is_saved_not_lost(tmp_path: Path) -> None:
     saver = Saver(tmp_path, KEY)
     logged = support.Logged()
     assert saver.save(record("d-1"), None) is None
-    assert saver.save(record("d-1"), None) is None  # a hang's save, then the dictation's own
+    assert saver.save(record("d-1"), None) is None  # First a hang's save, then the dictation's own save.
     assert saver.save(record("d-2"), None) is None
     assert saver.close() == 0
     assert "history.dropped" not in logged.events()
@@ -565,5 +567,5 @@ def test_only_the_store_imports_sqlcipher_or_names_the_file_and_nothing_imports_
     assert {n for n, s in sources.items() if "sqlcipher3" in support.imported_names(s)} == {"store"}
     assert {n for n, s in sources.items() if "sqlite3" in support.imported_names(s)} == set()
     named = {n for n, s in sources.items() if re.search(rf'(?<!ACCOUNT = )"{re.escape(store.DB_FILE)}"', s)}
-    assert named == {"store"}  # dbkey's KEY_ACCOUNT is the Keychain item's name, not the file's
+    assert named == {"store"}  # dbkey's KEY_ACCOUNT is the Keychain item's name, not the file's name.
     assert {n for n, s in sources.items() if "DB_FILE" in s} == {"store"}

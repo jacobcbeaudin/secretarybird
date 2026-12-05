@@ -1,4 +1,4 @@
-"""What each record says about the run that made it: mode, code version, model and precision."""
+"""Describe the run that made each record, with its mode, code version, model and precision."""
 
 from __future__ import annotations
 
@@ -13,12 +13,13 @@ from secretarybird import REPOSITORY
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-GIT_PATH = Path("/var/db/xcode_select_link/usr/bin/git")  # never /usr/bin/git: its shim can show an install dialog
-GIT_TIMEOUT_S = 2.0  # a git call takes about 10 ms
+# Not /usr/bin/git, because its shim can show an install dialog.
+GIT_PATH = Path("/var/db/xcode_select_link/usr/bin/git")
+GIT_TIMEOUT_S = 2.0  # A git call takes about 10 ms.
 
 
 class Mode(StrEnum):
-    """Which process runs the loop; also what the data folder's lock holds."""
+    """Which process runs the loop. The data folder's lock also holds this value."""
 
     TERMINAL = "terminal"
     APP = "app"
@@ -27,8 +28,8 @@ class Mode(StrEnum):
 @dataclass(frozen=True)
 class Version:
     commit: str | None = None
-    dirty: bool | None = None  # terminal mode only
-    app: str | None = None  # CFBundleShortVersionString, app mode only
+    dirty: bool | None = None  # Terminal mode only.
+    app: str | None = None  # CFBundleShortVersionString, in app mode only.
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,7 @@ class ModelStamp:
 
 @dataclass(frozen=True)
 class Stamp:
-    """The run fields every record carries, read once at start-up."""
+    """The run fields that every record carries, read once at start-up."""
 
     mode: Mode
     version: Version
@@ -48,7 +49,7 @@ class Stamp:
 
 
 def git(*args: str, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run) -> str | None:
-    """What `git -C REPOSITORY <args>` prints, or None; never slows the start."""
+    """Return what `git -C REPOSITORY <args>` prints, or None. A short timeout keeps it from slowing the start."""
     if not GIT_PATH.exists():
         return None
     try:
@@ -71,7 +72,11 @@ def read_version(
     bundled: str | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> Version:
-    """`bundled` is a release bundle's commit; it never asks git, whatever repository holds the bundle."""
+    """Read the code version for `mode`.
+
+    In app mode, `bundled` is a release bundle's commit. When it is given, git is never asked, whatever repository
+    holds the bundle.
+    """
     if bundled is not None and mode is Mode.APP:
         return Version(bundled, None, app)
     found = git("rev-parse", "HEAD", run=run)

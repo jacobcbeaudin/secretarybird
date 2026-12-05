@@ -45,11 +45,11 @@ def expected(
     login: bool,
     model_missing: bool,
 ) -> tuple[str, tuple[str, ...], bool]:
-    """What opens, its screens, and whether the start stops."""
+    """Return what opens, its screens, and whether the start stops."""
     if outcome is Outcome.CANNOT_OPEN:
-        return "settings", (), True  # the history's banner, on Settings
+        return "settings", (), True  # Settings opens and shows the history's banner.
     if outcome is Outcome.ASK:
-        return "restore", (), False  # the start waits for the recovery key, then decides again
+        return "restore", (), False  # The start waits for the recovery key, then decides again.
     need = [n for n, r in (("microphone", mic), ("accessibility", ax), ("input_monitoring", im)) if r in OFF]
     if skipped and "accessibility" in need:
         need.remove("accessibility")
@@ -104,34 +104,34 @@ def test_every_start_has_exactly_one_defined_opening_and_every_invariant_holds()
         seen.add(str(got.opens))
         opened = outcome in {Outcome.OPEN, Outcome.FIRST_RUN}
         missing = {g for g, r in found.reads.items() if r in OFF} - ({Grant.ACCESSIBILITY} if skipped else set())
-        if opened and not practiced and not login:  # a first run the user started always ends in Try it
+        if opened and not practiced and not login:  # A first run the user started always ends in Try it.
             assert got.opens is Opens.ONBOARDING, where
             assert got.screens[-1] is Screen.TRY_IT, where
-        if opened:  # no missing grant is passed over
+        if opened:  # No missing grant is passed over.
             for grant in missing:
                 assert onboarding.SCREEN_OF[grant] in got.screens or got.opens is Opens.PERMISSIONS, where
-        if opened:  # the recovery key shows exactly when its rule says, and first
+        if opened:  # The recovery key shows exactly when its rule says, and first.
             assert (Screen.RECOVERY in got.screens) is recovery, where
         if Screen.RECOVERY in got.screens:
             assert got.screens[0] is Screen.RECOVERY, where
         assert got.stops is (im in OFF or outcome is Outcome.CANNOT_OPEN) or outcome is Outcome.ASK, where
         assert (Screen.RELAUNCH in got.screens) is (Screen.INPUT_MONITORING in got.screens), where
-        if login and got.opens is Opens.ONBOARDING:  # a login start opens onboarding only for the key or the model
+        if login and got.opens is Opens.ONBOARDING:  # A login start opens onboarding only for the key or the model.
             assert {Screen.RECOVERY, Screen.MODEL} & set(got.screens), where
-        if opened:  # a missing model always has its Download screen
+        if opened:  # A missing model always has its Download screen.
             assert (Screen.MODEL in got.screens) is model_missing, where
-        assert list(screens) == sorted(screens, key=ORDER.index), where  # the fixed order, none twice
+        assert list(screens) == sorted(screens, key=ORDER.index), where  # The fixed order, with no screen twice.
         assert len(set(screens)) == len(screens), where
-        if practiced:  # practice is never asked for twice
+        if practiced:  # Practice is never asked for twice.
             assert Screen.TRY_IT not in got.screens, where
-        if opened and not recovery and (practiced or login) and not missing and not model_missing:  # all set
+        if opened and not recovery and (practiced or login) and not missing and not model_missing:  # All set.
             assert got.opens is Opens.NOTHING, where
     assert seen == {str(o) for o in Opens}
 
 
 @dataclass
 class Rig:
-    """A flow on stand-in clicks, actions and clock."""
+    """Build a flow on stand-in clicks, actions and clock."""
 
     clock: support.Clock = field(default_factory=support.Clock)
     clicks: Clicks = field(default_factory=Clicks)
@@ -174,12 +174,12 @@ FIRST_RUN = (
 
 
 def grant(flow: Flow, rig: Rig, which: Grant, delay_s: float = onboarding.ADVANCE_DELAY_S) -> None:
-    """The poll reads `which` on; the tick shows for `delay_s`, then the next screen."""
+    """Have the poll read `which` as on, then check the tick shows for `delay_s` before the next screen."""
     assert flow.apply({which: Read.ON})
     rig.clock.ms(delay_s * 1000 - 10)
     flow.tick()
-    assert flow.screen is onboarding.SCREEN_OF[which]  # still showing its tick
-    rig.clock.ms(11)  # just past it (float sums)
+    assert flow.screen is onboarding.SCREEN_OF[which]  # Still showing its tick.
+    rig.clock.ms(11)  # Just past it, allowing for float sums.
     assert flow.tick()
 
 
@@ -200,9 +200,9 @@ def test_a_first_run_walks_every_screen_in_order_moving_on_as_each_grant_comes_o
     shown = flow.shown()
     assert shown is not None
     assert [s.done for s in shown.steps] == [True, False]
-    assert shown.primary == ""  # waiting for macOS's answer
+    assert shown.primary == ""  # Waiting for macOS's answer.
     rig.clicks.answers[0](True)
-    assert flow.announcement == ""  # the answer goes to the grant model; the flow sees it at the next apply
+    assert flow.announcement == ""  # The answer goes to the grant model, and the flow sees it at the next apply.
     grant(flow, rig, Grant.MICROPHONE)
     assert flow.screen is Screen.ACCESSIBILITY
     shown = flow.shown()
@@ -221,7 +221,7 @@ def test_a_first_run_walks_every_screen_in_order_moving_on_as_each_grant_comes_o
     assert shown.screen is Screen.INPUT_MONITORING
     assert shown.steps[-1].text == onboarding.QUIT_AND_REOPEN
     grant(flow, rig, Grant.INPUT_MONITORING)
-    assert flow.screen is Screen.RELAUNCH  # granted in this run: it needs a relaunch
+    assert flow.screen is Screen.RELAUNCH  # Granted in this run, so it needs a relaunch.
     flow.primary()
     assert rig.calls == ["relaunch"]
 
@@ -232,7 +232,7 @@ def test_a_granted_screen_is_passed_over_and_input_monitoring_on_at_start_needs_
     flow = rig.flow(FIRST_RUN, reads)
     assert flow.screen is Screen.ACCESSIBILITY
     grant(flow, rig, Grant.ACCESSIBILITY)
-    assert flow.screen is Screen.TRY_IT  # Input Monitoring and Relaunch have nothing left to do
+    assert flow.screen is Screen.TRY_IT  # Input Monitoring and Relaunch have nothing left to do.
 
 
 def test_with_voiceover_the_advance_waits_long_enough_for_the_announcement() -> None:
@@ -278,7 +278,7 @@ def test_the_model_screen_shows_the_size_the_bytes_and_why_it_stopped_then_moves
     rig.model = Progress(Got.DOWNLOADING, 1_234_000_000)
     shown = flow.shown()
     assert shown is not None
-    assert shown.primary == ""  # nothing to click while it runs
+    assert shown.primary == ""  # Nothing to click while it runs.
     assert shown.steps[0].done
     assert shown.steps[1].text == "Wait while it downloads: 1.2 of 2.5 GB. If it stops, it goes on from there."
     rig.model = Progress(Got.FAILED, 1_234_000_000, why="no connection to huggingface.co")
@@ -333,7 +333,7 @@ def test_the_recovery_lines_show_after_20_s_on_return_or_for_a_stale_grant() -> 
 
     back = rig.flow((Screen.INPUT_MONITORING,))
     back.primary()
-    back.became_active()  # the user came back from Settings with it still off
+    back.became_active()  # The user came back from Settings with it still off.
     shown = back.shown()
     assert shown is not None
     assert shown.recovery is not None
@@ -342,14 +342,14 @@ def test_the_recovery_lines_show_after_20_s_on_return_or_for_a_stale_grant() -> 
     shown = stale.shown()
     assert shown is not None
     assert shown.recovery is not None
-    assert shown.recovery.lines[0].bold  # "On, but not working?" first, in bold
+    assert shown.recovery.lines[0].bold  # "On, but not working?" comes first, in bold.
 
 
 def test_an_unlisted_microphone_offers_ask_again_with_its_command() -> None:
     rig = Rig()
     flow = rig.flow((Screen.MICROPHONE,))
     flow.primary()
-    rig.clock.now += 5.0  # MIC_ANSWER_WAIT_S with no answer
+    rig.clock.now += 5.0  # MIC_ANSWER_WAIT_S passes with no answer.
     flow.tick()
     shown = flow.shown()
     assert shown is not None
@@ -362,10 +362,10 @@ def test_skip_later_and_skip_practice_leave_as_the_design_says() -> None:
     rig = Rig()
     log = support.Logged()
     flow = rig.flow((Screen.ACCESSIBILITY, Screen.INPUT_MONITORING, Screen.RELAUNCH, Screen.TRY_IT))
-    flow.leave()  # Skip: copied, not pasted
+    flow.leave()  # Skip means words are copied, not pasted.
     assert (rig.calls, flow.screen) == (["skipped"], Screen.INPUT_MONITORING)
     rig.clock.now += 3.0
-    flow.leave()  # Later: no Skip where dictation cannot work
+    flow.leave()  # Later, because there is no Skip where dictation cannot work.
     assert (flow.finished, flow.left, flow.screen) == (True, True, Screen.INPUT_MONITORING)
     flow.resume()
     assert (flow.finished, flow.screen) == (False, Screen.INPUT_MONITORING)
@@ -388,7 +388,7 @@ def test_try_it_completes_only_on_a_pasted_dictation_and_reads_the_outcome_only(
     shown = flow.shown()
     assert shown is not None
     assert (shown.primary, shown.leave) == ("Open TextEdit", Leave.SKIP_PRACTICE)
-    assert shown.steps[1].text == onboarding.TRY_WAIT.format(key="Right ⌥")  # the model is still loading
+    assert shown.steps[1].text == onboarding.TRY_WAIT.format(key="Right ⌥")  # The model is still loading.
     rig.ready = True
     flow.primary()
     assert rig.calls == ["textedit"]
@@ -400,14 +400,14 @@ def test_try_it_completes_only_on_a_pasted_dictation_and_reads_the_outcome_only(
     assert not flow.finished
     flow.started_recording()
     flow.dictated("pasted")
-    flow.dictated("pasted")  # a second one while the success line shows changes nothing
+    flow.dictated("pasted")  # A second one while the success line shows changes nothing.
     assert rig.calls == ["textedit", "practiced"]
     shown = flow.shown()
     assert shown is not None
     assert shown.note.splitlines()[0] == onboarding.TRY_DONE.format(key="Right ⌥")
     assert [s.done for s in shown.steps] == [True] * 3
     assert (shown.primary, shown.leave) == (onboarding.OPEN_APP, onboarding.Leave.CLOSE)
-    assert not flow.finished  # it stays: the rest is taught, and Open Secretarybird is offered
+    assert not flow.finished  # It stays to teach the rest and offer Open Secretarybird.
     flow.primary()
     assert rig.calls == ["textedit", "practiced", "open app"]
     assert (flow.finished, flow.left, flow.shown()) == (True, False, None)
@@ -426,7 +426,7 @@ def test_the_last_screen_teaches_the_shortcuts_the_menu_and_fix_from_the_key_tab
         "The bird in the menu bar has your recent dictations.",
         "In History, select a misheard word and choose Add to Dictionary.",
     ]
-    flow.leave()  # Close: done already, so nothing comes back later
+    flow.leave()  # The way out is Close, and practice is done, so nothing comes back later.
     assert (flow.finished, flow.left, rig.calls) == (True, False, ["practiced"])
 
 

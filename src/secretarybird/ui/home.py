@@ -1,4 +1,4 @@
-"""The Home page: words, time saved, speaking speed, dictionary fixes and top apps."""
+"""Show the Home page, with words, time saved, speaking speed, dictionary fixes and top apps."""
 
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ if TYPE_CHECKING:
     from secretarybird.ui.shell import PageFactory, Shell
 
 
-DELIVERED = ("pasted", "copied")  # only words that reached the user count
-SPEED_RECENT = 20  # speaking speed: median of this many newest timed dictations
-SPEED_MIN_MS = 1000.0  # a shorter recording says little about speaking speed
+DELIVERED = ("pasted", "copied")  # Only words that reached the user count.
+SPEED_RECENT = 20  # Speaking speed is the median of this many newest timed dictations.
+SPEED_MIN_MS = 1000.0  # A shorter recording says little about speaking speed.
 TOP_APPS = 5
 MINUTE_MS = 60_000.0
 MINUTES_PER_HOUR = 60.0
@@ -41,25 +41,25 @@ ONE_DECIMAL_UNDER_H = 10.0
 
 @dataclass(frozen=True)
 class Tally:
-    """One delivered dictation's counts: never its text."""
+    """Hold one delivered dictation's counts, never its text."""
 
     day: date | None
     words: int
-    fixes: int  # dictionary changes and Fix corrections alike
+    fixes: int  # Dictionary changes and Fix corrections count alike.
     app: str
     bundle_id: str
-    wpm: float | None  # None for a recording under SPEED_MIN_MS
-    when: float  # 0 when the record has none
+    wpm: float | None  # None for a recording under SPEED_MIN_MS.
+    when: float  # 0 when the record has no time.
     spoken_ms: float
 
     @property
     def app_key(self) -> str:
-        """Bundle id, or the app name when there is none."""
+        """Return the bundle id, or the app name when there is no bundle id."""
         return self.bundle_id or self.app
 
 
 def tally(dictation: Dictation, fixes: Iterable[Correction] = ()) -> Tally | None:
-    """A dictation's counts with its corrections applied; None when it was not delivered."""
+    """Return a dictation's counts with its corrections applied, or None when it was not delivered."""
     if dictation.outcome not in DELIVERED:
         return None
     fixed = history.fixed(dictation, fixes)
@@ -73,14 +73,14 @@ def tally(dictation: Dictation, fixes: Iterable[Correction] = ()) -> Tally | Non
 
 @dataclass(frozen=True)
 class Read:
-    """The tallies, and the lines that could not be used."""
+    """Hold the tallies and the lines that could not be used."""
 
     tallies: tuple[Tally, ...] = ()
     problems: tuple[str, ...] = ()
 
 
 def read_tallies(reader: history.Reader) -> Read:
-    """Read the history on the worker; the text is dropped here and never reaches the main thread."""
+    """Read the history on the worker. The text is dropped here and never reaches the main thread."""
     read, fixes = reader.dictations(), reader.corrections()
     by_id = history.by_dictation(fixes.items)
     found = (tally(d, by_id.get(d.id, ())) for d in read.items)
@@ -96,7 +96,7 @@ class AppWords:
 
 @dataclass(frozen=True)
 class Numbers:
-    """What the tiles and the Top apps list show."""
+    """Hold what the tiles and the Top apps list show."""
 
     today: int = 0
     today_dictations: int = 0
@@ -112,7 +112,7 @@ class Numbers:
 
 @dataclass
 class Totals:
-    """Running sums over the tallies, so a new dictation or a new day needs no read."""
+    """Keep running sums over the tallies, so a new dictation or a new day needs no read."""
 
     words_by_day: Counter[date] = field(default_factory=Counter)
     dictations_by_day: Counter[date] = field(default_factory=Counter)
@@ -122,8 +122,8 @@ class Totals:
     first_day: date | None = None
     spoken_ms: float = 0.0
     app_words: Counter[str] = field(default_factory=Counter)
-    app_names: dict[str, tuple[str, str]] = field(default_factory=dict)  # app key: (name, bundle id)
-    speeds: list[tuple[float, float]] = field(default_factory=list)  # newest (when, wpm), oldest first
+    app_names: dict[str, tuple[str, str]] = field(default_factory=dict)  # Maps an app key to (name, bundle id).
+    speeds: list[tuple[float, float]] = field(default_factory=list)  # The newest (when, wpm) pairs, oldest first.
 
     def add(self, counted: Tally) -> None:
         self.total += counted.words
@@ -142,7 +142,7 @@ class Totals:
             del self.speeds[:-SPEED_RECENT]
 
     def numbers(self, today: date) -> Numbers:
-        """The numbers as of `today`; the week starts on Monday."""
+        """Return the numbers as of `today`. The week starts on Monday."""
         monday = today - timedelta(days=today.weekday())
         week = sum(self.words_by_day[monday + timedelta(days=n)] for n in range(today.weekday() + 1))
         speaking = statistics.median(wpm for _when, wpm in self.speeds) if self.speeds else None
@@ -170,7 +170,7 @@ def totals(tallies: Iterable[Tally]) -> Totals:
 
 @dataclass(frozen=True)
 class Duration:
-    """A rough length of time: ("16", "hours"), spoken as "about 16 hours"."""
+    """Hold a rough length of time, such as ("16", "hours"), which is spoken as "about 16 hours"."""
 
     value: str
     unit: str
@@ -181,7 +181,7 @@ class Duration:
 
 
 def duration(minutes: float) -> Duration:
-    """Minutes as a tile shows them: "<1" "min", "45" "min", "1.5" "hours", "16" "hours"."""
+    """Return minutes as a tile shows them: "<1" "min", "45" "min", "1.5" "hours" or "16" "hours"."""
     if minutes < 1:
         return Duration("<1", "min")
     if minutes < MINUTES_PER_HOUR:
@@ -213,14 +213,14 @@ class HomeModel:
             self.state = State.UNREADABLE if read.problems else State.EMPTY
 
     def failed(self) -> None:
-        """A read that raised: keep the last numbers, if any."""
+        """Handle a read that raised by keeping the last numbers, if there are any."""
         if not self.read_once:
             self.read_once, self.state = True, State.UNREADABLE
 
     def dictated(self, dictation: Dictation) -> bool:
-        """Add one dictation; True when the numbers changed."""
+        """Add one dictation. Return True when the numbers changed."""
         if self.state is State.LOCKED or not self.read_once:
-            return False  # the next read has it
+            return False  # The next read includes it.
         counted = tally(dictation)
         if counted is None:
             return False
@@ -233,7 +233,7 @@ class HomeModel:
 
 
 READ_THREAD = "home read"
-LOADING_DELAY_S = 0.5  # so a quick read never flashes the loading bars
+LOADING_DELAY_S = 0.5  # Wait this long first, so a quick read never flashes the loading bars.
 APP_ROW_PT = 36.0
 APP_ICON_PT = 20.0
 SHARE_BAR_W = 160.0
@@ -266,7 +266,7 @@ LOCKED_SUBTITLE = "History locked"
 
 
 def app_icon(bundle_id: str) -> Any:
-    """An app's icon by bundle id, or the generic app icon."""
+    """Return an app's icon by bundle id, or the generic app icon."""
     workspace = AppKit.NSWorkspace.sharedWorkspace()
     url = workspace.URLForApplicationWithBundleIdentifier_(bundle_id) if bundle_id else None
     if url is None:
@@ -276,14 +276,14 @@ def app_icon(bundle_id: str) -> Any:
 
 @dataclass(frozen=True)
 class Parts:
-    """What the page needs from the app or the demo."""
+    """Hold what the page needs from the app or the demo."""
 
-    reader: history.Reader | None  # None until the history opens
-    run: Submit  # a short-lived worker per read
+    reader: history.Reader | None  # None until the history opens.
+    run: Submit  # Runs each read on a short-lived worker.
     settings: settings.SettingsFile
     key: KeyName
-    locked: bool = False  # no key opens the history
-    enter_key: Callable[[], object] = lambda: None  # shows the recovery key window
+    locked: bool = False  # True when no key opens the history.
+    enter_key: Callable[[], object] = lambda: None  # Shows the recovery key window.
     today: Callable[[], date] = date.today
     icon: Callable[[str], Any] = app_icon
 
@@ -303,7 +303,10 @@ def across(dictations: int) -> str:
 
 
 class TypingSpeed:
-    """The typing speed Time saved assumes, written to settings.toml; a burst writes only the last value."""
+    """Track the typing speed that Time saved assumes, and write it to settings.toml.
+
+    A burst of changes writes only the last value.
+    """
 
     def __init__(self, parts: Parts, changed: Callable[[], None]) -> None:
         self.parts, self.changed = parts, changed
@@ -313,7 +316,7 @@ class TypingSpeed:
 
     @property
     def range(self) -> tuple[float, float]:
-        """Settings' range, widened to a larger value the file holds."""
+        """Return the range from Settings, widened to fit a larger value that the file holds."""
         typing = settings_page.TYPING
         return typing.minimum, min(typing.file_max, max(typing.maximum, self.shown))
 
@@ -348,7 +351,7 @@ class TypingSpeed:
         if pending is not None and pending != wpm:
             self._write(pending)
         elif not isinstance(result, tomlfile.Outcome):
-            self.shown = self.parts.settings.current().typing_wpm  # not saved: show the value that holds
+            self.shown = self.parts.settings.current().typing_wpm  # The value was not saved, so show the one in effect.
             self.changed()
 
 
@@ -380,7 +383,7 @@ class AppRow:
 
 
 class HomePage(Page):
-    """Tiles of words, of time and fixes, and the top apps, in a centred column."""
+    """Show tiles of words, of time and fixes, and the top apps, in a centred column."""
 
     def __init__(self, parts: Parts, shell: Shell) -> None:
         self.parts, self.shell = parts, shell
@@ -392,7 +395,7 @@ class HomePage(Page):
         self._generation = 0
         self._reading = False
         self._delay: timers.Timer | None = None
-        self.waited = parts.reader is None  # history not open yet: loading bars at once
+        self.waited = parts.reader is None  # If the history is not open yet, show the loading bars at once.
         self._view: Any = None
         self.tiles: dict[str, design.StatTile] = {}
         self.app_rows: list[AppRow] = []
@@ -427,7 +430,7 @@ class HomePage(Page):
 
     @override
     def subtitle(self) -> str:
-        """The live status; the empty page already says how to start, so its Ready names no key."""
+        """Return the live status. The empty page already says how to start, so its Ready names no key."""
         if self.model.state is State.LOCKED:
             return LOCKED_SUBTITLE
         if self.shell.model.status is Status.READY:
@@ -436,13 +439,13 @@ class HomePage(Page):
 
     @override
     def shown(self, *, focus: bool) -> None:
-        self.typing.shown = self.parts.settings.current().typing_wpm  # Settings may have changed it
+        self.typing.shown = self.parts.settings.current().typing_wpm  # Settings may have changed it.
         self._read()
         self.draw()
 
     @override
     def hidden(self) -> None:
-        """Drop a running read; the counts stay for the next show."""
+        """Drop a running read. The counts stay for the next show."""
         self._generation += 1
         self._reading = False
         if self._delay is not None:
@@ -450,7 +453,7 @@ class HomePage(Page):
             self._delay = None
 
     def dictated(self, dictation: Dictation) -> None:
-        """A dictation the loop finished; a running read already has it."""
+        """Count a dictation the loop finished, unless a running read already includes it."""
         if not self._reading and self.model.dictated(dictation):
             self._fetch_icons()
             self.draw()
@@ -532,7 +535,7 @@ class HomePage(Page):
         )
         tiles[THIS_WEEK].set_value(f"{numbers.week:,}", WORDS_UNIT, SINCE_MONDAY)
         tiles[ALL_TIME].set_value(f"{numbers.total:,}", WORDS_UNIT, since(numbers.first_day, today))
-        saved = duration(max(numbers.total / typing - numbers.spoken_min, 0.0))  # typing time less speaking time
+        saved = duration(max(numbers.total / typing - numbers.spoken_min, 0.0))  # Typing time minus speaking time.
         tiles[TIME_SAVED].set_value(saved.value, saved.unit, spoken=saved.spoken)
         if numbers.speaking_wpm is None:
             tiles[SPEAKING_SPEED].set_unknown(NOT_ENOUGH, NOT_ENOUGH_LINE)
@@ -655,7 +658,7 @@ def _tile_row(tiles: list[design.StatTile]) -> Any:
     row = design.horizontal([t.view for t in tiles], spacing=SPACE_M)
     row.setDistribution_(AppKit.NSStackViewDistributionFillEqually)
     row.setAlignment_(AppKit.NSLayoutAttributeTop)
-    for tile in tiles[1:]:  # all as tall as the tallest
+    for tile in tiles[1:]:  # Make every tile as tall as the tallest one.
         tile.view.heightAnchor().constraintEqualToAnchor_(tiles[0].view.heightAnchor()).setActive_(True)
     return row
 
@@ -683,6 +686,6 @@ def _app_row() -> AppRow:
     view.heightAnchor().constraintEqualToConstant_(APP_ROW_PT).setActive_(True)
     design.silent(icon, name, count)
     icon.setAccessibilityElement_(False)
-    view.setAccessibilityElement_(True)  # one element per app: "Mail, 4,210 words"
+    view.setAccessibilityElement_(True)  # Each app is one element, such as "Mail, 4,210 words".
     view.setAccessibilityRole_(AppKit.NSAccessibilityStaticTextRole)
     return AppRow(view, icon, name, bar, count)

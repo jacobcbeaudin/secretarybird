@@ -1,4 +1,6 @@
-"""Gate the dictionary on recordings: term recall, false edits, past dictations changed and apply time; counts only.
+"""Gate the dictionary on recordings by term recall, false edits, past dictations changed and apply time.
+
+The script prints counts only and never prints a transcribed text.
 
 Usage: pixi run python scripts/dictionary_gate.py FOLDER TERMS.tsv [--dictionary FILE] [--no-history]
 """
@@ -32,13 +34,16 @@ def recalled(term: str, text: str) -> bool:
 
 
 def expected(tsv: Path) -> dict[str, str]:
-    """Each recording's file name and the term it must hold ("" for a near-miss sentence)."""
+    """Map each recording's file name to the term it must contain, or "" for a near-miss sentence."""
     with tsv.open(newline="", encoding="utf-8") as file:
         return {row[0]: (row[1] if len(row) > 1 else "").strip() for row in csv.reader(file, delimiter="\t") if row}
 
 
 def past_texts(folder: Path, keychain: dbkey.Keychain) -> list[str] | str:
-    """Read-only; a str is why they could not be read."""
+    """Return the texts of past dictations, read without changing the history.
+
+    A str result is the reason they could not be read.
+    """
     if not store.db_path(folder).exists():
         return []
     started = dbkey.start(folder, keychain, app=False)
@@ -49,7 +54,7 @@ def past_texts(folder: Path, keychain: dbkey.Keychain) -> list[str] | str:
 
 
 def model_transcribe() -> Callable[[np.ndarray], str]:
-    from secretarybird import engine  # MLX and the model load only for a real run
+    from secretarybird import engine  # Import here so MLX and the model load only for a real run.
 
     model = engine.load("float32")
     return lambda samples: engine.transcribe(model, samples)
@@ -89,7 +94,7 @@ def main(
             before, after = before + recalled(term, text), after + recalled(term, applied.text)
         else:
             near, edited = near + 1, edited + bool(applied.changes)
-    p50, p90 = (float(np.quantile(ms, q, method="inverted_cdf")) for q in (0.5, 0.9))  # nearest rank, as the report
+    p50, p90 = (float(np.quantile(ms, q, method="inverted_cdf")) for q in (0.5, 0.9))  # Nearest rank, as in the report.
     print(f"terms in the dictionary: {len(terms.terms)}")
     print(f"term recall: {after}/{len(files) - near} with the dictionary, {before} without")
     print(f"false edits on near-miss clips: {edited}/{near}")

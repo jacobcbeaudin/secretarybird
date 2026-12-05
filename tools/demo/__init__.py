@@ -1,1 +1,1 @@
-"""Pill and main-window demos on stand-in data."""
+"""Demos of the pill and the main window that use sample data."""

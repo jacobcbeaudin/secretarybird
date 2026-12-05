@@ -15,8 +15,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-PERMISSIVE_UMASK = 0o000  # a mode left to the umask comes out 0777 or 0666
-STRICT_UMASK = 0o777  # a mode left to the umask comes out 0000
+PERMISSIVE_UMASK = 0o000  # Under this umask, a mode left to the umask comes out as 0777 or 0666.
+STRICT_UMASK = 0o777  # Under this umask, a mode left to the umask comes out as 0000.
 
 
 def mode(path: Path) -> int:
@@ -44,7 +44,7 @@ def test_a_flac_is_encoded_and_read_back_in_memory_and_the_model_hears_the_bytes
     assert len(heard) == len(samples) == 48_000
     assert np.array_equal(heard, sf.read(io.BytesIO(data), dtype="float32")[0])
     assert sf.info(io.BytesIO(data)).subtype == "PCM_16"
-    assert np.max(np.abs(heard - samples)) <= 2**-15  # within half a 16-bit step
+    assert np.max(np.abs(heard - samples)) <= 2**-15  # The error stays within one 16-bit step.
     assert list(tmp_path.iterdir()) == []
 
 

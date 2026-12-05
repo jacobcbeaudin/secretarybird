@@ -1,4 +1,4 @@
-"""The start-up steps both modes run: lock, history, grants, model, stamp, key tap, pill."""
+"""Run the start-up steps that both modes share: lock, history, grants, model, stamp, key tap and pill."""
 
 from __future__ import annotations
 
@@ -28,15 +28,15 @@ if TYPE_CHECKING:
 
     from secretarybird.settings import Settings
 
-TRANSLOCATED = "AppTranslocation"  # Gatekeeper's read-only copy of a quarantined app
+TRANSLOCATED = "AppTranslocation"  # Gatekeeper runs a quarantined app from a read-only copy here.
 VOLUMES = "/Volumes"
-LOAD_LIMIT_S = 300.0  # a cold load takes seconds; this long means it hung
+LOAD_LIMIT_S = 300.0  # A cold load takes seconds, so a load this long means it hung.
 EXIT_SETUP = 2
 ACCESSIBILITY = "accessibility"
 
 
 class Step(StrEnum):
-    """The step that stopped the start."""
+    """Name the step that stopped the start."""
 
     SETTINGS = "settings"
     LOCK = "lock"
@@ -45,11 +45,11 @@ class Step(StrEnum):
     TAP = "tap"
     MODEL = "model"
     STARTUP = "startup"
-    PLACE = "place"  # running from the disk image
+    PLACE = "place"  # The app is running from the disk image.
 
 
 class SetupError(Exception):
-    """A step that stops the start, with the lines that say why and what to do."""
+    """Stop the start at a step, with the lines that say why and what to do."""
 
     def __init__(self, step: Step, *lines: str) -> None:
         super().__init__(lines[0])
@@ -66,7 +66,7 @@ def take_lock(folder: Path, holder: Mode) -> IO[str]:
     lock = hold_lock(folder)
     if lock is None:
         raise SetupError(Step.LOCK, lock_refused(folder, holder))
-    with suppress(OSError):  # the name only words a refusal
+    with suppress(OSError):  # The holder's name is used only to word a refusal, so a failed write is ignored.
         lock.truncate(0)
         lock.write(f"{holder}\n")
         lock.flush()
@@ -86,8 +86,9 @@ def lock_refused(folder: Path, holder: Mode) -> str:
 
 
 def open_history(folder: Path, keychain: dbkey.Keychain, state_file: Path) -> store.Saver:
-    """The terminal's history; SetupError when it does not open."""
-    started = dbkey.start(folder, keychain, app=False)  # never writes the Keychain or makes the key
+    """Open the history for the terminal, or raise SetupError if it does not open."""
+    # With app=False this never writes the Keychain or makes the key.
+    started = dbkey.start(folder, keychain, app=False)
     if started.outcome is not dbkey.Outcome.OPEN or started.key is None:
         raise SetupError(Step.STORE, started.reason)
     if state.load(state_file).confirmed_fingerprint != dbkey.fingerprint(started.key):
@@ -96,7 +97,7 @@ def open_history(folder: Path, keychain: dbkey.Keychain, state_file: Path) -> st
 
 
 def missing_grant(grant: grants.Grant, app: str) -> list[str]:
-    """A missing grant's two lines: what it stops, and where to turn it on."""
+    """Return two lines for a missing grant that say what it stops and where to turn it on."""
     if grant is grants.Grant.INPUT_MONITORING:
         return [
             f"Input Monitoring is not granted to {app}, so the key cannot be heard.",
@@ -114,7 +115,10 @@ def missing_grant(grant: grants.Grant, app: str) -> list[str]:
 
 
 def misplaced(app: Path | None) -> list[str]:
-    """The lines that stop a start from the disk image or a translocated copy, whose paths go away; else []."""
+    """Return the lines that stop a start from the disk image or a translocated copy, or [] otherwise.
+
+    The paths of both go away, so the app must not run from them.
+    """
     if app is None:
         return []
     translocated = TRANSLOCATED in app.parts
@@ -128,20 +132,20 @@ def misplaced(app: Path | None) -> list[str]:
 
 
 def check_grants(app: str) -> list[str]:
-    """SetupError without Input Monitoring; the warning lines without Accessibility."""
+    """Raise SetupError without Input Monitoring, and return the warning lines without Accessibility."""
     if not grants.input_monitoring_granted():
         raise SetupError(Step.GRANTS, *missing_grant(grants.Grant.INPUT_MONITORING, app))
     return [] if grants.accessibility_granted() else missing_grant(grants.Grant.ACCESSIBILITY, app)
 
 
 def load_model(settings: Settings, on_hang: Callable[[], None]) -> engine.Engine:
-    """Build and warm the engine; `on_hang` runs if that takes LOAD_LIMIT_S."""
+    """Build and warm the engine. `on_hang` runs if that takes LOAD_LIMIT_S."""
     with watchdog(LOAD_LIMIT_S, on_hang):
         return engine.LocalEngine.load(settings.precision)
 
 
 def read_stamp(mode: Mode, settings: Settings) -> Stamp:
-    """The run's stamp for every record, read once after the model loads."""
+    """Read the run's stamp for every record, once, after the model loads."""
     try:
         revision: str | None = engine.snapshot().name
     except engine.ModelError:
@@ -151,17 +155,17 @@ def read_stamp(mode: Mode, settings: Settings) -> Stamp:
 
 
 class KeyQueue:
-    """The key tap's events, queued for the loop; None ends a wait at once."""
+    """Queue the key tap's events for the loop. Putting None in the queue ends a wait at once."""
 
     def __init__(self, key: Modifier) -> None:
         self.key = DICTATION_KEYS[key]
         self.events: queue.Queue[KeyEvent | None] = queue.Queue()
-        self.on_down: Callable[[], None] = lambda: None  # each key-down, before the loop takes it
+        self.on_down: Callable[[], None] = lambda: None  # Runs on each key-down, before the loop takes it.
 
     def wake(self) -> None:
         self.events.put(None)
 
-    def on_key(self, event_type: int, keycode: int, flags: int, source: int) -> None:  # main run loop
+    def on_key(self, event_type: int, keycode: int, flags: int, source: int) -> None:  # Runs on the main run loop.
         kind = classify(event_type, keycode, flags, source, self.key)
         if kind is not None:
             self.events.put(KeyEvent(kind, clock_ns()))
@@ -178,9 +182,14 @@ class KeyQueue:
         return desktop.key_is_down(self.key.poll_mask)
 
 
-def start_tap(keys: KeyQueue, app: str) -> desktop.KeyTap:
-    """Start the key tap; SetupError when the system refuses it. Main thread only."""
-    tap = desktop.KeyTap(keys.on_key)
+def start_tap(
+    keys: KeyQueue,
+    app: str,
+    after: Callable[[float, Callable[[], None]], object],
+    heard: Callable[[bool], None] = lambda _heard: None,
+) -> desktop.KeyTap:
+    """Start the key tap, or raise SetupError if the system refuses it. Call it only on the main thread."""
+    tap = desktop.KeyTap(keys.on_key, after, heard)
     if not tap.start():
         raise SetupError(Step.TAP, f"the key tap could not start: check Input Monitoring for {app}")
     return tap
@@ -189,18 +198,21 @@ def start_tap(keys: KeyQueue, app: str) -> desktop.KeyTap:
 def make_indicator(
     settings: Settings, *, accessory: bool = True, slot: DrawSlot | None = None
 ) -> tuple[Indicator, Callable[[], None]]:
-    """The guarded pill and how to close it; nothing with pill = false. Main thread only."""
+    """Return the guarded pill and a function that closes it, or a null indicator when pill = false.
+
+    Call it only on the main thread.
+    """
     if not settings.pill:
         return NullIndicator(), lambda: None
-    from secretarybird.pill.cards import attach  # AppKit's windows only when the pill is on
+    from secretarybird.pill.cards import attach  # Import AppKit's windows only when the pill is on.
     from secretarybird.pill.view import Pill
 
     try:
         if accessory:
-            runloop.use_accessory_policy()  # terminal mode: no Dock icon
+            runloop.use_accessory_policy()  # Terminal mode shows no Dock icon.
         pill = Pill(slot=slot)
         overlay = attach(pill, name_of(settings.dictation_key))
-    except Exception as error:  # the pill never stops the tool
+    except Exception as error:  # A failing pill never stops the tool.
         log.warning("pill.start_failed", error_type=type(error).__name__)
         return NullIndicator(), lambda: None
 
@@ -214,9 +226,13 @@ def make_indicator(
 
 @dataclass
 class PreLoop:
-    """The clipboard while no loop runs; the app schedules `settle`, and a quit or hang calls `restore_now`."""
+    """Manage the clipboard while no loop runs.
+
+    The app schedules `settle`, and a quit or a hang calls `restore_now`.
+    """
 
     clipboard: paste.Clipboard
+    handed: paste.Clipboard | None = None  # Set by `hand_over`.
 
     @classmethod
     def on(cls, desk: paste.Desktop) -> PreLoop:
@@ -229,19 +245,29 @@ class PreLoop:
         return self.clipboard.copy_concealed(text)
 
     def settle(self) -> float | None:
-        """Clear the key once due; the seconds left (a sleep can wake a timer early)."""
+        """Clear the copied key once it is due, and return the seconds left.
+
+        The caller needs the seconds left because a sleep can wake a timer early.
+        """
         self.clipboard.poll()
         return self.clipboard.due_in()
 
     def hand_over(self, out: Outside) -> None:
         out.clipboard.pending, self.clipboard.pending = self.clipboard.pending, None
+        self.handed = out.clipboard
 
-    def restore_now(self) -> None:
+    def restore_now(self, *, with_loop: bool = False) -> None:
+        """Restore the clipboard now, and with `with_loop` also restore the loop's clipboard.
+
+        This runs at quit, when the loop may be hung.
+        """
         self.clipboard.restore_now()
+        if with_loop and self.handed is not None:
+            self.handed.restore_now(shielded=False)  # Skip the loop's shield, because it would re-raise the quit here.
 
 
 def mac_desktop() -> paste.Desktop:
-    """The Mac's clipboard, frontmost app and paste."""
+    """Return the Mac's clipboard, frontmost app and paste as one `Desktop`."""
     return desktop.desktop()
 
 
@@ -256,7 +282,10 @@ def outside(
     microphone: Microphone | None = None,
     slot: DrawSlot | None = None,
 ) -> Outside:
-    """The real Outside for the loop; without a `microphone`, the default input with a device watch."""
+    """Build the real Outside for the loop.
+
+    Without a `microphone`, it uses the default input with a device watch.
+    """
     if microphone is None:
         watch = audio_devices.Watch()
         watch.start()
@@ -285,7 +314,7 @@ def outside(
 
 
 def say_ready(settings: Settings, started_ns: int, how_to_stop: str, stamp: Stamp | None) -> None:
-    """The ready line, with the run's stamp."""
+    """Log the ready line with the run's stamp."""
     run_fields = asdict(stamp) if stamp is not None else {}
     log.info(
         "run.ready",
@@ -305,7 +334,7 @@ def load_hung() -> None:
 
 @dataclass
 class Loop:
-    """The dictation loop running on its worker thread, and what ended it."""
+    """Track the dictation loop running on its worker thread, and what ended it."""
 
     worker: threading.Thread
     ended: list[BaseException] = field(default_factory=list)

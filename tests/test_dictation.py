@@ -1,4 +1,4 @@
-"""The dictation loop on stand-ins: gestures, recording limits and failures."""
+"""Test the dictation loop on stand-ins, covering gestures, recording limits and failures."""
 
 from __future__ import annotations
 
@@ -56,12 +56,12 @@ class Rig:
     output: Callable[[], list[str]]
     settings: Settings
     heard: list[np.ndarray] = field(default_factory=list)
-    folder: Path | None = None  # the history the dictations are saved to
+    folder: Path | None = None  # The history that the dictations are saved to.
     patch: pytest.MonkeyPatch | None = None
 
     @property
     def said(self) -> list[str]:
-        """The console lines so far, or the JSON lines in app mode."""
+        """Return the console lines so far, or the JSON lines in app mode."""
         return self.output()
 
     def once(self, hold_s: float = 2.0, *, deliver_up: bool = True) -> Entry:
@@ -136,7 +136,7 @@ def test_a_hold_is_kept_before_it_is_transcribed_then_pasted_and_saved(rig: Rig)
         "release_to_paste",
         "mic_close",
     }
-    assert 2.2 < entry.duration_ms / 1000 < 2.4  # the hold less the start delay, plus the tail
+    assert 2.2 < entry.duration_ms / 1000 < 2.4  # The hold minus the start delay, plus the tail.
     assert rig.said[0].startswith("pasted  [rec ")
 
 
@@ -157,7 +157,7 @@ def test_each_record_carries_the_runs_stamp_at_its_top_level(rig: Rig, monkeypat
 
 @pytest.mark.parametrize(
     ("hold_s", "start_delay_s", "reason"),
-    [(0.2, 0.08, "too short"), (0.35, 0.5, "no audio was captured")],
+    [(0.2, 0.08, "too short"), (0.35, 0.5, dictation.UNHEARD_WHY)],
 )
 def test_a_tap_or_a_press_with_no_audio_does_nothing(
     rig: Rig, hold_s: float, start_delay_s: float, reason: str
@@ -206,7 +206,7 @@ def test_a_missed_key_up_is_found_by_reading_the_key(rig: Rig) -> None:
     entry = rig.once(1.5, deliver_up=False)
     assert entry.outcome == "pasted"
     assert "key-up was missed" in entry.reason
-    assert entry.duration_ms < 2300  # the hold, the poll's grace and the tail
+    assert entry.duration_ms < 2300  # The hold, plus the poll's grace and the tail.
     assert rig.mic_closed()
 
 
@@ -315,6 +315,12 @@ def test_late_text_is_copied_not_pasted(rig: Rig) -> None:
     assert rig.said[-1] == f"  {TEXT}"
 
 
+def test_the_longest_release_tail_alone_never_makes_the_text_late(rig: Rig) -> None:
+    rig.settings = Settings(release_tail_s=10.0)
+    entry = rig.once(1.0)
+    assert (entry.outcome, entry.reason, rig.clipboard.pasted) == ("pasted", "", [TEXT])
+
+
 def test_a_click_into_another_window_of_the_same_app_in_the_hold_copies_and_keeps_no_window(rig: Rig) -> None:
     rig.at(1.0, lambda: setattr(rig.clipboard, "front", replace(standins.EDITOR, window=2)))
     entry = rig.once(2.0)
@@ -326,7 +332,7 @@ def test_a_click_into_another_window_of_the_same_app_in_the_hold_copies_and_keep
 
 def test_in_app_mode_a_copied_text_is_never_printed(rig: Rig) -> None:
     logs.configure(Mode.APP)
-    change_focus(rig)  # copied: the frontmost app changed during the hold
+    change_focus(rig)  # The text is copied because the frontmost app changed during the hold.
     entry = rig.once(2.0)
     assert (entry.outcome, rig.clipboard.held) == ("copied", TEXT)
     [line] = [json.loads(line) for line in rig.said]
@@ -345,7 +351,7 @@ def test_an_encoder_that_fails_fails_the_dictation_and_writes_no_file(rig: Rig) 
     assert "the audio could not be encoded (ValueError)" in entry.reason
     assert entry.notice == dictation.NOT_SAVED
     assert rig.heard == []
-    [line] = rig.records()  # the record is kept, without audio
+    [line] = rig.records()  # The record is kept without audio.
     assert rig.audio(str(line["id"])) is None
     assert set(Path(tempfile.gettempdir()).iterdir()) == before
 
@@ -365,7 +371,8 @@ def test_a_dictation_the_history_cannot_take_stays_in_memory_with_one_card_and_i
         run(rig.out, rig.settings, entries)
     assert [e.not_saved for e in entries] == ["SQLITE_READONLY", "SQLITE_READONLY"]
     cards = [c for c in seen.calls if c[0] == "notice" and c[1] == dictation.not_saved_card("")[0]]
-    assert cards == [("notice", *dictation.not_saved_card("SQLITE_READONLY"), NoticeKind.INFO)]  # once a run
+    # The card shows once per run.
+    assert cards == [("notice", *dictation.not_saved_card("SQLITE_READONLY"), NoticeKind.INFO)]
     failed = [fields for _level, event, fields in logged.lines if event == "history.write_failed"]
     assert failed[0] == {"error_type": "OperationalError", "error_name": "SQLITE_READONLY"}
     assert TEXT not in repr(logged.lines)
@@ -392,7 +399,8 @@ def test_an_error_in_the_model_fails_one_dictation_and_the_loop_goes_on(rig: Rig
     with pytest.raises(KeyboardInterrupt):
         run(rig.out, rig.settings, entries)
     assert [e.outcome for e in entries] == ["failed", "pasted"]
-    assert entries[0].reason == "unexpected error: RuntimeError"  # its type: its message could quote the text
+    # Only the type is kept, because the message could quote the text.
+    assert entries[0].reason == "unexpected error: RuntimeError"
     assert all(rig.audio(e.id) is not None for e in entries)
     assert rig.mic_closed()
 
@@ -463,7 +471,7 @@ def test_a_hang_with_a_restore_pending_gives_the_clipboard_back_before_it_exits(
         return TEXT
 
     held_at_hang: list[object] = []
-    rig.settings = Settings(restore_delay_s=5.0)  # the first restore is still due at the hang
+    rig.settings = Settings(restore_delay_s=5.0)  # The first restore is still due when the hang starts.
     rig.out = replace(rig.out, transcribe=second_hangs, exit_now=exit_now)
     rig.keys.press(0.5, 1.0)
     rig.keys.press(2.0, 1.0)
@@ -474,13 +482,38 @@ def test_a_hang_with_a_restore_pending_gives_the_clipboard_back_before_it_exits(
     assert held_at_exit == [MemoryClipboard().held]
 
 
-UNENCODABLE = "Hello \ud800 there."  # a lone surrogate: UTF-8 cannot encode it
+def test_a_hang_after_a_stop_with_a_restore_pending_still_saves_and_logs_before_it_exits(rig: Rig) -> None:
+    interrupts = Interrupts()
+    codes: list[int] = []
+    rig.out = replace(rig.out, shield=interrupts.shield, exit_now=codes.append)
+    rig.out.clipboard.paste(TEXT, standins.EDITOR, copy_reason="", restore_delay_s=5.0)
+    assert rig.out.clipboard.pending is not None  # The restore is still due when the hang is found.
+    entry = dictation.new_entry(rig.out)
+    interrupts.stop()
+    raised: list[BaseException] = []
+
+    def on_the_watchdogs_thread() -> None:
+        try:
+            dictation.hung(rig.out, "the model call", 1.0, entry)()
+        except BaseException as error:
+            raised.append(error)
+
+    thread = threading.Thread(target=on_the_watchdogs_thread)
+    thread.start()
+    thread.join()
+    assert (raised, codes) == ([], [dictation.EXIT_HUNG])
+    assert rig.clipboard.held == MemoryClipboard().held
+    assert [record["id"] for record in rig.records()][-1] == entry.id
+    assert any("the model call did not return" in line for line in rig.said)
+
+
+UNENCODABLE = "Hello \ud800 there."  # A lone surrogate, which UTF-8 cannot encode.
 
 
 def test_a_text_that_cannot_be_encoded_is_kept_pasted_and_the_loop_goes_on(rig: Rig) -> None:
     texts = [UNENCODABLE, TEXT]
     model(rig, lambda _samples: texts.pop(0))
-    logs.configure(Mode.APP)  # every line goes to the log
+    logs.configure(Mode.APP)  # Every line goes to the log.
     rig.keys.press(0.5, 1.0)
     rig.keys.press(5.0, 1.0)
     rig.keys.stop_at = rig.clock.now() + 10 * SECOND
@@ -488,8 +521,9 @@ def test_a_text_that_cannot_be_encoded_is_kept_pasted_and_the_loop_goes_on(rig: 
     with pytest.raises(KeyboardInterrupt):
         run(rig.out, rig.settings, entries)
     assert [e.outcome for e in entries] == ["pasted", "pasted"]
-    assert [r["text"] for r in rig.records()] == ["Hello \ufffd there.", TEXT]  # the text the clipboard took
-    assert rig.clipboard.pasted == ["Hello \ufffd there.", f" {TEXT}"]  # joined: the same app, soon after
+    assert [r["text"] for r in rig.records()] == ["Hello \ufffd there.", TEXT]  # The text that the clipboard accepted.
+    # Joined, because it went to the same app soon after.
+    assert rig.clipboard.pasted == ["Hello \ufffd there.", f" {TEXT}"]
     assert entries[0].reason == (
         "1 character of the text could not be encoded as UTF-8 and was written to the clipboard as U+FFFD"
     )
@@ -500,13 +534,13 @@ def test_a_text_that_cannot_be_encoded_is_printed_escaped_in_the_terminal(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     raw = io.BytesIO()
-    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="utf-8"))  # strict, as a terminal's stdout is
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="utf-8"))  # Strict, as a terminal's stdout is.
     model(rig, lambda _samples: UNENCODABLE)
-    change_focus(rig)  # copied, so the terminal shows the text
+    change_focus(rig)  # Copied, so the terminal shows the text.
     entry = rig.once(1.0)
     assert entry.outcome == "copied"
     assert raw.getvalue().decode().endswith("  Hello \\ud800 there.\n")
-    assert rig.records()[0]["text"] == "Hello \ufffd there."  # the history keeps what UTF-8 can hold
+    assert rig.records()[0]["text"] == "Hello \ufffd there."  # The history keeps what UTF-8 can hold.
 
 
 @pytest.mark.parametrize(
@@ -540,7 +574,7 @@ def test_a_press_while_the_last_dictation_is_being_finished_is_ignored_with_one_
 
     model(rig, slow)
     rig.keys.press(0.5, 2.0)
-    rig.keys.press(3.3, 0.8)  # pressed and released while the first is transcribed
+    rig.keys.press(3.3, 0.8)  # Pressed and released while the first dictation is transcribed.
     rig.keys.stop_at = rig.clock.now() + 10 * SECOND
     entries: list[Entry] = []
     with pytest.raises(KeyboardInterrupt):
@@ -563,10 +597,10 @@ def test_a_press_held_through_the_last_dictation_is_dictated_next_even_with_a_bl
         return TEXT
 
     model(rig, slow)
-    if blind:  # reads the key up while it is held, as after a relaunch
+    if blind:  # Reads the key as up while it is held, as happens after a relaunch.
         rig.out = replace(rig.out, dictation_key=dictation.KeyPoll(lambda: False))
     rig.keys.press(0.5, 2.0)
-    rig.keys.press(3.3, 3.0)  # pressed while the first is transcribed, still held after it
+    rig.keys.press(3.3, 3.0)  # Pressed while the first dictation is transcribed, and still held after it.
     rig.keys.stop_at = rig.clock.now() + 15 * SECOND
     entries: list[Entry] = []
     with pytest.raises(KeyboardInterrupt):
@@ -581,7 +615,8 @@ def test_a_press_made_while_busy_whose_key_up_was_missed_is_refused(rig: Rig) ->
 
     model(rig, slow)
     rig.keys.press(0.5, 2.0)
-    rig.keys.press(3.3, 0.5, deliver_up=False)  # released before the first is done; the poll reads it up
+    # Released before the first dictation is done, so the poll reads the key as up.
+    rig.keys.press(3.3, 0.5, deliver_up=False)
     rig.keys.stop_at = rig.clock.now() + 10 * SECOND
     entries: list[Entry] = []
     with pytest.raises(KeyboardInterrupt):
@@ -622,17 +657,17 @@ def test_the_dictionary_changes_the_text_pasted_and_the_history_keeps_the_models
     entry = rig.once(2.0)
     assert (entry.outcome, rig.clipboard.pasted) == ("pasted", [FIXED])
     [line] = rig.records()
-    assert line["text"] == HEARD  # corrections hold offsets into the model's text
+    assert line["text"] == HEARD  # Corrections hold offsets into the model's text.
     assert line["changes"] == [
         {"start": 12, "end": 21, "heard": "former IM", "written": "400 IM", "tier": 2},
         {"start": 29, "end": 37, "heard": "pie test", "written": "pytest", "tier": 2},
     ]
-    assert line["words"] == 8  # of the text pasted
+    assert line["words"] == 8  # Counted in the pasted text.
     assert "pasted" not in line
     assert "dictionary" in line["timings_ms"]  # ty: ignore[unsupported-operator]
     made = Dictation.from_record(line)
     assert made is not None
-    assert recent_entry(made).text == FIXED  # Paste last pastes what was pasted
+    assert recent_entry(made).text == FIXED  # Paste last pastes what was pasted the first time.
 
 
 def test_a_dictionary_that_raises_pastes_the_models_text_and_says_so_by_its_type(
@@ -662,15 +697,15 @@ def test_a_dictionary_file_that_does_not_load_is_told_once_and_the_last_good_one
     rig.out = replace(rig.out, indicator=seen, dictionary=dictionary.Current(dictionary.DictionaryFile(file)).read)
     model(rig, lambda _samples: HEARD)
     rig.once(2.0)
-    file.write_text('version = 1\n[[term]]\nwritten = ""\n')  # term 1 is empty: refused
+    file.write_text('version = 1\n[[term]]\nwritten = ""\n')  # Term 1 is empty, so the file is refused.
     rig.once(2.0)
     rig.once(2.0)
     file.unlink()
-    file.mkdir()  # a folder in its place: it cannot be read
+    file.mkdir()  # A folder in its place cannot be read.
     rig.once(2.0)
-    assert rig.clipboard.pasted == [FIXED] * 4  # the last good dictionary, every time
+    assert rig.clipboard.pasted == [FIXED] * 4  # The last good dictionary applies every time.
     cards = [c for c in seen.calls if c[0] == "notice"]
-    assert cards == [("notice", *dictionary_card, NoticeKind.INFO)] * 2  # once for each new reason
+    assert cards == [("notice", *dictionary_card, NoticeKind.INFO)] * 2  # One card for each new reason.
     refused = [fields["why"] for _level, event, fields in logged.lines if event == "dictionary.refused"]
     assert refused == [f"{file}: term 1: written as is empty", f"{file}: could not be read (IsADirectoryError)"]
     assert [r["outcome"] for r in rig.records()] == ["pasted"] * 4
@@ -681,7 +716,7 @@ dictionary_card = dictation.DICTIONARY_REFUSED
 
 @dataclass
 class Seen:
-    """An indicator that keeps every call, the levels apart."""
+    """Record every indicator call, keeping the levels separate."""
 
     calls: list[tuple[str, ...]] = field(default_factory=list)
     levels: list[float] = field(default_factory=list)
@@ -738,11 +773,12 @@ def silence(rig: Rig) -> None:
 @pytest.mark.parametrize(
     ("hold_s", "arrange", "shown"),
     [
-        (2.0, lambda _rig: None, [REST, STARTING, RECORDING, TRANSCRIBING, REST, GIVEN_BACK]),  # rest at the paste
+        # The pill rests at the paste.
+        (2.0, lambda _rig: None, [REST, STARTING, RECORDING, TRANSCRIBING, REST, GIVEN_BACK]),
         (0.2, lambda _rig: None, [REST, STARTING, RECORDING, REST]),
         (2.0, chord, [REST, STARTING, RECORDING, REST]),
         (2.0, silence, [REST, STARTING, RECORDING, TRANSCRIBING, TROUBLE, ("notice", *NOTHING_HEARD)]),
-        (0.8, silence, [REST, STARTING, RECORDING, TRANSCRIBING, REST]),  # under QUIET_EMPTY_S: rests quietly
+        (0.8, silence, [REST, STARTING, RECORDING, TRANSCRIBING, REST]),  # Under QUIET_EMPTY_S, the pill rests quietly.
         (2.0, change_focus, [REST, STARTING, RECORDING, TRANSCRIBING, COPIED]),
         (2.0, own_app_in_front, [REST, STARTING, RECORDING, TRANSCRIBING, COPIED]),
         (2.0, fail_the_model, [REST, STARTING, RECORDING, TRANSCRIBING, TROUBLE, ("notice", *UNEXPECTED)]),
@@ -781,6 +817,58 @@ def test_the_indicator_is_told_each_state_in_order(
     assert all(0 < level <= 1 for level in seen.levels)
 
 
+@pytest.mark.parametrize(("hold_s", "start_delay_s"), [(1.0, 1.5), (0.2, 1.5)], ids=["held", "tap"])
+def test_a_hold_released_before_the_microphone_started_has_a_card_and_a_warning_a_tap_rests(
+    rig: Rig, hold_s: float, start_delay_s: float
+) -> None:
+    seen, logged = Seen(), support.Logged()
+    rig.mic.start_delay_s = start_delay_s
+    rig.out = replace(rig.out, indicator=seen, tells=True)
+    rig.keys.press(0.5, hold_s)
+    rig.keys.stop_at = rig.clock.now() + 10 * SECOND
+    entries: list[Entry] = []
+    with pytest.raises(KeyboardInterrupt):
+        run(rig.out, rig.settings, entries)
+    [entry] = entries
+    assert (entry.is_dictation, entry.outcome, rig.records(), rig.heard, rig.clipboard.pasted) == (
+        False,
+        "ignored",
+        [],
+        [],
+        [],
+    )
+    [(level, _, fields)] = [line for line in logged.lines if line[1] == "dictation"]
+    if hold_s < dictation.SHORTEST_PRESS_S:
+        assert seen.calls == [REST, STARTING, REST]
+        assert (level, fields["reason"]) == ("info", "too short to be a dictation")
+    else:
+        assert seen.calls == [REST, STARTING, TROUBLE, ("notice", *dictation.MIC_TOO_LATE, NoticeKind.TROUBLE)]
+        assert (level, fields["reason"]) == ("warning", dictation.UNHEARD_WHY)
+
+
+def test_a_stop_during_the_save_still_logs_counts_and_shows_the_dictation(rig: Rig) -> None:
+    seen, logged, interrupts = Seen(), support.Logged(), Interrupts()
+    save = rig.out.save
+
+    def stop_while_saving(kept: dict[str, Any], flac: bytes | None) -> BaseException | None:
+        interrupts.stop()
+        return save(kept, flac)
+
+    own_app_in_front(rig)
+    rig.out = replace(rig.out, indicator=seen, shield=interrupts.shield, save=stop_while_saving, tells=True)
+    rig.keys.press(0.5, 2.0)
+    entries: list[Entry] = []
+    with pytest.raises(KeyboardInterrupt):
+        run(rig.out, rig.settings, entries)
+    [entry] = entries
+    assert entry.outcome == "copied"
+    assert [r["id"] for r in rig.records()] == [entry.id]
+    assert "dictation" in logged.events()
+    assert logs.scrub.texts == ()
+    assert seen.calls[-1] == COPIED
+    assert summary(entries)["dictations"] == 1
+
+
 def test_a_press_right_after_a_paste_records_and_both_restores_give_back_the_clipboard_from_before(rig: Rig) -> None:
     restore_wait_s = rig.settings.restore_delay_s
 
@@ -789,8 +877,9 @@ def test_a_press_right_after_a_paste_records_and_both_restores_give_back_the_cli
         @override
         def show(self, state: State) -> None:
             super().show(state)
-            if self.calls[-2:] == [TRANSCRIBING, REST] and self.calls.count(REST) == 2:  # the first paste was posted
-                rig.keys.press(restore_wait_s / 4, 2.0)  # down before the clipboard's deadline
+            # The first paste has been posted.
+            if self.calls[-2:] == [TRANSCRIBING, REST] and self.calls.count(REST) == 2:
+                rig.keys.press(restore_wait_s / 4, 2.0)  # Pressed before the clipboard's deadline.
 
     seen = PressAtThePaste()
     rig.out = replace(rig.out, indicator=seen)
@@ -802,7 +891,7 @@ def test_a_press_right_after_a_paste_records_and_both_restores_give_back_the_cli
     assert [e.outcome for e in entries] == ["pasted", "pasted"]
     assert seen.calls == [REST, *[STARTING, RECORDING, TRANSCRIBING, REST] * 2]
     assert rig.clipboard.pasted == [TEXT, f" {TEXT}"]
-    assert rig.clipboard.held == MemoryClipboard().held  # given back in the second hold, and after it
+    assert rig.clipboard.held == MemoryClipboard().held  # Restored during the second hold, and after it.
     assert not any("ignored" in line for line in rig.said)
 
 
@@ -815,14 +904,14 @@ def test_the_loop_gives_the_clipboard_back_at_its_deadline_and_at_its_end(rig: R
     rig.keys.stop_at = rig.clock.now() + 10 * SECOND
     with pytest.raises(KeyboardInterrupt):
         run(rig.out, rig.settings, [])
-    assert held == [TEXT]  # before the deadline the text is still there for a slow app
+    assert held == [TEXT]  # Before the deadline, the text is still there for a slow app.
     assert rig.clipboard.held == MemoryClipboard().held
     rig.keys.press(0.5, 2.0)
-    before = 2.6 + rig.settings.release_tail_s  # after the paste, before its deadline
+    before = 2.6 + rig.settings.release_tail_s  # After the paste, before its deadline.
     rig.keys.stop_at = rig.clock.now() + round(before * SECOND)
     with pytest.raises(KeyboardInterrupt):
         run(rig.out, rig.settings, [])
-    assert rig.clipboard.held == MemoryClipboard().held  # a stop before the deadline gives it back
+    assert rig.clipboard.held == MemoryClipboard().held  # A stop before the deadline restores the clipboard.
 
 
 def test_a_stop_just_after_a_paste_gives_the_clipboard_back_no_sooner_than_its_delay(rig: Rig) -> None:
@@ -869,9 +958,9 @@ def test_a_press_held_through_the_model_call_is_kept_and_starts_when_the_loop_is
         nonlocal calls
         calls += 1
         if calls == 1:
-            rig.keys.press(0.2, 3.0)  # down 0.2 s into the model call, held well past it
+            rig.keys.press(0.2, 3.0)  # Pressed 0.2 s into the model call and held well past it.
             rig.clock.sleep(0.2)
-            rig.out.presses.down()  # the key tap's call as the key goes down
+            rig.out.presses.down()  # The key tap makes this call as the key goes down.
             rig.clock.sleep(1.0)
         return TEXT
 
@@ -881,13 +970,13 @@ def test_a_press_held_through_the_model_call_is_kept_and_starts_when_the_loop_is
     entries = run_until(rig, 12)
     assert [e.outcome for e in entries] == ["pasted", "pasted"]
     first, second = entries
-    assert 1000 <= second.timings_ms["busy_wait"] < 1300  # from the key-down to the loop being free
+    assert 1000 <= second.timings_ms["busy_wait"] < 1300  # Measured from the key-down until the loop is free.
     assert "busy_wait" not in first.timings_ms
     assert second.timings_ms["down_to_first_frame"] >= second.timings_ms["busy_wait"]
     assert seen.calls == [
         REST,
         *[STARTING, RECORDING, TRANSCRIBING],
-        STARTING,  # at once, from the key tap, while the model ran: no Rest at the paste after it
+        STARTING,  # Shown at once by the key tap while the model ran, so there is no Rest at the paste after it.
         *[STARTING, RECORDING, TRANSCRIBING, REST],
     ]
     assert rig.records()[1]["timings_ms"]["busy_wait"] == second.timings_ms["busy_wait"]  # ty: ignore[not-subscriptable]
@@ -903,12 +992,12 @@ def test_every_press_released_before_the_loop_is_free_is_refused_with_a_card(rig
     rig.out = replace(rig.out, indicator=seen)
     model(rig, slow)
     rig.keys.press(0.5, 2.0)
-    rig.keys.press(3.0, 0.4)  # both pressed and released while the first is transcribed
+    rig.keys.press(3.0, 0.4)  # Both pressed and released while the first dictation is transcribed.
     rig.keys.press(3.6, 0.4)
     entries = run_until(rig, 12)
     assert [e.outcome for e in entries] == ["pasted"]
     card = ("notice", *loop.REFUSED[loop.Why.BUSY], NoticeKind.DROPPED)
-    assert seen.calls.count(card) == 2  # a card every time; the cue has its own limit
+    assert seen.calls.count(card) == 2  # A card shows every time, but the cue has its own limit.
     assert seen.calls[-2:] == [REST, card]
     assert rig.said.count("ignored a press made while the last dictation was being finished: hold the key again") == 2
 
@@ -926,7 +1015,7 @@ def test_a_press_while_paused_opens_nothing_and_shows_its_card(rig: Rig) -> None
 
 def test_a_press_while_the_first_runs_recovery_window_shows_waits_with_its_card_and_then_dictates(rig: Rig) -> None:
     seen = Seen()
-    window = [True]  # the window is open and visible, then closed by any path
+    window = [True]  # The window is open and visible, and then any path closes it.
     rig.out = replace(rig.out, indicator=seen, gated=lambda: window[0])
     rig.keys.press(0.5, 2.0)
     assert run_until(rig, 4) == []
@@ -958,7 +1047,8 @@ def test_a_press_in_our_own_settings_page_is_ignored_with_a_line_and_no_card(rig
     rig.out = replace(rig.out, indicator=seen, settings_shown=lambda: True)
     rig.keys.press(0.5, 2.0)
     assert run_until(rig, 5) == []
-    assert (rig.mic.recordings, rig.records(), seen.calls) == ([], [], [REST, REST])  # the loop's, then the press's
+    # The loop's Rest, then the press's Rest.
+    assert (rig.mic.recordings, rig.records(), seen.calls) == ([], [], [REST, REST])
     assert rig.said == ["ignored a press made in Secretarybird's own Settings page"]
 
 
@@ -967,10 +1057,10 @@ def test_a_press_kept_while_our_settings_page_came_to_the_front_is_ignored_and_r
 
     def slow(_samples: np.ndarray) -> str:
         if not shown[0]:
-            rig.keys.press(0.2, 3.0)  # down during the model call, held well past it
+            rig.keys.press(0.2, 3.0)  # Pressed during the model call and held well past it.
             rig.clock.sleep(0.2)
             rig.out.presses.down()
-            shown[0] = True  # the user opened our Settings page meanwhile
+            shown[0] = True  # The user opened our Settings page in the meantime.
             rig.clock.sleep(1.0)
         return TEXT
 
@@ -978,8 +1068,8 @@ def test_a_press_kept_while_our_settings_page_came_to_the_front_is_ignored_and_r
     rig.out = replace(rig.out, indicator=seen, settings_shown=lambda: shown[0])
     model(rig, slow)
     rig.keys.press(0.5, 1.0)
-    assert [e.outcome for e in run_until(rig, 12)] == ["copied"]  # the kept press dictated nothing
-    assert seen.calls[-1] == REST  # not left on Starting
+    assert [e.outcome for e in run_until(rig, 12)] == ["copied"]  # The kept press dictated nothing.
+    assert seen.calls[-1] == REST  # The pill is not left on Starting.
     assert not [call for call in seen.calls if call[0] == "notice"]
     assert rig.said[-1] == "ignored a press made in Secretarybird's own Settings page"
 
@@ -991,13 +1081,13 @@ def test_a_press_waiting_through_a_copied_dictation_sees_no_copied_after_its_sta
         nonlocal calls
         calls += 1
         if calls == 1:
-            rig.keys.press(0.2, 3.0)  # down during the model call, held well past it
+            rig.keys.press(0.2, 3.0)  # Pressed during the model call and held well past it.
             rig.clock.sleep(0.2)
             rig.out.presses.down()
             rig.clock.sleep(1.0)
         return TEXT
 
-    own_app_in_front(rig)  # each dictation is copied, not pasted
+    own_app_in_front(rig)  # Each dictation is copied, not pasted.
     rig.out = replace(rig.out, indicator=seen)
     model(rig, slow)
     rig.keys.press(0.5, 1.0)
@@ -1033,12 +1123,12 @@ def test_a_hold_ended_by_the_longest_recording_says_so_after_its_paste(rig: Rig)
 def test_a_hold_with_no_voice_for_5_s_says_so_on_screen_not_in_a_line(
     tmp_path: Path, said: Callable[[], list[str]]
 ) -> None:
-    out, clock, keys, mic, clipboard = stand_ins(tone(8.0, amplitude=1e-4), lambda _s: "")  # -80 dBFS: no voice
+    out, clock, keys, mic, clipboard = stand_ins(tone(8.0, amplitude=1e-4), lambda _s: "")  # -80 dBFS, so no voice.
     seen = Seen()
     rig = Rig(replace(kept_in(out, tmp_path), indicator=seen), clock, keys, mic, clipboard, said, Settings())
     rig.once(7.0)
     quiet = ("notice", *dictation.quiet_card("stand-in microphone"), NoticeKind.INFO)
-    assert seen.calls.count(quiet) == 1  # once a hold
+    assert seen.calls.count(quiet) == 1  # Once per hold.
     assert not any("stand-in microphone" in line for line in rig.said)
     loud = Seen()
     rig.out = replace(rig.out, indicator=loud)
@@ -1047,7 +1137,7 @@ def test_a_hold_with_no_voice_for_5_s_says_so_on_screen_not_in_a_line(
     assert not [call for call in loud.calls if call[0] == "notice"]
 
 
-NAME = "Sam\u2019s AirPods Pro"  # a stand-in device name, with the curly apostrophe macOS gives
+NAME = "Sam\u2019s AirPods Pro"  # A stand-in device name, with the curly apostrophe that macOS uses.
 
 
 def test_the_pill_is_told_which_microphone_opened_and_no_line_says_it(rig: Rig) -> None:
@@ -1086,12 +1176,13 @@ def test_a_clipboard_macos_will_not_let_us_read_is_said_once_a_run(rig: Rig) -> 
     rig.keys.press(4.0, 1.0)
     assert [e.outcome for e in run_until(rig, 10)] == ["pasted", "pasted"]
     assert seen.calls.count(("notice", *loop.UNREAD, NoticeKind.GRANT)) == 1
-    assert rig.clipboard.held == f" {TEXT}"  # pasted (joined); never read, so nothing to give back
+    # Pasted and joined. The clipboard was never read, so there is nothing to restore.
+    assert rig.clipboard.held == f" {TEXT}"
 
 
 def test_a_press_during_a_portaudio_refresh_waits_for_it_and_the_wait_is_kept(rig: Rig) -> None:
     logs.configure(Mode.APP)
-    refreshes = [0.0, 300.0]  # the second idle turn finds the device list stale
+    refreshes = [0.0, 300.0]  # The second idle turn finds the device list stale.
 
     def refresh() -> float | None:
         if not refreshes:
@@ -1099,7 +1190,7 @@ def test_a_press_during_a_portaudio_refresh_waits_for_it_and_the_wait_is_kept(ri
         took = refreshes.pop(0)
         if not took:
             return None
-        rig.keys.press(0.1, 1.5)  # down 0.1 s into the refresh
+        rig.keys.press(0.1, 1.5)  # Pressed 0.1 s into the refresh.
         rig.clock.sleep(took / 1000)
         return took
 
@@ -1109,6 +1200,39 @@ def test_a_press_during_a_portaudio_refresh_waits_for_it_and_the_wait_is_kept(ri
     assert 190 <= entries[0].timings_ms["busy_wait"] <= 210
     lines = [json.loads(line) for line in rig.said]
     assert [line["portaudio_refresh_ms"] for line in lines if line["event"] == "microphone.refreshed"] == [300.0]
+
+
+def test_a_press_kept_through_a_device_change_opens_the_microphone_only_after_the_refresh(rig: Rig) -> None:
+    order: list[str] = []
+    stale = [False]
+    calls = 0
+
+    def slow(_samples: np.ndarray) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            stale[0] = True  # A device goes away during the first dictation.
+            rig.keys.press(0.2, 3.0)  # Pressed during the model call and held well past it.
+            rig.clock.sleep(1.2)
+        return TEXT
+
+    def refresh() -> float | None:
+        if not stale[0]:
+            return None
+        stale[0] = False
+        order.append("refresh")
+        return 1.0
+
+    def open_mic(indicator: Indicator) -> Recording:
+        order.append("open")
+        return rig.mic.open(indicator)
+
+    rig.out = replace(rig.out, refresh_mic=refresh, open_mic=open_mic)
+    model(rig, slow)
+    rig.keys.press(0.5, 1.0)
+    entries = run_until(rig, 12)
+    assert [e.outcome for e in entries] == ["pasted", "pasted"]
+    assert order == ["open", "refresh", "open"]
 
 
 def test_a_hung_portaudio_restart_says_so_and_exits(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1128,7 +1252,7 @@ def test_a_hung_portaudio_restart_says_so_and_exits(rig: Rig, monkeypatch: pytes
 
 @dataclass
 class Drawing(Seen):
-    """An indicator that draws each state, stamping the loop's slot as the pill does."""
+    """Draw each state and stamp the loop's slot, as the pill does."""
 
     rig: Rig | None = None
     late_release: bool = False
@@ -1156,13 +1280,14 @@ def test_a_draw_after_the_paste_is_left_out(rig: Rig) -> None:
     rig.out = replace(rig.out, drawn=DrawSlot(rig.clock.now))
     rig.out = replace(rig.out, indicator=Drawing(rig=rig, late_release=True))
     entry = rig.once(2.0)
-    rig.out.drawn.drawn(Mark.RELEASE)  # after the paste: too late, and never a second write
+    # This comes after the paste, so it is too late, and the slot is never written twice.
+    rig.out.drawn.drawn(Mark.RELEASE)
     assert "release_to_drawn" not in entry.timings_ms
     assert "release_to_drawn" not in rig.records()[0]["timings_ms"]  # ty: ignore[unsupported-operator]
 
 
 def other_key(rig: Rig, at_s: float) -> None:
-    """A key-down of another key (Return, an arrow, Cmd-Z) `at_s` from now."""
+    """Queue a key-down of another key, such as Return, an arrow or Cmd-Z, `at_s` from now."""
     rig.keys.events.append(keys.KeyEvent(keys.KeyKind.OTHER, rig.clock.now() + round(at_s * SECOND)))
     rig.keys.events.sort(key=lambda e: e.t)
 
@@ -1173,7 +1298,7 @@ def test_a_dictation_right_after_another_into_the_same_app_is_joined_with_one_sp
     entries = run_until(rig, 9)
     assert rig.clipboard.pasted == [TEXT, f" {TEXT}"]
     assert [e.joined for e in entries] == [False, True]
-    assert [line["text"] for line in rig.records()] == [TEXT, TEXT]  # the space is pasted, never kept
+    assert [line["text"] for line in rig.records()] == [TEXT, TEXT]  # The joining space is pasted but never kept.
     assert [line["joined"] for line in rig.records()] == [False, True]
 
 
@@ -1189,10 +1314,20 @@ def test_another_app_a_late_dictation_or_a_copied_one_gives_no_space(rig: Rig) -
     rig.keys.press(0.5, 1.0)
     rig.keys.press(3.5, 1.0)
     rig.at(3.0, lambda: setattr(rig.clipboard, "front", App("Notes", "com.apple.Notes")))
-    rig.keys.press(3.5 + dictation.JOIN_WINDOW_S + 3, 1.0)  # in Notes again, but past the window
-    rig.keys.press(3.5 + dictation.JOIN_WINDOW_S + 6, 1.0)  # joined to the one before
+    rig.keys.press(3.5 + dictation.JOIN_WINDOW_S + 3, 1.0)  # In Notes again, but past the join window.
+    rig.keys.press(3.5 + dictation.JOIN_WINDOW_S + 6, 1.0)  # Joined to the one before.
     run_until(rig, 3.5 + dictation.JOIN_WINDOW_S + 10)
     assert rig.clipboard.pasted == [TEXT, TEXT, TEXT, f" {TEXT}"]
+
+
+def test_a_click_into_another_window_of_the_same_app_between_two_dictations_gives_no_space(rig: Rig) -> None:
+    rig.clipboard.front = replace(standins.EDITOR, window=1)
+    rig.keys.press(0.5, 1.0)
+    rig.at(3.0, lambda: setattr(rig.clipboard, "front", replace(standins.EDITOR, window=2)))
+    rig.keys.press(3.5, 1.0)
+    rig.keys.press(6.5, 1.0)  # In the second window again, so this one is joined.
+    run_until(rig, 12)
+    assert rig.clipboard.pasted == [TEXT, TEXT, f" {TEXT}"]
 
 
 def test_a_text_that_does_not_start_a_word_or_follows_a_digit_is_not_joined(rig: Rig) -> None:
@@ -1207,7 +1342,7 @@ def test_a_text_that_does_not_start_a_word_or_follows_a_digit_is_not_joined(rig:
         " and more",
         " at 5",
         "3 apples",
-    ]  # after a digit: none
+    ]  # No space is added after a digit.
 
 
 LAST = "the last dictation's text"
@@ -1216,7 +1351,7 @@ WALL = 1_800_000_000.0
 
 @dataclass
 class Asking:
-    """The main thread's requests, each when the stand-in clock reaches its time."""
+    """Make the main thread's requests, each when the stand-in clock reaches its time."""
 
     rig: Rig
     queue: list[Request] = field(default_factory=list)
@@ -1265,7 +1400,7 @@ def request_lines(rig: Rig) -> list[dict[str, Any]]:
 def test_a_paste_last_between_dictations_pastes_and_gives_the_clipboard_back(rig: Rig, asking: Asking) -> None:
     logs.configure(Mode.APP)
     asking.ask(0.5)
-    asking.ask(0.8)  # a second within the first's restore delay: it inherits the first's save
+    asking.ask(0.8)  # A second request within the first one's restore delay inherits the first one's save.
     run_until(rig, 4)
     assert rig.clipboard.pasted == [LAST, LAST]
     assert rig.clipboard.held == MemoryClipboard().held
@@ -1274,12 +1409,50 @@ def test_a_paste_last_between_dictations_pastes_and_gives_the_clipboard_back(rig
     ] * 2
 
 
+def test_a_press_released_while_a_request_is_served_is_refused_as_busy_and_opens_no_microphone(
+    rig: Rig, asking: Asking
+) -> None:
+    logs.configure(Mode.APP)
+    asking.menu_until = rig.clock.now() + round(1.5 * SECOND)  # The request waits a second for the menu to close.
+    asking.ask(0.5)
+    rig.keys.press(0.7, 0.5)
+    entries = run_until(rig, 5)
+    assert (entries, rig.mic.recordings) == ([], [])
+    assert rig.clipboard.pasted == [LAST]
+    assert [line["why"] for line in map(json.loads, rig.said) if line["event"] == "press.dropped"] == ["busy"]
+
+
+def test_a_key_down_while_the_first_request_is_served_shows_starting_at_once(rig: Rig, asking: Asking) -> None:
+    seen = Seen()
+    rig.out = replace(rig.out, indicator=seen)
+    asking.menu_until = rig.clock.now() + round(1.5 * SECOND)
+    asking.ask(0.5)
+    rig.keys.press(0.7, 0.5)
+    rig.at(0.7, rig.out.presses.down)  # The key tap makes this call as the key goes down.
+    assert run_until(rig, 5) == []
+    # No dictation ran, so Starting can only come from the key-down itself.
+    busy = ("notice", *loop.REFUSED[loop.Why.BUSY], NoticeKind.DROPPED)
+    assert seen.calls == [("show", State.REST), ("show", State.STARTING), ("show", State.REST), busy]
+
+
+def test_a_press_held_while_a_request_is_served_is_dictated_after_it_and_its_wait_is_kept(
+    rig: Rig, asking: Asking
+) -> None:
+    asking.menu_until = rig.clock.now() + round(1.5 * SECOND)
+    asking.ask(0.5)
+    rig.keys.press(0.7, 3.0)
+    entries = run_until(rig, 9)
+    assert [e.outcome for e in entries] == ["pasted"]
+    assert rig.clipboard.pasted == [LAST, TEXT]
+    assert 700 <= entries[0].timings_ms["busy_wait"] <= 900
+
+
 def test_a_request_while_a_dictation_is_in_flight_is_dropped_with_the_card(rig: Rig, asking: Asking) -> None:
     seen = Seen()
     rig.out = replace(rig.out, indicator=seen)
     logs.configure(Mode.APP)
     rig.keys.press(0.5, 2.0)
-    asking.ask(1.5, via=Via.HOTKEY)  # during the hold
+    asking.ask(1.5, via=Via.HOTKEY)  # Asked during the hold.
     run_until(rig, 6)
     assert rig.clipboard.pasted == [TEXT]
     assert ("notice", *loop.REFUSED[loop.Why.BUSY], NoticeKind.DROPPED) in seen.calls
@@ -1287,7 +1460,7 @@ def test_a_request_while_a_dictation_is_in_flight_is_dropped_with_the_card(rig: 
 
 
 def test_a_request_after_the_paste_survives_the_loops_drain_and_runs(rig: Rig, asking: Asking) -> None:
-    rig.mic.close_s = SLOW_CLOSE_S  # the loop is still finishing when it is asked for
+    rig.mic.close_s = SLOW_CLOSE_S  # The loop is still finishing when the request comes.
     rig.keys.press(0.5, 1.0)
     asking.ask(1.5 + rig.settings.release_tail_s + 0.05)
     run_until(rig, 6)
@@ -1299,7 +1472,8 @@ def test_a_late_request_copies_with_the_copied_pill(rig: Rig, asking: Asking) ->
     rig.out = replace(rig.out, indicator=seen)
     logs.configure(Mode.APP)
     asking.ask(0.5)
-    rig.clock.sleep(0.5 + loop.REQUEST_LATE_S + 0.1)  # the loop takes it this late (a long transcription)
+    # The loop takes the request this late, as after a long transcription.
+    rig.clock.sleep(0.5 + loop.REQUEST_LATE_S + 0.1)
     run_until(rig, 3)
     assert (rig.clipboard.pasted, rig.clipboard.held) == ([], LAST)
     assert COPIED in seen.calls
@@ -1310,7 +1484,7 @@ def test_the_menu_wait_never_makes_a_request_late(rig: Rig, asking: Asking) -> N
     asking.menu_until = rig.clock.now() + round(1.8 * SECOND)
     asking.ask(0.3)
     run_until(rig, 4)
-    assert rig.clipboard.pasted == [LAST]  # pasted once the menu closed, 1.5 s after it was asked for
+    assert rig.clipboard.pasted == [LAST]  # Pasted once the menu closed, 1.5 s after it was asked for.
 
 
 def test_a_menu_that_stays_open_copies(rig: Rig, asking: Asking) -> None:
@@ -1335,7 +1509,7 @@ def test_a_request_whose_app_is_not_in_front_copies(
 ) -> None:
     logs.configure(Mode.APP)
     arrange(rig)
-    asking.wire()  # again, on the arranged desktop
+    asking.wire()  # Wire again, on the arranged desktop.
     asking.ask(0.3)
     run_until(rig, 3)
     assert (rig.clipboard.pasted, rig.clipboard.held) == ([], LAST)
@@ -1347,7 +1521,7 @@ def test_only_a_hot_key_waits_for_its_modifiers_to_go_up(rig: Rig, asking: Askin
     asking.ask(0.3, via=Via.MENU)
     run_until(rig, 2)
     assert (rig.clipboard.pasted, asking.asked_modifiers) == ([LAST], 0)
-    asking.modifiers_until = rig.clock.now() + round(0.7 * SECOND)  # under HOTKEY_RELEASE_WAIT_S
+    asking.modifiers_until = rig.clock.now() + round(0.7 * SECOND)  # Under HOTKEY_RELEASE_WAIT_S.
     asking.ask(0.3, via=Via.HOTKEY)
     pasted_at: list[int] = []
     post = rig.out.desktop.post
@@ -1358,7 +1532,7 @@ def test_only_a_hot_key_waits_for_its_modifiers_to_go_up(rig: Rig, asking: Askin
     run_until(rig, 2)
     assert rig.clipboard.pasted == [LAST, LAST]
     assert asking.asked_modifiers > 1
-    assert pasted_at[0] >= asking.modifiers_until  # posted once Control and Option were up
+    assert pasted_at[0] >= asking.modifiers_until  # Posted once Control and Option were released.
 
 
 def test_the_age_limit_applies_to_the_hot_key_only(rig: Rig, asking: Asking) -> None:
@@ -1369,7 +1543,7 @@ def test_the_age_limit_applies_to_the_hot_key_only(rig: Rig, asking: Asking) -> 
     asking.ask(0.3, via=Via.HOTKEY)
     asking.ask(1.5, via=Via.MENU)
     run_until(rig, 4)
-    assert rig.clipboard.pasted == [LAST]  # the menu's, whatever its age
+    assert rig.clipboard.pasted == [LAST]  # The menu pastes it, whatever its age.
     assert ("notice", *loop.old_card(asking.entry.time), NoticeKind.DROPPED) in seen.calls  # ty: ignore[invalid-argument-type]
 
 
@@ -1380,7 +1554,7 @@ def test_copy_last_copies_and_leaves_the_text(rig: Rig, asking: Asking) -> None:
     asking.ask(0.3, kind=RequestKind.COPY, via=Via.HOTKEY)
     run_until(rig, 3)
     assert (rig.clipboard.pasted, rig.clipboard.held) == ([], LAST)
-    assert COPIED not in seen.calls  # the user asked for a copy: no Copied pill
+    assert COPIED not in seen.calls  # The user asked for a copy, so there is no Copied pill.
 
 
 def test_a_requests_text_is_never_in_any_line(rig: Rig, asking: Asking) -> None:
@@ -1409,7 +1583,7 @@ def test_each_kept_record_reaches_the_last_n_store(rig: Rig) -> None:
     assert (last.text, last.app, last.words) == (TEXT, "Stand-in editor", 2)
 
 
-SLOW_CLOSE_S = 0.2  # a stand-in close slower than PortAudio's (about 120 ms), in real time
+SLOW_CLOSE_S = 0.2  # A stand-in close, in real time, slower than PortAudio's (about 120 ms).
 
 
 def stop_mid_recording(rig: Rig) -> None:
@@ -1422,14 +1596,14 @@ def stop_in_the_model(rig: Rig) -> None:
     interrupts = Interrupts()
 
     def stopped(_samples: np.ndarray) -> str:
-        interrupts.stop()  # as Ctrl-C or the app's quit: raised at the stop point after the model
+        interrupts.stop()  # Like Ctrl-C or the app's quit, this raises at the stop point after the model.
         return TEXT
 
     rig.out = replace(rig.out, transcribe=stopped, shield=interrupts.shield, check_stop=interrupts.check)
 
 
 def refuse_the_save(rig: Rig) -> None:
-    """The FLAC encoder fails."""
+    """Make the FLAC encoder fail."""
 
     def refuse(_samples: np.ndarray) -> tuple[bytes, np.ndarray]:
         raise ValueError("the encoder failed")
@@ -1480,7 +1654,7 @@ def test_the_microphone_closes_behind_so_captured_is_the_tail_alone(rig: Rig) ->
     entry = rig.once(2.0)
     tail_ms, close_ms, t = 1000 * rig.settings.release_tail_s, 1000 * SLOW_CLOSE_S, entry.timings_ms
     assert tail_ms <= t["release_to_captured"] < tail_ms + close_ms / 2
-    assert t["release_to_text"] < tail_ms + close_ms  # saved and transcribed while the microphone closed
+    assert t["release_to_text"] < tail_ms + close_ms  # The audio was saved and transcribed while the microphone closed.
     assert t["mic_close"] >= close_ms
     assert rig.mic_closed()
     assert rig.records()[0]["timings_ms"]["mic_close"] == t["mic_close"]  # ty: ignore[not-subscriptable]
@@ -1513,16 +1687,16 @@ def test_a_hung_close_says_so_and_exits_and_the_dictation_waits_for_it_still(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     stacks = tmp_path / "stderr"
-    monkeypatch.setattr(sys, "stderr", stacks.open("w"))  # a real file, as the app's log is
+    monkeypatch.setattr(sys, "stderr", stacks.open("w"))  # A real file, as the app's log is.
     monkeypatch.setattr(dictation, "MIC_CLOSE_LIMIT_S", SLOW_CLOSE_S / 4)
     rig.mic.close_s = SLOW_CLOSE_S
     codes: list[int] = []
-    rig.out = replace(rig.out, exit_now=codes.append)  # the real exit ends the process here
+    rig.out = replace(rig.out, exit_now=codes.append)  # The real exit would end the process here.
     entry = rig.once(1.0)
     assert codes == [dictation.EXIT_HUNG]
     assert any(line.startswith("closing the microphone did not return") for line in rig.said)
-    assert 'standins.py", line' in stacks.read_text()  # every thread's stack, the stuck close among them
-    [line] = rig.records()  # saved once, with its audio, before the exit
+    assert 'standins.py", line' in stacks.read_text()  # Every thread's stack is dumped, including the stuck close.
+    [line] = rig.records()  # Saved once, with its audio, before the exit.
     assert line["id"] == entry.id
     assert rig.audio(entry.id) is not None
     assert rig.mic_closed()
@@ -1535,9 +1709,9 @@ def test_audio_that_arrives_while_the_microphone_closes_is_not_kept(rig: Rig) ->
     offered_late: list[int] = []
 
     def transcribe(samples: np.ndarray) -> str:
-        assert rig.mic.open_streams == 1  # the close is still under way
+        assert rig.mic.open_streams == 1  # The close is still under way.
         before = rig.mic.offered
-        rig.clock.sleep(late_s)  # the stream goes on delivering this long
+        rig.clock.sleep(late_s)  # The stream keeps delivering for this long.
         offered_late.append(rig.mic.offered - before)
         rig.heard.append(samples)
         return TEXT
@@ -1548,9 +1722,10 @@ def test_audio_that_arrives_while_the_microphone_closes_is_not_kept(rig: Rig) ->
     kept = len(recording.samples())
     assert offered_late[0] * BLOCK_FRAMES >= 0.9 * late_s * 16_000
     assert kept == len(rig.heard[0])
-    assert kept <= (rig.mic.offered - offered_late[0]) * BLOCK_FRAMES  # none of those blocks, nor any later one
+    # None of those blocks is kept, nor any later one.
+    assert kept <= (rig.mic.offered - offered_late[0]) * BLOCK_FRAMES
     assert len(sf.read(io.BytesIO(rig.audio(entry.id) or b""))[0]) == kept
-    assert 2.2 < entry.duration_ms / 1000 < 2.4  # the hold less the start delay, plus the tail
+    assert 2.2 < entry.duration_ms / 1000 < 2.4  # The hold minus the start delay, plus the tail.
     assert rig.mic_closed()
 
 
@@ -1558,7 +1733,7 @@ def test_a_press_while_the_microphone_closes_is_ignored_with_one_line(rig: Rig) 
     rig.mic.close_s = SLOW_CLOSE_S
     second: list[keys.KeyEvent] = []
 
-    def silent(_samples: np.ndarray) -> str:  # nothing to paste: only the close is left
+    def silent(_samples: np.ndarray) -> str:  # Nothing to paste, so only the close is left.
         second.append(rig.keys.press(SLOW_CLOSE_S / 4, SLOW_CLOSE_S / 2))
         return ""
 
@@ -1569,7 +1744,7 @@ def test_a_press_while_the_microphone_closes_is_ignored_with_one_line(rig: Rig) 
     with pytest.raises(KeyboardInterrupt):
         run(rig.out, rig.settings, entries)
     assert [e.outcome for e in entries] == ["empty"]
-    assert second[0].t < rig.mic.closes[0]  # pressed before the close returned
+    assert second[0].t < rig.mic.closes[0]  # Pressed before the close returned.
     assert len(rig.mic.recordings) == 1
     assert rig.said[-1] == "ignored a press made while the last dictation was being finished: hold the key again"
 
@@ -1607,12 +1782,12 @@ def test_a_stop_while_the_microphone_closes_ends_the_loop_only_once_it_is_closed
 
     model(rig, transcribe)
     rig.keys.press(0.5, 1.0)
-    loop = startup.start_loop(rig.out, rig.settings, [])  # what the terminal tool and the app wait for
+    loop = startup.start_loop(rig.out, rig.settings, [])  # The terminal tool and the app both wait for this.
     loop.worker.join(10 * SLOW_CLOSE_S)
     assert loop.finished()
     with pytest.raises(KeyboardInterrupt):
         loop.result()
-    assert in_flight == [1]  # the stop came while the close was under way
+    assert in_flight == [1]  # The stop came while the close was under way.
     assert rig.mic_closed()
     [line] = rig.records()
     assert "stopped" in str(line["reason"])
@@ -1637,12 +1812,13 @@ def test_a_close_that_raises_is_noted_and_the_text_still_reaches_the_app(rig: Ri
     entry = rig.once(2.0)
     assert (entry.outcome, rig.clipboard.pasted) == ("pasted", [TEXT])
     assert "the microphone did not close cleanly" in entry.reason
-    assert "(RuntimeError)" in str(rig.records()[0]["reason"])  # its type: the close runs beside the model call
+    # Only the type, because the close runs beside the model call.
+    assert "(RuntimeError)" in str(rig.records()[0]["reason"])
 
 
-REAL_WAIT_LIMIT_S = 10.0  # a wait on real time that has not ended by then fails the test
+REAL_WAIT_LIMIT_S = 10.0  # A wait on real time that has not ended by then fails the test.
 REAL_WAIT_STEP_S = 0.005
-WARM_S = 0.3  # a stand-in warm-up as slow as the real one after a long quiet, in real time
+WARM_S = 0.3  # A stand-in warm-up, in real time, as slow as the real one after a long quiet.
 
 
 def timed(rig: Rig, timed_model: support.TimedModel) -> support.TimedModel:
@@ -1656,7 +1832,7 @@ def warm_ups_running() -> list[threading.Thread]:
 
 def test_the_model_call_waits_for_the_warm_up_and_the_wait_is_kept(rig: Rig) -> None:
     stand_in = timed(rig, support.TimedModel(TEXT, warm_s=WARM_S, call_s=0.05))
-    entry = rig.once(0.5)  # the stand-in clock skips the hold: the release beats the warm-up
+    entry = rig.once(0.5)  # The stand-in clock skips the hold, so the release comes before the warm-up ends.
     assert (entry.outcome, rig.clipboard.pasted) == ("pasted", [TEXT])
     assert [event for event, _ in stand_in.events] == ["warm-up start", "warm-up end", "call start", "call end"]
     assert stand_in.at("warm-up end") <= stand_in.at("call start")
@@ -1664,7 +1840,7 @@ def test_the_model_call_waits_for_the_warm_up_and_the_wait_is_kept(rig: Rig) -> 
     t = entry.timings_ms
     assert t["warm_up"] >= 1000 * WARM_S
     assert 0 < t["warm_wait"] <= t["warm_up"]
-    assert t["transcription"] < 1000 * WARM_S  # the model call's own time, without the wait
+    assert t["transcription"] < 1000 * WARM_S  # The model call's own time, without the wait.
     assert t["release_to_text"] >= t["warm_wait"] + t["transcription"]
     [line] = rig.records()
     assert line["timings_ms"]["warm_wait"] == t["warm_wait"]  # ty: ignore[not-subscriptable]
@@ -1683,7 +1859,7 @@ def test_the_model_cache_is_freed_once_after_the_paste_with_the_model_idle(rig: 
 
 def test_the_release_runs_one_more_warm_up_before_the_call_unless_one_is_under_way(rig: Rig) -> None:
     stand_in = timed(rig, support.TimedModel(TEXT))
-    rig.at(1.0, lambda: time.sleep(0.2))  # the first warm-up is over by the release
+    rig.at(1.0, lambda: time.sleep(0.2))  # The first warm-up is over by the release.
     entry = rig.once(2.0)
     warm, call = ["warm-up start", "warm-up end"], ["call start", "call end"]
     assert [event for event, _ in stand_in.events] == [*warm, *warm, *call]
@@ -1693,7 +1869,7 @@ def test_the_release_runs_one_more_warm_up_before_the_call_unless_one_is_under_w
 
 def test_a_warm_up_over_before_the_release_costs_the_text_nothing(rig: Rig) -> None:
     stand_in = timed(rig, support.TimedModel(TEXT))
-    rig.at(1.0, lambda: None)  # the instant warm-up has returned by now
+    rig.at(1.0, lambda: None)  # The instant warm-up has returned by now.
     entry = rig.once(2.0)
     assert entry.timings_ms["warm_wait"] < 5
     assert not stand_in.overlapped
@@ -1704,7 +1880,7 @@ def test_the_key_down_and_the_recording_never_wait_for_the_warm_up(rig: Rig) -> 
     seen: list[tuple[bool, bool, bool]] = []
 
     def blocked() -> None:
-        held.wait(5.0)  # returns only once the hold has run a second
+        held.wait(5.0)  # Returns only once the hold has run for a second.
 
     def look() -> None:
         [recording] = rig.mic.recordings
@@ -1714,7 +1890,7 @@ def test_the_key_down_and_the_recording_never_wait_for_the_warm_up(rig: Rig) -> 
     rig.out = replace(rig.out, warm=blocked)
     rig.at(1.0, look)
     entry = rig.once(2.0)
-    assert seen == [(True, True, True)]  # recording, a second in, with the warm-up still under way
+    assert seen == [(True, True, True)]  # Recording, a second in, with the warm-up still under way.
     assert entry.timings_ms["down_to_first_frame"] < 1000 * rig.mic.start_delay_s + 20
     assert entry.outcome == "pasted"
 
@@ -1730,20 +1906,20 @@ def test_a_long_hold_warms_up_again_until_the_release_and_never_after(
         return sum(event == "warm-up start" for event, _ in stand_in.events)
 
     def until(done: Callable[[], bool]) -> None:
-        """Wait in real time, which the stand-in clock skips, until `done` or a limit."""
+        """Wait in real time, which the stand-in clock skips, until `done` is true or a limit passes."""
         limit = time.monotonic() + REAL_WAIT_LIMIT_S
         while not done() and time.monotonic() < limit:
             time.sleep(REAL_WAIT_STEP_S)
 
     def in_the_tail() -> None:
-        until(lambda: not warm_ups_running())  # repeats the release did not stop would keep it running
+        until(lambda: not warm_ups_running())  # Repeats that the release failed to stop would keep it running.
         at_release.append(starts())
 
-    rig.at(0.5, lambda: until(lambda: starts() >= 4))  # the repeats go on while the key is held
-    rig.at(1.1, in_the_tail)  # the release is at 1.0 s, the tail is 0.3 s
+    rig.at(0.5, lambda: until(lambda: starts() >= 4))  # The repeats go on while the key is held.
+    rig.at(1.1, in_the_tail)  # The release is at 1.0 s, and the tail is 0.3 s.
     entry = rig.once(1.0)
     assert at_release[0] >= 4
-    assert starts() == at_release[0]  # none after the warm-ups stopped at the release
+    assert starts() == at_release[0]  # No starts after the warm-ups stopped at the release.
     assert max(t for event, t in stand_in.events if event == "warm-up start") < stand_in.at("call start")
     assert not stand_in.overlapped
     assert entry.outcome == "pasted"
@@ -1755,12 +1931,12 @@ def test_a_failed_warm_up_is_noted_and_the_text_still_reaches_the_app(
 ) -> None:
     monkeypatch.setattr(dictation, "WARM_REPEAT_S", 0.02)
     stand_in = timed(rig, support.TimedModel(TEXT, warm_s=0.05, warm_error=RuntimeError("Metal said no")))
-    rig.at(1.0, lambda: time.sleep(0.2))  # long enough for repeats, which a failure stops
+    rig.at(1.0, lambda: time.sleep(0.2))  # Long enough for repeats, which a failure stops.
     entry = rig.once(2.0)
     assert [event for event, _ in stand_in.events].count("warm-up start") == 1
     assert (entry.outcome, entry.text, rig.clipboard.pasted) == ("pasted", TEXT, [TEXT])
-    assert "the model warm-up failed" in entry.reason
-    assert "Metal said no" in str(rig.records()[0]["reason"])
+    assert entry.reason == "the model warm-up failed (RuntimeError)"  # By its type, never by its message.
+    assert rig.records()[0]["reason"] == entry.reason
     assert "warm_wait" in entry.timings_ms
 
 
@@ -1792,7 +1968,7 @@ def test_a_hung_warm_up_after_a_tap_trips_the_same_limit(rig: Rig, monkeypatch: 
         exited.set()
 
     rig.out = replace(rig.out, warm=lambda: exited.wait(5.0) and None, exit_now=exit_now)
-    entry = rig.once(0.2)  # a tap: no model call, so the end waits for the warm-up
+    entry = rig.once(0.2)  # A tap makes no model call, so the end waits for the warm-up.
     assert entry.outcome == "ignored"
     assert codes == [dictation.EXIT_HUNG]
     assert any("the model warm-up did not return" in line for line in rig.said)
@@ -1820,7 +1996,7 @@ def test_the_warm_ups_text_is_never_kept_shown_or_pasted(rig: Rig, monkeypatch: 
     monkeypatch.setattr(engine, "transcribe", lambda _model, _samples: warm_text)
     stand_in_model = object()
     rig.out = replace(rig.out, warm=lambda: engine.warm(stand_in_model))  # ty: ignore[invalid-argument-type]
-    model(rig, lambda _samples: "")  # hears nothing, so nothing else could be pasted
+    model(rig, lambda _samples: "")  # Hears nothing, so nothing else could be pasted.
     entry = rig.once(2.0)
     assert entry.outcome == "empty"
     assert warm_text not in repr(rig.records())
@@ -1852,7 +2028,7 @@ def test_a_pasted_dictations_spans_follow_the_path_in_order(rig: Rig) -> None:
         "dictionary",
         "text",
         "paste",
-    }  # no `restore`: the clipboard is given back after the record, as `clipboard.restored`
+    }  # No `restore`, because the clipboard is restored after the record, as `clipboard.restored`.
     assert all(0 <= start <= end for start, end in s.values())
     assert s["first_frame"][0] == 0.0
     assert s["first_frame"][1] == s["recording"][0]
@@ -1862,7 +2038,7 @@ def test_a_pasted_dictations_spans_follow_the_path_in_order(rig: Rig) -> None:
     assert s["warm_wait"][1] == s["transcription"][0]
     assert s["transcription"][1] <= s["dictionary"][0] <= s["dictionary"][1] <= s["text"][1] <= s["paste"][1]
     assert s["mic_close"][0] >= s["tail"][1]
-    assert s["warm"][0] <= s["recording"][1]  # the first warm-up starts while the key is held
+    assert s["warm"][0] <= s["recording"][1]  # The first warm-up starts while the key is held.
     starts = [start for start, _ in s.values()]
     assert starts == sorted(starts)
     assert "down_ns" not in line
@@ -1873,7 +2049,7 @@ def test_each_timing_is_its_spans_length_and_the_timings_keep_their_order(rig: R
     [line] = rig.records()
     s, t = spans(line), line["timings_ms"]
     assert isinstance(t, dict)
-    # a press the loop started at once waited for nothing, and no pill drew anything
+    # A press that the loop started at once waited for nothing, and no pill drew anything.
     assert set(dictation.TIMINGS_OF_SPANS) - set(s) == {"busy_wait", "down_drawn", "release_drawn"}
     for span, timing in dictation.TIMINGS_OF_SPANS.items():
         if span in s:
@@ -1899,7 +2075,7 @@ def test_a_slow_close_shows_as_a_span_beside_the_save_and_the_model_call(rig: Ri
     rig.once(2.0)
     s = spans(rig.records()[0])
     assert s["mic_close"][0] < s["transcription"][1]
-    assert s["mic_close"][1] > s["transcription"][0]  # the close ran while the model did
+    assert s["mic_close"][1] > s["transcription"][0]  # The close ran while the model did.
     assert s["mic_close"][1] - s["mic_close"][0] >= 1000 * SLOW_CLOSE_S
 
 
@@ -1907,7 +2083,7 @@ def test_a_first_frame_after_the_release_gives_no_recording_span(rig: Rig) -> No
     rig.mic.start_delay_s = 0.5
     entry = rig.once(0.35)
     assert "first_frame" in entry.spans_ms
-    assert "recording" not in entry.spans_ms  # its start would come after its end
+    assert "recording" not in entry.spans_ms  # Its start would come after its end.
 
 
 def test_app_mode_cards_never_mention_a_terminal_and_nothing_heard_names_the_input() -> None:
@@ -1938,11 +2114,12 @@ def test_a_records_time_is_iso_with_a_colon_offset_as_sqlite_date_functions_read
 
 
 def test_a_48_khz_microphone_reaches_the_model_at_16_khz(rig: Rig) -> None:
-    rig.mic.rate = 48_000  # the built-in microphone's rate
+    rig.mic.rate = 48_000  # The built-in microphone's rate.
     entry = rig.once(2.0)
     assert (entry.outcome, entry.device_rate_hz) == ("pasted", 48_000)
     assert entry.flac is not None
     samples, rate = sf.read(io.BytesIO(entry.flac), dtype="float32")
     assert rate == 16_000
     assert np.array_equal(rig.heard[0], samples)
-    assert len(samples) / 16_000 == pytest.approx(2.22, abs=0.05)  # first frame at 0.08 s to the tail's end at 2.3 s
+    # From the first frame at 0.08 s to the tail's end at 2.3 s.
+    assert len(samples) / 16_000 == pytest.approx(2.22, abs=0.05)

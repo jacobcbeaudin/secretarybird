@@ -1,30 +1,39 @@
 # Privacy
 
-The only network use is the speech model download, when you click Download.
+The only network request is the speech model download, which happens when you click Download.
 
 | What | Where |
 |---|---|
-| History: text, 16 kHz FLAC audio, record of each dictation, no limit | `~/Library/Application Support/Secretarybird/secretarybird.db`, SQLCipher: AES-256, each page checked by HMAC-SHA512 |
-| Dictionary: terms you add, and the heard words of a fix made in History | `~/.config/secretarybird/dictionary.toml`, plain TOML |
-| Encryption key: 32 random bytes | login Keychain, "Secretarybird encryption key", not synced to iCloud |
+| History: the text, 16 kHz FLAC audio and details of every dictation, with no size limit | `~/Library/Application Support/Secretarybird/secretarybird.db`, encrypted with SQLCipher (AES-256, each page authenticated with HMAC-SHA512) |
+| Dictionary: terms you add, including the misheard words from a fix you make in History | `~/.config/secretarybird/dictionary.toml`, plain TOML |
+| Encryption key: 32 random bytes | Login Keychain, as "Secretarybird encryption key", not synced to iCloud |
 | Speech model | `~/Library/Application Support/Secretarybird/models/` |
-| Log: app names and times, no dictated text | `~/Library/Logs/Secretarybird/secretarybird.log`, and `.log.1` after 5 MB |
+| Log: app names and times, never dictated text | `~/Library/Logs/Secretarybird/secretarybird.log`. When the app launches and the log has reached 5 MB, it is renamed to `.log.1` and a new log is started. The log isn't rotated while the app runs. |
 
-- The data and settings folders are 0700; every file is 0600.
-- To delete one dictation, select it in History and press Delete. Its text, audio and corrections are
-  removed and their freed space is zeroed. A term added to the Dictionary from it stays there. Backups such as
-  Time Machine keep their copies.
-- To remove the whole history, quit the app and move `secretarybird.db`, `-wal` and `-shm` out of the folder.
-- The recovery key is the encryption key in base32, 14 groups of four characters, the last a check group,
-  shown before the first dictation is saved. Settings > Security shows it again, after Touch ID or your
-  login password, or makes a new key. If the Keychain loses the key, the app asks for it. A copied recovery key is cleared from the clipboard after 90 s unless something
-  else was copied since.
-- Never logged or stored in plain text: dictated text, audio, keys, the earlier clipboard. The one exception
-  is the words of a fix you add to the Dictionary.
-- Microphone names are never logged; `state.json` keeps the chosen one's name so the menu can name it while it
-  is unplugged. Window titles and screen content are not read.
+- The data and settings folders have permissions 0700, and every file in them 0600.
+- To delete one dictation, select it in History and press Delete. Its text, audio and corrections are removed
+  and the freed space in the database is overwritten with zeros. A term you added to the Dictionary from it
+  stays there. Backups such as Time Machine keep their own copies.
+- To delete the whole history, quit the app and move `secretarybird.db`, `secretarybird.db-wal` and
+  `secretarybird.db-shm` out of the folder. Any folders there named "set aside" followed by a time were left by
+  Start Over (see below). They hold older histories, so move them out as well.
+- The recovery key is the encryption key written in base32: 14 groups of four characters, the last group being
+  a checksum. It's shown before the first dictation is saved. Settings > Security shows it again after Touch ID
+  or your login password. The key in that window can't be selected, so the Copy button is the only way to copy
+  it. That copy is marked as concealed, stays on this Mac, and is cleared from the clipboard after 90 s unless
+  you've copied something else since. After you click I Saved It, the app asks you to type or paste the whole
+  recovery key from your saved copy before it records the key as saved.
+- If the Keychain loses the key, the app asks you to enter the recovery key. If you don't have it, the Start
+  Over button in that window moves the history, unopened and not deleted, into a folder named "set aside"
+  followed by the time, inside `~/Library/Application Support/Secretarybird/`. The app then starts an empty
+  history. A set-aside history opens again only with its own recovery key.
+- Dictated text, audio, keys and your previous clipboard are never logged or stored in plain text. The one
+  exception is the words of a fix you add to the Dictionary.
+- Microphone names are never logged. `state.json` stores the name of the microphone you chose, so the menu can
+  still show it while it's unplugged. Window titles and screen content are never read.
 
 ## Speech model
 
-Parakeet TDT 0.6B v2 by NVIDIA (CC BY 4.0), mlx-community's MLX conversion, about 2.5 GB from Hugging
-Face. Each file's SHA-256 is pinned in `src/secretarybird/assets/model.toml` and checked as it downloads.
+The model is NVIDIA's Parakeet TDT 0.6B v2 (CC BY 4.0), in mlx-community's MLX conversion. It's about 2.5 GB
+and downloads from Hugging Face. Each file's SHA-256 hash is pinned in `src/secretarybird/assets/model.toml`
+and checked during the download.

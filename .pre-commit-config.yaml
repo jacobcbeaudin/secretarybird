@@ -32,6 +32,11 @@ repos:
         language: system
         entry: pixi run --quiet --locked --executable ruff format --force-exclude
         types: [python]
+      - id: yamllint
+        name: yamllint
+        language: system
+        entry: pixi run --quiet --locked --executable yamllint --strict
+        types: [yaml]
       - id: ty
         name: ty check
         language: system

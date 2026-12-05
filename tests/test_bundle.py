@@ -27,14 +27,14 @@ APP = "Secretarybird.app"
 LOG = "secretarybird.log"
 ENV = REPO / ".pixi" / "envs" / "default"
 DYLIB = ".pixi/envs/default/lib/libpython3.12.dylib"
-LOG_ROTATE_BYTES = 5 * 1024 * 1024  # the launcher's constant of the same name
+LOG_ROTATE_BYTES = 5 * 1024 * 1024  # Matches the launcher's constant of the same name.
 LOG_MODE = 0o600
-OLD_LOG_MODE = 0o644  # a log left by an older build, readable by all
-EXIT_NO_PYTHON = 70  # the launcher's constant of the same name
-ICONSET_IMAGES = 10  # five point sizes at 1x and 2x
+OLD_LOG_MODE = 0o644  # A log left by an older build was readable by all.
+EXIT_NO_PYTHON = 70  # Matches the launcher's constant of the same name.
+ICONSET_IMAGES = 10  # Five point sizes at 1x and 2x.
 LARGEST_ICON_PX = 1024
-RUN_LIMIT_S = 60  # a bundle that has not exited by then has hung
-STUB_LINGER_S = 1.0  # `open -W` fails to wait on a process that exits before it attaches
+RUN_LIMIT_S = 60  # A bundle that has not exited by then has hung.
+STUB_LINGER_S = 1.0  # The stub lingers because `open -W` fails to wait on a process that exits before it attaches.
 STUB_LINE = "stub: Python ran inside the bundle"
 STUB = f"""
 import faulthandler, json, os, sys, time
@@ -79,7 +79,7 @@ def discard(app: Path) -> None:
 
 @pytest.fixture(scope="module")
 def stub_app(tmp_path_factory: pytest.TempPathFactory) -> Generator[Path]:
-    """A dev bundle whose SBPythonArgs run a stub that prints a line and exits 0."""
+    """Build a dev bundle whose SBPythonArgs run a stub that prints a line and exits 0."""
     out = tmp_path_factory.mktemp("bundle")
     stub = out / "stub.py"
     stub.write_text(STUB)
@@ -90,7 +90,7 @@ def stub_app(tmp_path_factory: pytest.TempPathFactory) -> Generator[Path]:
 
 @pytest.fixture(scope="module")
 def broken_app(tmp_path_factory: pytest.TempPathFactory) -> Generator[Path]:
-    """A dev bundle whose SBRepoPath has no pixi env, so libpython cannot load."""
+    """Build a dev bundle whose SBRepoPath has no pixi env, so libpython cannot load."""
     out = tmp_path_factory.mktemp("broken")
     app = build(out, "--repo-path", out / "no-repo")
     yield app

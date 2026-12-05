@@ -1,4 +1,4 @@
-"""The recovery key's windows: save and check it, or enter it when the Keychain has no key."""
+"""Show the recovery key windows, which save and check the key or let the user enter it when the Keychain has none."""
 
 from __future__ import annotations
 
@@ -26,15 +26,16 @@ SAVE_BODY = (
     "loses it, for example on a new Mac or after a password reset, only this recovery key opens your history. "
     "Without it, no one can recover your saved dictations, including you."
 )
-ROTATED_BODY = "Keep the older recovery key while older backups exist."
 KEEP_LINE = "Keep it in a password manager, not in a note on this Mac."
 NOW_LINE = "Do this once, now: it is the only way to open your history on a new Mac."
 COPIED = f"Copied. Clears in {CONCEALED_CLEAR_S:.0f} seconds."
-NOT_COPIED = "It could not be copied. Select the key and copy it by hand."
+NOT_COPIED = "It could not be copied. Try Copy again, or write the key down."
 LATER_TIP = "Until you save it, a lost Keychain means lost history."
 CHECK_HEADING = "Check your copy"
-CHECK_BODY = "Type the last group of the recovery key you saved."
+CHECK_BODY = "Type or paste the whole recovery key from the copy you saved."
 MISSED = "That does not match. Check your saved copy."
+KEY_PLACEHOLDER = "-".join(["XXXX"] * 14)
+CHECK_PLACEHOLDER = "XXXX-XXXX-… (14 groups)"  # The full pattern is wider than the check field.
 RESTORE_HEADING = "Enter your recovery key"
 RESTORE_BODY = (
     "This Mac's Keychain does not have the encryption key for your Secretarybird history. Enter the recovery key "
@@ -48,9 +49,9 @@ NOT_SET_ASIDE = "The history could not be moved aside ({error}). Nothing was cha
 RESTORE_LINES = {
     dbkey.Restored.TYPO: "A character is wrong. Check each group.",
     dbkey.Restored.WRONG: (
-        "This recovery key does not open this history. If you made a new key, use the newest recovery key. If you "
-        "restored the history from a backup, use the key from that time; if you restored only secretarybird.db, "
-        "quit, move secretarybird.db-wal and -shm out of the folder, and open again."
+        "This recovery key does not open this history. If you restored the history from a backup, use the key from "
+        "that time; if you restored only secretarybird.db, quit, move "
+        "secretarybird.db-wal and -shm out of the folder, and open again."
     ),
     dbkey.Restored.DAMAGED: "The history file is damaged: {error}.",
     dbkey.Restored.OTHER_VERSION: (
@@ -68,8 +69,9 @@ class Phase(StrEnum):
 
 @dataclass(frozen=True)
 class RecoveryActions:
-    copy: Callable[[str, Callable[[bool], None]], None]  # concealed; the callback runs on the main thread
-    confirmed: Callable[[str], None]  # writes the confirmed key's fingerprint
+    # Copies the key as concealed data. The callback runs on the main thread.
+    copy: Callable[[str, Callable[[bool], None]], None]
+    confirmed: Callable[[str], None]  # Writes the confirmed key's fingerprint.
     close: Callable[[], None]
 
 
@@ -77,16 +79,15 @@ class RecoveryActions:
 class RecoveryModel:
     key: dbkey.Key
     actions: RecoveryActions
-    confirmed: bool = False  # confirmed already: Done, no check
-    rotated: bool = False
-    progress: str = ""  # onboarding's "1 of 5", or ""
+    confirmed: bool = False  # When already confirmed, show Done and skip the check.
+    progress: str = ""  # Onboarding's step, such as "1 of 5", or "".
     phase: Phase = Phase.SHOW
     copy_line: str = ""
     missed: bool = False
     changed: Callable[[], None] = lambda: None
 
     def body(self) -> str:
-        return f"{SAVE_BODY} {ROTATED_BODY}" if self.rotated else SAVE_BODY
+        return SAVE_BODY
 
     def shown_key(self) -> str:
         return "\n".join(self.key.recovery_lines()) if self.phase is Phase.SHOW else ""
@@ -99,7 +100,7 @@ class RecoveryModel:
         self.changed()
 
     def saved_it(self) -> None:
-        """I Saved It, or Done when confirmed already."""
+        """Handle I Saved It, or Done when the key is already confirmed."""
         if self.confirmed:
             self.actions.close()
             return
@@ -111,8 +112,8 @@ class RecoveryModel:
         self.changed()
 
     def check(self, typed: str) -> bool:
-        """Check the typed group against the key's last group."""
-        if dbkey.canonical(typed) != dbkey.canonical(self.key.last_group()):
+        """Check the whole typed key, because the last group alone would pass a copy with a typo elsewhere."""
+        if dbkey.parse(typed) != self.key:
             self.missed = True
             self.changed()
             return False
@@ -125,9 +126,10 @@ class RecoveryModel:
 @dataclass(frozen=True)
 class RestoreActions:
     restore: Callable[[str], dbkey.Restore]
-    restored: Callable[[dbkey.Key], None]  # write the fingerprint, close, go on with the start
+    restored: Callable[[dbkey.Key], None]  # Writes the fingerprint, closes, and continues the start.
     quit: Callable[[], None]
-    start_over: Callable[[], str] = lambda: ""  # sets the history aside, never deletes it; returns why not, or ""
+    # Sets the history aside without deleting it. Returns why it could not, or "".
+    start_over: Callable[[], str] = lambda: ""
 
 
 @dataclass
@@ -151,7 +153,7 @@ class RestoreModel:
 
 
 class SBRecoveryTarget(AppKit.NSObject):
-    """Both windows' buttons, the field's Return, and the window's close."""
+    """Receive actions from both windows' buttons, the field's Return key and the window closing."""
 
     view: Any
 
@@ -190,12 +192,12 @@ def _window(title: str, target: Any) -> Any:
         AppKit.NSBackingStoreBuffered,
         False,
     )
-    window.setTitle_(title)  # hidden, but VoiceOver and the Window menu read it
+    window.setTitle_(title)  # The title is hidden, but VoiceOver and the Window menu read it.
     window.setTitleVisibility_(AppKit.NSWindowTitleHidden)
     window.setTitlebarAppearsTransparent_(True)
     window.setRestorable_(False)
     window.setReleasedWhenClosed_(False)
-    window.setSharingType_(AppKit.NSWindowSharingNone)  # out of screenshots and screen sharing
+    window.setSharingType_(AppKit.NSWindowSharingNone)  # Keep the window out of screenshots and screen sharing.
     window.setDelegate_(target)
     return window
 
@@ -208,7 +210,7 @@ def _primary(title: str, target: Any, action: str) -> Any:
 
 
 def _button_row(leading: list[Any], trailing: list[Any]) -> Any:
-    """Buttons at their own widths, `leading` at the start and `trailing` at the end."""
+    """Lay out buttons at their own widths, with `leading` at the start and `trailing` at the end."""
     return design.horizontal([*leading, design.spacer(), *trailing], spacing=SPACE_M)
 
 
@@ -227,7 +229,7 @@ def _monospaced(field: Any) -> None:
 
 
 class RecoveryWindow:
-    """The recovery window; `shown` is true from a show until it closes."""
+    """The recovery window. `shown` is true from when it is shown until it closes."""
 
     def __init__(self, model: RecoveryModel, on_closed: Callable[[], None] = lambda: None) -> None:
         self.model, self.on_closed = model, on_closed
@@ -238,13 +240,14 @@ class RecoveryWindow:
         self.window = _window(TITLE, self.target)
         self.key = design.label("", Style.BODY)
         _monospaced(self.key)
-        self.key.setSelectable_(True)
+        # A selected key could be copied with Cmd-C as plain text, which syncs to other devices and is never cleared.
+        self.key.setSelectable_(False)
         self.key.setAccessibilityLabel_("Recovery key")
         self.copy_line = design.label("", Style.CALLOUT, secondary=True)
         self.check = AppKit.NSSecureTextField.alloc().init()
         _monospaced(self.check)
-        self.check.setPlaceholderString_("XXXX")
-        self.check.setAccessibilityLabel_("Last group of the recovery key")
+        self.check.setPlaceholderString_(CHECK_PLACEHOLDER)
+        self.check.setAccessibilityLabel_("Recovery key from your saved copy")
         self.missed = design.label(MISSED, Style.CALLOUT)
         self.missed.setTextColor_(design.color(design.SIGNAL))
         t = self.target
@@ -292,16 +295,15 @@ class RecoveryWindow:
             self.window.makeFirstResponder_(self.check)
 
     def confirm(self) -> None:
-        if self.model.check(str(self.check.stringValue())):
-            return
-        self.check.setStringValue_("")
+        # A miss keeps the typed key, so one typo doesn't mean typing all 14 groups again.
+        self.model.check(str(self.check.stringValue()))
 
     def close(self) -> None:
         self.window.close()
 
     def closed(self) -> None:
         self.shown = False
-        self.key.setStringValue_("")  # the key's text lives only while the window shows
+        self.key.setStringValue_("")  # Keep the key's text only while the window shows.
         self.check.setStringValue_("")
         self.on_closed()
 
@@ -310,7 +312,7 @@ class RecoveryWindow:
 
 
 class RestoreWindow:
-    """The restore window: a field for the recovery key, Restore and Quit."""
+    """The restore window, with a field for the recovery key and Start Over, Quit and Restore buttons."""
 
     def __init__(self, model: RestoreModel) -> None:
         self.model = model
@@ -318,15 +320,15 @@ class RestoreWindow:
         self.target = SBRecoveryTarget.alloc().init()
         self.target.view = self
         self.window = _window(RESTORE_TITLE, self.target)
-        self.field = AppKit.NSSecureTextField.alloc().init()  # Secure Event Input while the key is typed
+        self.field = AppKit.NSSecureTextField.alloc().init()  # Turns on Secure Event Input while the key is typed.
         _monospaced(self.field)
-        self.field.setPlaceholderString_("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX")
+        self.field.setPlaceholderString_(KEY_PLACEHOLDER)
         self.field.setAccessibilityLabel_("Recovery key")
         self.line = design.label("", Style.CALLOUT, wrapping=True)
         self.line.setTextColor_(design.color(design.SIGNAL))
         t = self.target
         self.quit = design.button("Quit", t, "quit:", "q")
-        self.quit.setKeyEquivalentModifierMask_(AppKit.NSEventModifierFlagCommand)  # Cmd-Q, never a bare q
+        self.quit.setKeyEquivalentModifierMask_(AppKit.NSEventModifierFlagCommand)  # Cmd-Q, never a bare q.
         self.start_over = design.button("Start Over…", t, "startOver:")
         _fill(
             self.window,

@@ -1,9 +1,9 @@
-"""The release bundle's Python steps, run by build_release.sh with the dev env's interpreter.
+"""Python steps of the release build, which build_release.sh runs with the dev env's interpreter.
 
-bundle.py prune <env copy> <runtime.toml>   cut the copied pixi env down to what the app runs
-bundle.py fix-rpaths <folder>               delete every absolute LC_RPATH outside /usr/lib and /System
-bundle.py audit <folder> <min macOS>        fail on any load path that leaves the folder or any newer minos
-bundle.py machos <folder>                   every Mach-O file, NUL-separated, deepest first
+bundle.py prune <env copy> <runtime.toml>   Cut the copied pixi env down to what the app runs.
+bundle.py fix-rpaths <folder>               Delete every absolute LC_RPATH outside /usr/lib and /System.
+bundle.py audit <folder> <min macOS>        Fail on any load path that leaves the folder, or any newer minos.
+bundle.py machos <folder>                   Print every Mach-O file, NUL-separated, deepest first.
 """
 
 from __future__ import annotations
@@ -25,16 +25,17 @@ from packaging.utils import canonicalize_name
 PYTHON = "python3.12"
 SITE = Path("lib") / PYTHON / "site-packages"
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
-# load command: the line that names the macOS an image needs
+# Map each load command to the otool field that names the oldest macOS an image runs on.
 MINOS = {"LC_BUILD_VERSION": "minos", "LC_VERSION_MIN_MACOSX": "version"}
-# load command: may the target be missing (weak)
+# Map each load command to whether its target may be missing, which is true only for weak loads.
 LOADS = {"LC_LOAD_DYLIB": False, "LC_REEXPORT_DYLIB": False, "LC_LOAD_UPWARD_DYLIB": False, "LC_LOAD_WEAK_DYLIB": True}
 ARCH = "arm64"
 OTOOL = "/usr/bin/otool"
 INSTALL_NAME_TOOL = "/usr/bin/install_name_tool"
 MACHO_MAGICS = {b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce"}
 FAT_MAGICS = {b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"}
-FAT_MAX_ARCHS = 20  # Java class files share the fat magic; their next word (a version) is far larger
+# Java class files share the fat magic, but their next word is a version number that is far larger than this.
+FAT_MAX_ARCHS = 20
 LOADER = "@loader_path"
 EXECUTABLE = "@executable_path"
 RPATH = "@rpath/"
@@ -46,7 +47,7 @@ class BundleError(RuntimeError):
 
 
 def runtime_names(site: Path, root: str, excluded: set[str]) -> set[str]:
-    """`root` and everything it needs, without the excluded names and what only they need."""
+    """Return `root` and everything it needs, leaving out the excluded names and whatever only they need."""
     dists = {canonicalize_name(d.metadata["Name"]): d for d in importlib.metadata.distributions(path=[str(site)])}
     keep: set[str] = set()
     seen: set[tuple[str, frozenset[str]]] = set()
@@ -75,7 +76,7 @@ def remove_dist(env: Path, dist: importlib.metadata.Distribution) -> None:
         if path.is_relative_to(env) and (path.is_file() or path.is_symlink()):
             path.unlink()
     for info in {Path(str(dist.locate_file(r.parts[0]))) for r in files if r.parts[0].endswith(".dist-info")}:
-        if info.is_dir():  # RECORD may not list itself or the folder
+        if info.is_dir():  # RECORD may not list itself or its folder, so remove the folder whole.
             shutil.rmtree(info)
 
 
@@ -150,7 +151,7 @@ def is_macho(path: Path) -> bool:
 
 
 def machos(top: Path) -> list[Path]:
-    """Every Mach-O under `top`, deepest first, so nested files are signed before what seals them."""
+    """Return every Mach-O under `top`, deepest first, so nested files are signed before the code that seals them."""
     found = [p for p in top.rglob("*") if is_macho(p)]
     return sorted(found, key=lambda p: (-len(p.parts), str(p)))
 
@@ -160,7 +161,7 @@ class Image:
     path: Path
     loads: list[tuple[str, bool]] = field(default_factory=list)  # (install name, weak)
     rpaths: list[str] = field(default_factory=list)
-    minos: str = ""  # the oldest macOS it runs on; empty if it does not say
+    minos: str = ""  # The oldest macOS the image runs on, or empty if the image does not say.
 
 
 def read_image(path: Path) -> Image:
@@ -183,7 +184,7 @@ def read_image(path: Path) -> Image:
 
 
 def fix_rpaths(top: Path) -> None:
-    """Delete each absolute LC_RPATH outside the system: on another Mac it points nowhere, or somewhere hostile."""
+    """Delete each absolute LC_RPATH outside the system, since on another Mac it points nowhere or somewhere hostile."""
     deleted = 0
     for path in machos(top):
         for rpath in read_image(path).rpaths:
@@ -207,7 +208,7 @@ def outside(rpath_or_name: str) -> bool:
 
 @dataclass
 class LoadGraph:
-    """The bundle's images and which loads which, filled in as loads resolve."""
+    """Hold the bundle's images and record which image loads which as the loads resolve."""
 
     top: Path
     images: dict[Path, Image]
@@ -215,13 +216,16 @@ class LoadGraph:
     loaders: dict[Path, set[Path]] = field(default_factory=lambda: defaultdict(set))
 
     def rpaths_of(self, path: Path, seen: set[Path]) -> list[Path]:
-        """The rpaths dyld tries for an @rpath load from `path`: its own, then its loaders', up the chain."""
+        """Return the rpaths dyld tries for an @rpath load from `path`, its own first and then its loaders'."""
         seen.add(path)
         own = [d for r in self.images[path].rpaths if (d := expand(r, path, self.executable)) is not None]
         return own + [d for loader in self.loaders[path] - seen for d in self.rpaths_of(loader, seen)]
 
     def resolve(self, image: Image, name: str) -> bool:
-        """Whether the load resolves inside the bundle; a hit is recorded for its own loads' rpath chain."""
+        """Return whether the load resolves inside the bundle.
+
+        A hit is recorded as a loader so that the target's own @rpath loads can search this image's rpaths.
+        """
         if (target := expand(name, image.path, self.executable)) is not None:
             hits = [target]
         else:
@@ -237,8 +241,11 @@ def version(text: str) -> tuple[int, ...]:
 
 
 def audit(top: Path, min_macos: str) -> tuple[list[str], str]:
-    """Every load path that leaves `top` or does not resolve inside it, and every image that needs a macOS
-    newer than `min_macos`; weak loads may be missing. Also the newest minos found."""
+    """List the problems in the bundle at `top`, and return them with the newest minos found.
+
+    A problem is a load path that leaves `top` or does not resolve inside it, or an image that needs a macOS newer
+    than `min_macos`. Weak loads are allowed to be missing.
+    """
     top = top.resolve()
     images = {p.resolve(): read_image(p.resolve()) for p in machos(top)}
     main = [p for p in images if p.parent.parts[-2:] == MAIN_EXECUTABLE.parts]
@@ -254,7 +261,7 @@ def audit(top: Path, min_macos: str) -> tuple[list[str], str]:
     ]
     pending = [(i, n, weak) for i in images.values() for n, weak in i.loads if n.startswith("@")]
     changed = True
-    while changed:  # a resolved load can make another @rpath load resolvable
+    while changed:  # A resolved load can make another @rpath load resolvable, so repeat until nothing changes.
         unresolved = [(i, n, weak) for i, n, weak in pending if not graph.resolve(i, n)]
         changed, pending = len(unresolved) < len(pending), unresolved
     problems += [f"{i.path.relative_to(top)} loads {n}, which does not resolve" for i, n, weak in pending if not weak]

@@ -2,7 +2,7 @@
 
     notices.py <Resources folder> <source env> <version> <commit>
 
-A package with no licence file is listed under "Missing licence files", never left out silently.
+A package with no licence file is listed under "Missing licence files" instead of being left out silently.
 """
 
 from __future__ import annotations
@@ -20,15 +20,15 @@ from packaging.utils import canonicalize_name
 
 PYTHON = "python3.12"
 SITE = Path("lib") / PYTHON / "site-packages"
-BUNDLE_PYTHON = "python"  # the launcher's PYTHON_FOLDER
+BUNDLE_PYTHON = "python"  # Must match PYTHON_FOLDER in the launcher.
 OUT_NAME = "Acknowledgements.md"
-CREDITS_NAME = "Credits.html"  # the standard About panel reads it
+CREDITS_NAME = "Credits.html"  # The standard About panel reads this file.
 SHORT_REVISION = 7
 CONDA_LICENSES = Path("Licenses") / "conda"
 CONDA_LICENSE_FOLDER = Path("info") / "licenses"
 LICENSE_PREFIXES = ("LICEN", "COPYING", "NOTICE", "AUTHORS")
 LICENSE_FOLDER = "licenses"
-SHORT_LICENSE = 80  # a longer License field is the text itself, not its name
+SHORT_LICENSE = 80  # A longer License field holds the licence text, not its name.
 CLASSIFIER = "License :: "
 SELF = "secretarybird"
 HERE = Path(__file__).parent
@@ -42,18 +42,19 @@ EXPECTED = (
     "_soundfile_data/libsndfile_arm64.dylib",
     "licensing/license_notes.md",
     "soxr/soxr_ext.abi3.so",
-)  # named in the LGPL section; the build fails if a wheel moves one
+)  # The LGPL section names these files, so the build fails if a wheel moves one.
 
 
 SHARED_LICENCES = {
     "pyobjc-core": "pyobjc-framework-cocoa",
     "pyobjc-framework-applicationservices": "pyobjc-framework-cocoa",
     "pyobjc-framework-security": "pyobjc-framework-cocoa",
-}  # wheels with no licence file: the same project's wheel that holds it
-BUILT_IN = {"sqlcipher3": ("SQLCipher.md", "OpenSSL.txt")}  # statically linked licences the wheel leaves out
+}  # Map each wheel that has no licence file to the wheel from the same project that has it.
+# The wheel leaves out the licences of the libraries it links statically.
+BUILT_IN = {"sqlcipher3": ("SQLCipher.md", "OpenSSL.txt")}
 BUILT_IN_SOURCE = HERE / "licenses"
 BUILT_IN_LICENSES = Path("Licenses")
-NO_TEXT = {"blessing": "public domain: no licence text to reproduce"}  # SQLite
+NO_TEXT = {"blessing": "public domain: no licence text to reproduce"}  # SQLite uses the blessing.
 
 
 class NoticeError(RuntimeError):
@@ -85,7 +86,7 @@ def table(header: tuple[str, ...], rows: list[tuple[str, ...]]) -> str:
 
 
 def html_rows(rows: list[tuple[str, ...]]) -> str:
-    """Name, version and licence as escaped HTML table rows."""
+    """Return the name, version and licence of each row as escaped HTML table rows."""
     return "".join("<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in row[:3]) + "</tr>" for row in rows)
 
 
@@ -102,7 +103,7 @@ def credits_page(
 
 
 def built_in(name: str, resources: Path) -> list[str]:
-    """Copy the licences of what `name` links statically into Resources; their paths."""
+    """Copy the licences of the libraries that `name` links statically into Resources and return their paths."""
     paths = []
     for text in BUILT_IN.get(name, ()):
         dest = resources / BUILT_IN_LICENSES / name / text
@@ -159,7 +160,7 @@ def conda(source: Path, excluded: set[str], resources: Path) -> tuple[list[tuple
 
 
 def library_versions() -> dict[str, str]:
-    """libsndfile and libsoxr versions, from the dev env's copies of the same wheels."""
+    """Return the libsndfile and libsoxr versions, read from the dev env's copies of the same wheels."""
     import soundfile
     import soxr
 

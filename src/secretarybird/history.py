@@ -1,4 +1,4 @@
-"""Past dictations and their corrections, read for the History page, the menu bar and Paste last."""
+"""Read past dictations and their corrections for the History page, the menu bar and Paste last."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ RECENT_KEEP = 5
 TODAY = "Today"
 YESTERDAY = "Yesterday"
 UNDATED = "No date"
-DAY_FORMAT = "%A %-d %B"  # "Tuesday 25 November"
+DAY_FORMAT = "%A %-d %B"  # For example, "Tuesday 25 November".
 DAY_FORMAT_OTHER_YEAR = "%A %-d %B %Y"
 
 
@@ -29,14 +29,14 @@ DAY_FORMAT_OTHER_YEAR = "%A %-d %B %Y"
 class Dictation:
     id: str
     time: datetime | None
-    app: str  # the frontmost app's name, or ""
+    app: str  # The frontmost app's name, or an empty string.
     bundle_id: str
     outcome: str
     reason: str
-    text: str = field(repr=False)  # the model's text, which changes and corrections index into
-    duration_ms: float = 0.0  # the audio's length
+    text: str = field(repr=False)  # The model's text. Dictionary changes and corrections index into it.
+    duration_ms: float = 0.0  # The length of the audio.
     timings_ms: Mapping[str, float] = field(default_factory=dict)
-    changes: tuple[Correction, ...] = field(default=(), repr=False)  # the dictionary's, as corrections
+    changes: tuple[Correction, ...] = field(default=(), repr=False)  # The dictionary's changes, stored as corrections.
 
     @property
     def words(self) -> int:
@@ -67,7 +67,7 @@ class Dictation:
 
 
 def _changes(ident: str, found: object) -> Iterable[Correction]:
-    """The record's dictionary changes as corrections; a malformed one is left out."""
+    """Yield the record's dictionary changes as corrections, leaving out any malformed change."""
     for change in found if isinstance(found, list) else ():
         if isinstance(change, dict):
             start, end, heard, written = (change.get(k) for k in ("start", "end", "heard", "written"))
@@ -86,20 +86,23 @@ def parse_time(value: object) -> datetime | None:
 
 @dataclass(frozen=True)
 class Lines[T]:
-    """A read's items, and its problem when it failed."""
+    """Hold the items one read returned, and its problems when it failed."""
 
     items: tuple[T, ...] = ()
     problems: tuple[str, ...] = ()
 
 
 class Reader:
-    """The pages' way to the history, a connection per call; off the main thread, since a year is GB."""
+    """Read and edit the history for the pages, opening a new connection for each call.
+
+    Call it off the main thread, because a year of history can be gigabytes.
+    """
 
     def __init__(self, folder: Path, key: store.Key) -> None:
         self.folder, self._key = folder, key
 
     def dictations(self) -> Lines[Dictation]:
-        """Oldest first."""
+        """Return every dictation, oldest first."""
         found = self._read(lambda db: store.records(db, text=True))
         if isinstance(found, str):
             return Lines(problems=(found,))
@@ -107,7 +110,7 @@ class Reader:
         return Lines(tuple(d for d in items if d is not None))
 
     def newest(self, count: int) -> Lines[Dictation]:
-        """The newest `count` with text, newest first."""
+        """Return the newest `count` dictations that have text, newest first."""
 
         def read(db: store.Connection) -> list[Dictation]:
             items = (Dictation.from_record(record) for record in store.newest(db))
@@ -149,7 +152,7 @@ class Reader:
 
 @dataclass(frozen=True)
 class Span:
-    """A corrected stretch of the fixed text, and the words heard there."""
+    """Describe a corrected stretch of the fixed text and the words that were heard there."""
 
     start: int
     end: int
@@ -160,11 +163,14 @@ class Span:
 class Fixed:
     text: str = field(repr=False)
     spans: tuple[Span, ...] = ()
-    skipped: int = 0  # corrections that no longer fit the text
+    skipped: int = 0  # The number of corrections that could not be applied.
 
 
 def apply(text: str, corrections: Iterable[Correction]) -> Fixed:
-    """The text with each correction that still fits it made; first one wins an overlap."""
+    """Return `text` with each correction that still fits it applied.
+
+    When corrections overlap, the first one wins.
+    """
     taken: list[Correction] = []
     skipped = 0
     for fix in corrections:
@@ -185,7 +191,7 @@ def apply(text: str, corrections: Iterable[Correction]) -> Fixed:
 
 
 def fixed(dictation: Dictation, corrections: Iterable[Correction] = ()) -> Fixed:
-    """The text as pasted (the dictionary's changes), then the user's corrections."""
+    """Return the text as pasted, which includes the dictionary's changes, with the user's corrections applied."""
     return apply(dictation.text, (*dictation.changes, *corrections))
 
 
@@ -197,7 +203,7 @@ def by_dictation(corrections: Iterable[Correction]) -> dict[str, list[Correction
 
 
 def search(dictations: Iterable[Dictation], query: str) -> list[Dictation]:
-    """Text or app holds `query`, ignoring case."""
+    """Return the dictations whose text or app contains `query`, ignoring case. An empty query matches all."""
     needle = query.strip().casefold()
     return [d for d in dictations if not needle or needle in d.text.casefold() or needle in d.app.casefold()]
 
@@ -213,7 +219,7 @@ def day_label(day: date | None, today: date) -> str:
 
 
 def local_day(moment: datetime | None) -> date | None:
-    """The local day; a naive time is taken as local."""
+    """Return the local date of `moment`. A naive time is treated as local time."""
     if moment is None:
         return None
     return (moment.astimezone() if moment.tzinfo is not None else moment).date()
@@ -224,7 +230,7 @@ def _moment(time: datetime | None) -> float:
 
 
 def group_by_day(dictations: Iterable[Dictation], today: date) -> list[tuple[str, list[Dictation]]]:
-    """Newest first, in labelled day groups; undated ones last."""
+    """Group dictations under day labels, newest first, with undated dictations last."""
     items = list(dictations)
     dated = sorted((d for d in items if d.time is not None), key=lambda d: _moment(d.time), reverse=True)
     ordered = [*dated, *(d for d in items if d.time is None)]
@@ -252,14 +258,17 @@ def recent_entry(dictation: Dictation, corrections: Iterable[Correction] = ()) -
 
 
 class Recent:
-    """The newest dictations with text: seeded on a worker, fed by the loop, read on the main thread."""
+    """Keep the newest dictations that have text.
+
+    A worker thread seeds it, the loop adds to it, and the main thread reads it.
+    """
 
     def __init__(self, keep: int = RECENT_KEEP) -> None:
         self._entries: deque[RecentEntry] = deque(maxlen=keep)
         self._lock = threading.Lock()
 
     def seed(self, reader: Reader) -> list[str]:
-        """Fill from the history's newest rows; the problems the reader found."""
+        """Fill from the history's newest rows, and return the problems the reader found."""
         read = reader.newest(self._entries.maxlen or RECENT_KEEP)
         fixes = reader.corrections([d.id for d in read.items])
         corrections = by_dictation(fixes.items)

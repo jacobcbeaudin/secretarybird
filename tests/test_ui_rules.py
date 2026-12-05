@@ -22,14 +22,14 @@ def test_the_guard_refuses_a_home_folder_path_outside_the_temporary_folder(tmp_p
     assert (tmp_path / "ok.toml").read_text() == "ok = true\n"
 
 
-# copy spells keys through keys.chord and keys.NAMES
+# Interface text spells keys through keys.chord and keys.NAMES, never as these strings.
 SPELLED_KEYS = ("Cmd-", "Ctrl-", "Opt-", "right ⌥", "right Option")
 
 
 def user_strings(source: str, *, module_level_only: bool = False) -> list[str]:
-    """A source's string literals, docstrings left out; optionally module-level assignments only."""
+    """Return a source's string literals without docstrings, optionally from module-level assignments only."""
     tree = ast.parse(source)
-    docstrings = {  # bare string statements
+    docstrings = {  # Every bare string statement counts as a docstring.
         id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
     }
     roots = [n for n in tree.body if isinstance(n, ast.Assign | ast.AnnAssign)] if module_level_only else [tree]
@@ -42,7 +42,7 @@ def user_strings(source: str, *, module_level_only: bool = False) -> list[str]:
 
 
 def copy_sources() -> dict[str, tuple[str, bool]]:
-    """Modules whose strings the user reads: `ui.`, `pill.`, and dictation's module-level words."""
+    """Return the modules whose strings the user reads: `ui.`, `pill.`, and dictation's module-level words."""
     found = {name: (source, False) for name, source in support.sources().items() if name.startswith(("ui.", "pill."))}
     found["dictation"] = (support.sources()[next(iter(support.existing(("dictation",))))], True)
     return found

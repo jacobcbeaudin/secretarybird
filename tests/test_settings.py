@@ -27,6 +27,15 @@ def test_the_file_over_the_defaults(tmp_path: Path) -> None:
     assert load(file) == Settings(dictation_key="right_command", release_tail_s=0.5)
 
 
+def test_a_file_that_is_not_utf8_is_a_settings_error_that_quotes_none_of_it(tmp_path: Path) -> None:
+    file = tmp_path / "settings.toml"
+    file.write_bytes(b"# caf\xe9\npill = false\n")
+    with pytest.raises(SettingsError) as raised:
+        load(file)
+    assert str(raised.value) == f"{file}: not UTF-8 text"
+    assert raised.value.__context__ is None or raised.value.__suppress_context__
+
+
 def test_the_data_folder_is_no_setting(tmp_path: Path) -> None:
     file = tmp_path / "settings.toml"
     file.write_text('data_folder = "~/elsewhere"\n')
@@ -72,7 +81,7 @@ def test_no_error_shows_a_value(text: str) -> None:
         parse(text)
     assert "Alex’s" not in str(raised.value)  # noqa: RUF001
     assert "AirPods" not in str(raised.value)
-    assert raised.value.__context__ is None  # no ValidationError, which holds the values, rides along
+    assert raised.value.__context__ is None  # No ValidationError is chained, because it would hold the values.
 
 
 def test_the_pill_is_on_and_recent_previews_off_unless_the_file_turns_them_over(tmp_path: Path) -> None:
@@ -94,7 +103,7 @@ def test_parse_is_the_files_loader_without_the_default_file() -> None:
 
 
 def saved(file: Path, changes: dict[str, object]) -> tuple[settings.SettingsFile, list[object]]:
-    """`changes` saved through the real writer, its answers run."""
+    """Save `changes` through the real writer and run its answers."""
     answers: list[Callable[[], None]] = []
     writer = tomlfile.Writer(answers.append)
     store = settings.SettingsFile(file, writer.submit)

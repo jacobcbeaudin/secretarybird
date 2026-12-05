@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, override
 
 import AppKit
+import Foundation
 import pytest
 import Quartz
 
@@ -36,8 +37,8 @@ if TYPE_CHECKING:
 
 
 _files = support.only_tmp_files
-SCREEN_S = 0.5  # how long an on-screen test keeps the window up
-CLOSE_LIMIT_S = 1.0  # a closed window is off screen within this
+SCREEN_S = 0.5  # How long an on-screen test keeps the window up.
+CLOSE_LIMIT_S = 1.0  # A closed window is off screen within this time.
 
 
 @dataclass
@@ -156,7 +157,7 @@ def test_the_window_is_built_offscreen_as_the_design_says() -> None:
     assert window.toolbarStyle() == AppKit.NSWindowToolbarStyleUnified
     assert tuple(window.contentMinSize()) == ui_shell.WINDOW_MIN
     assert (window.title(), window.subtitle()) == ("History", "3 dictations")
-    assert window.frameAutosaveName() == ""  # no autosave name given: nothing written to the defaults
+    assert window.frameAutosaveName() == ""  # No autosave name is given, so nothing is written to the defaults.
     sidebar, content = window.contentViewController().splitViewItems()
     assert sidebar.behavior() == AppKit.NSSplitViewItemBehaviorSidebar
     assert sidebar.canCollapseFromWindowResize()
@@ -168,7 +169,7 @@ def test_the_window_is_built_offscreen_as_the_design_says() -> None:
 
 
 def views_under(view: Any, *, skip_rows: bool = False) -> list[Any]:
-    """The view and all views under it; `skip_rows` leaves out table row views."""
+    """Return the view and all views under it. `skip_rows` leaves out table row views."""
     found = [view]
     for sub in view.subviews():
         if not (skip_rows and sub.isKindOfClass_(AppKit.NSTableRowView)):
@@ -220,7 +221,7 @@ def test_a_page_with_no_factory_shows_its_placeholder() -> None:
     stand = stand_in_shell()
     stand.shell.prepare(PERMISSIONS.name)
     assert isinstance(stand.shell.page(), ui_shell.Placeholder)
-    assert stand.shell.shown_page is None  # built offscreen, never shown: no page to come back to
+    assert stand.shell.shown_page is None  # Built offscreen and never shown, so there is no page to come back to.
 
 
 def test_a_change_of_display_options_builds_the_open_page_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -236,7 +237,7 @@ def test_a_change_of_display_options_builds_the_open_page_again(monkeypatch: pyt
     monkeypatch.setattr(ui_shell.design, "read_display", lambda: design.Display(increase_contrast=True))
     center = AppKit.NSWorkspace.sharedWorkspace().notificationCenter()
     center.postNotificationName_object_(AppKit.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, None)
-    assert len(made) == 2  # the page was made again, and builds its views with the new options
+    assert len(made) == 2  # The page was made again and builds its views with the new options.
     assert shell.display.increase_contrast
     assert shell.content_view.subviews()[0] is not first
     shell.close()
@@ -262,7 +263,7 @@ def test_the_status_line_shows_only_when_something_needs_the_user() -> None:
     assert str(parts["words"].accessibilityLabel()) == "Status: Not running"
     assert parts["dot"].image().accessibilityDescription() == "Not running"
     assert not parts["dot"].isAccessibilityElement()
-    assert parts["words"].textColor() == AppKit.NSColor.labelColor()  # the dot carries the colour
+    assert parts["words"].textColor() == AppKit.NSColor.labelColor()  # The dot carries the colour.
     shell.set_status(Status.DOWNLOADING, "1.2 of 2.5 GB")
     assert (str(parts["words"].stringValue()), str(parts["detail"].stringValue())) == (
         "Downloading the speech model",
@@ -289,7 +290,7 @@ def test_every_status_fits_in_two_lines_at_the_narrowest_sidebar(status: Status)
 
 @pytest.mark.parametrize("attention", [False, True])
 def test_the_selected_rows_label_keeps_the_system_label_colour_with_or_without_attention(attention: bool) -> None:
-    """Only the symbol takes SIGNAL."""
+    """Check that only the symbol takes SIGNAL."""
     stand = stand_in_shell()
     shell = stand.shell
     shell.prepare(HISTORY.name)
@@ -370,12 +371,12 @@ def test_the_banner_shows_the_cause_the_remedy_and_its_button_and_goes(
     button.performClick_(None)
     assert pressed == ["x"]
     if not split:
-        assert accessory.view().frame().size.height > 0  # the title bar sizes to the frame
+        assert accessory.view().frame().size.height > 0  # The title bar sizes to the frame.
     shell.show_banner(Banner("The model is missing.", "Run pixi run check."))
     assert accessory_texts(shell) == ["The model is missing.", "Run pixi run check."]
     [accessory] = banner_accessories(shell)
     icons = [v for v in views_under(accessory.view()) if v.isKindOfClass_(AppKit.NSImageView)]
-    assert [str(i.image().accessibilityDescription()) for i in icons] == ["The model is missing."]  # not "Not running"
+    assert [str(i.image().accessibilityDescription()) for i in icons] == ["The model is missing."]  # Not "Not running".
     shell.hide_banner()
     assert accessory_texts(shell) == []
 
@@ -429,7 +430,7 @@ def items(bar: Any) -> dict[tuple[str, str], Any]:
 COMMAND = 1 << 20  # NSEventModifierFlagCommand
 
 
-MAIN_MENU = [  # menu, title, action, key, mask
+MAIN_MENU = [  # Each entry is (menu, title, action, key, mask).
     ("Secretarybird", "About Secretarybird", "showAbout:", "", COMMAND),
     ("Secretarybird", "Settings…", "showSettings:", ",", COMMAND),
     ("Secretarybird", "Relaunch Secretarybird", "relaunch:", "", COMMAND),
@@ -478,7 +479,7 @@ def test_about_comes_first_in_the_app_menu_and_shows_the_about_panel() -> None:
     assert stand.said == ["about"]
 
 
-def key_event(characters: str, flags: int = COMMAND) -> Any:  # an NSEvent, never posted
+def key_event(characters: str, flags: int = COMMAND) -> Any:  # Returns an NSEvent that is never posted.
     return AppKit.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(  # noqa: E501
         AppKit.NSEventTypeKeyDown,
         (0, 0),
@@ -488,7 +489,7 @@ def key_event(characters: str, flags: int = COMMAND) -> Any:  # an NSEvent, neve
         None,
         characters,
         characters,
-        False,  # not a repeat
+        False,  # Not a repeat.
         0,
     )
 
@@ -504,7 +505,7 @@ def test_each_key_equivalent_reaches_its_action() -> None:
     assert pages["dictionary"].calls[-1] == "add"
     assert bar.performKeyEquivalent_(key_event(","))
     assert shell.model.current == SETTINGS.name
-    bar.performKeyEquivalent_(key_event("n"))  # Settings adds nothing: the item is disabled there
+    bar.performKeyEquivalent_(key_event("n"))  # Settings adds nothing, because the item is disabled there.
     assert "add" not in pages[SETTINGS.name].calls
     assert pages["dictionary"].calls.count("add") == 1
     assert bar.performKeyEquivalent_(key_event("2"))
@@ -517,10 +518,16 @@ def test_each_key_equivalent_reaches_its_action() -> None:
 
 
 def test_after_fires_while_a_menu_tracks() -> None:
+    # In the running app, AppKit adds the event tracking mode to the main run loop's common modes. Tests may have
+    # no NSApplication or window server (as in CI), so add it here the same way.
+    Foundation.CFRunLoopAddCommonMode(Foundation.CFRunLoopGetMain(), AppKit.NSEventTrackingRunLoopMode)
     fired: list[str] = []
     timers.after(0.01, lambda: fired.append("fired"))
-    deadline = time.monotonic() + 1.0
-    while not fired and time.monotonic() < deadline:  # the mode a menu runs the loop in; default-mode timers wait
+    # Earlier UI tests leave deferred AppKit work on the run loop. The first turn can spend longer than the
+    # deadline on that work without reaching the timer, so the loop always gets a few turns before the deadline counts.
+    deadline, turns = time.monotonic() + 10.0, 0
+    while not fired and (turns < 5 or time.monotonic() < deadline):  # A menu runs the loop in this mode.
+        turns += 1
         AppKit.NSRunLoop.currentRunLoop().runMode_beforeDate_(
             AppKit.NSEventTrackingRunLoopMode, AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.05)
         )
@@ -556,6 +563,7 @@ def run_for(seconds: float) -> None:
 AUTOMATIC_OPEN = """
 import json
 import AppKit
+import Foundation
 from secretarybird.macos import runloop
 from tests import support
 from tests.test_ui_shell import CLOSE_LIMIT_S, SCREEN_S, SETTINGS, run_for, stand_in_shell, window_numbers
@@ -575,7 +583,7 @@ print(json.dumps(seen))
 
 @support.screen
 def test_an_automatic_open_comes_to_the_front_without_focus_and_closes() -> None:
-    """In its own process, so no earlier test leaves this app active."""
+    """Run in its own process, so no earlier test leaves this app active."""
     done = subprocess.run(
         [sys.executable, "-c", AUTOMATIC_OPEN], cwd=support.REPO, capture_output=True, text=True, check=True
     )
@@ -602,6 +610,6 @@ def test_the_users_open_makes_the_window_key_and_select_all_reaches_a_focused_fi
         assert tuple(editor.selectedRange()) == (0, len("select me"))
     finally:
         shell.close()
-        AppKit.NSApp().hide_(None)  # hand the focus back to the app the user was in
+        AppKit.NSApp().hide_(None)  # Hand the focus back to the app the user was in.
     run_for(0.1)
     assert not shell.is_open

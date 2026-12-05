@@ -1,4 +1,4 @@
-"""Stand-ins for everything outside the process, for the tests and the check. Nothing here calls macOS."""
+"""Provide stand-ins for everything outside the process, for the tests and the check. Nothing here calls macOS."""
 
 from __future__ import annotations
 
@@ -25,10 +25,10 @@ if TYPE_CHECKING:
 
 @dataclass
 class FakeClock:
-    """A clock that runs with real work but skips every wait."""
+    """Keep real time while work runs, but skip every wait."""
 
     skipped: int = 0
-    asleep: int = 0  # how far `now` runs ahead of `awake`
+    asleep: int = 0  # How far `now` runs ahead of `awake`.
     listeners: list[Callable[[int], None]] = field(default_factory=list)
 
     def now(self) -> int:
@@ -45,12 +45,12 @@ class FakeClock:
 
 @dataclass
 class ScriptedKeys:
-    """Key events at set times on a FakeClock."""
+    """Deliver key events at set times on a `FakeClock`."""
 
     clock: FakeClock
     events: list[KeyEvent] = field(default_factory=list)
     spans: list[tuple[int, int]] = field(default_factory=list)
-    stop_at: int | None = None  # Ctrl-C at this time, after the last event
+    stop_at: int | None = None  # Raise KeyboardInterrupt, as Ctrl-C would, at this time after the last event.
 
     def press(self, at_s: float, for_s: float, *, deliver_up: bool = True) -> KeyEvent:
         down = KeyEvent(KeyKind.DOWN, self.clock.now() + round(at_s * NS_PER_S))
@@ -78,17 +78,17 @@ class ScriptedKeys:
 
 @dataclass
 class ClipMicrophone:
-    """A microphone that plays `samples` in time with a FakeClock, then silence, until its close returns."""
+    """Act as a microphone that plays `samples` in time with a `FakeClock`, then silence until its close returns."""
 
     clock: FakeClock
     samples: np.ndarray
     rate: int = 16_000
     start_delay_s: float = 0.08
-    close_s: float = 0.0  # real time
+    close_s: float = 0.0  # How long closing takes, in real time.
     name: str = "stand-in microphone"
     recordings: list[Recording] = field(default_factory=list)
     open_streams: int = 0
-    offered: int = 0  # blocks delivered, kept or not
+    offered: int = 0  # Blocks delivered, whether or not the recording kept them.
     closes: list[int] = field(default_factory=list)
 
     def open(self, indicator: Indicator) -> Recording:
@@ -128,7 +128,7 @@ STAMP = Stamp(Mode.TERMINAL, Version("0" * 40, dirty=False), ModelStamp("stand-i
 
 @dataclass
 class MemoryClipboard:
-    """The clipboard, the frontmost app and the paste, in memory."""
+    """Keep the clipboard, the frontmost app and the paste in memory."""
 
     held: object = "what was on the clipboard before"
     front: App | None = EDITOR
@@ -139,7 +139,7 @@ class MemoryClipboard:
 
     def write(self, text: str, transient: bool) -> int:
         del transient
-        text.encode("utf-8")  # raises as NSPasteboard does
+        text.encode("utf-8")  # Raise on text that cannot be encoded, as NSPasteboard does.
         self.changes += 1
         self.held = text
         return self.changes
@@ -164,7 +164,7 @@ class MemoryClipboard:
 def stand_ins(
     samples: np.ndarray, transcribe: Callable[[np.ndarray], str], warm: Callable[[], None] = lambda: None
 ) -> tuple[Outside, FakeClock, ScriptedKeys, ClipMicrophone, MemoryClipboard]:
-    """An `Outside` of stand-ins that plays `samples`, and each stand-in."""
+    """Return an `Outside` made of stand-ins that plays `samples`, along with each stand-in."""
     clock = FakeClock()
     keys, mic, clipboard = ScriptedKeys(clock), ClipMicrophone(clock, samples), MemoryClipboard()
     out = Outside(
@@ -187,7 +187,7 @@ def stand_ins(
 def dictate_clip(
     samples: np.ndarray, transcribe: Callable[[np.ndarray], str], warm: Callable[[], None], settings: Settings
 ) -> Entry:
-    """One dictation of `samples` through `dictation.dictate`; nothing is saved."""
+    """Run one dictation of `samples` through `dictation.dictate` without saving anything."""
     out, _, keys, _, clipboard = stand_ins(samples, transcribe, warm)
     out = replace(out, tells=False)
     down = keys.press(0.0, len(samples) / SAMPLE_RATE + 0.1)

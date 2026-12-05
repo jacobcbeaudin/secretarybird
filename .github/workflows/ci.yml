@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Fails if actions.lock is out of date or a locked tag now points to a different commit.
+  actions-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/gh-actions-lock@verify/v0.5.1
+        with:
+          version: v0.5.1
+
+  check:
+    # A moved action tag fails the lock check before this job runs the action.
+    needs: actions-lock
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both are Apple silicon, because pixi.lock only covers osx-arm64. The glass and tint-prominence tests need
+        # macOS 26 and are skipped on macOS 15, where the fallbacks run on the older AppKit.
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.84.1
+          locked: true
+          cache: true
+          # Only pushes to main write the cache, so a pull request can't change what main restores.
+          cache-write: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Lint
+        run: pixi run --locked lint
+
+      - name: Type check
+        run: pixi run --locked typecheck
+
+      # The model test is excluded by addopts (-m "not model"). Bundle and screen tests are skipped unless
+      # their SECRETARYBIRD_*_TESTS variable is 1. The real_core_audio tests pass on a Mac with no audio devices.
+      - name: Test
+        run: pixi run --locked test

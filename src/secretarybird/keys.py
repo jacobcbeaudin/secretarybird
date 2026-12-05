@@ -1,4 +1,4 @@
-"""The dictation key, and what one raw keyboard event means for it. Pure: no macOS calls."""
+"""Define the dictation key and decide what one raw keyboard event means for it, without macOS calls."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ SHIFT, CONTROL, OPTION, COMMAND, FN = 0x020000, 0x040000, 0x080000, 0x100000, 0x
 
 @dataclass(frozen=True)
 class DictationKey:
-    """A modifier: virtual key code, device-dependent flag bit, side-blind flag."""
+    """Describe a modifier by its virtual key code, its device-dependent flag bit and its side-blind flag."""
 
     keycode: int
     mask: int
@@ -53,22 +53,23 @@ def modifier(name: str) -> Modifier | None:
 class KeyKind(StrEnum):
     DOWN = "down"
     UP = "up"
-    OTHER = "other key"  # during a hold: a chord, not a dictation
+    OTHER = "other key"  # Another key during a hold makes a chord, not a dictation.
 
 
 @dataclass(frozen=True)
 class KeyEvent:
     kind: KeyKind
-    t: int  # ns, the program's clock
+    t: int  # Nanoseconds on the program's clock.
 
 
-MODIFIER_SYMBOLS = {"control": "⌃", "option": "⌥", "shift": "⇧", "command": "⌘"}  # in macOS chord order
+# Listed in the order macOS writes chords.
+MODIFIER_SYMBOLS = {"control": "⌃", "option": "⌥", "shift": "⇧", "command": "⌘"}
 MODIFIER_WORDS = {"control": "Control", "option": "Option", "shift": "Shift", "command": "Command", "fn": "Fn"}
 
 
 @dataclass(frozen=True)
 class KeyName:
-    """A key's names for copy, VoiceOver and the key popup."""
+    """Hold a key's names for interface text, VoiceOver and the key popup."""
 
     symbol: str  # "Right ⌥"
     spoken: str  # "Right Option"
@@ -88,7 +89,7 @@ NAMES: dict[str, KeyName] = {key: _name(key) for key in DICTATION_KEYS}
 
 
 def name_of(key: str) -> KeyName:
-    """An unknown key is named by its own words."""
+    """Return a key's names. An unknown key is named by its own words."""
     found = NAMES.get(key)
     if found is not None:
         return found
@@ -97,7 +98,7 @@ def name_of(key: str) -> KeyName:
 
 
 def chord(modifiers: tuple[str, ...], key: str) -> str:
-    """A shortcut as macOS writes it: ("control", "option"), "v" is "⌃⌥V"."""
+    """Write a shortcut the way macOS does, so ("control", "option") with "v" gives "⌃⌥V"."""
     unknown = set(modifiers) - set(MODIFIER_SYMBOLS)
     if unknown:
         raise ValueError(f"not a modifier: {sorted(unknown)}")
@@ -117,28 +118,29 @@ class Chord:
 
     @property
     def spoken(self) -> str:
-        """As VoiceOver says it: "Control Option V"."""
+        """Return the shortcut as VoiceOver says it, such as "Control Option V"."""
         words = [MODIFIER_WORDS[m] for m in MODIFIER_SYMBOLS if m in self.modifiers]
         return " ".join([*words, self.key.upper()])
 
 
 PASTE = chord(("command",), "v")
-GO_TO_FOLDER = chord(("command", "shift"), "g")  # an Open panel's Go to Folder
+GO_TO_FOLDER = chord(("command", "shift"), "g")  # Go to Folder in an Open panel.
 PASTE_LAST = Chord("paste_last", "v", ("control", "option"), 0x09)  # kVK_ANSI_V
-COPY_LAST = Chord("copy_last", "x", ("control", "option"), 0x07)  # kVK_ANSI_X: Rectangle binds ⌃⌥C
+COPY_LAST = Chord("copy_last", "x", ("control", "option"), 0x07)  # kVK_ANSI_X, because Rectangle binds ⌃⌥C.
 CHORDS = (PASTE_LAST, COPY_LAST)
 
 
 def classify(event_type: int, keycode: int, flags: int, source: int, key: DictationKey) -> KeyKind | None:
-    """What one keyboard event means for the dictation key; None when nothing."""
-    if source != HID_SYSTEM_STATE:  # only the keyboard driver counts, never posted keys such as our own paste
+    """Return what one keyboard event means for the dictation key, or None if it means nothing."""
+    if source != HID_SYSTEM_STATE:  # Only the keyboard driver counts, never posted keys such as our own paste.
         return None
     if event_type == FLAGS_CHANGED and keycode == key.keycode:
         if not flags & key.mask:
             return KeyKind.UP
-        others = sum(k.mask for k in DICTATION_KEYS.values() if k is not key)  # another modifier held: a chord
+        # Another modifier held at the same time makes a chord.
+        others = sum(k.mask for k in DICTATION_KEYS.values() if k is not key)
         return KeyKind.OTHER if flags & others else KeyKind.DOWN
     if event_type == FLAGS_CHANGED:
-        other = _BY_KEYCODE.get(keycode)  # Caps Lock and other unlisted modifiers count as a key down
+        other = _BY_KEYCODE.get(keycode)  # Caps Lock and other unlisted modifiers count as another key going down.
         return None if other is not None and not flags & other.mask else KeyKind.OTHER
     return KeyKind.OTHER if event_type == KEY_DOWN else None

@@ -1,0 +1,16 @@
+# cubic falls back to its dashboard settings when cubic.yaml is invalid, and says so only on its
+# settings page, so a broken file has to fail here first.
+extends: default
+
+ignore: |
+  .pixi/
+  .claude/
+
+rules:
+  line-length:
+    max: 120
+  document-start: disable
+  truthy:
+    check-keys: false  # `on:` in workflow files
+  comments:
+    min-spaces-from-content: 2

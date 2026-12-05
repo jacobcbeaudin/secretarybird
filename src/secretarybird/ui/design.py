@@ -1,4 +1,4 @@
-"""Design tokens and shared components for every window. Main thread only."""
+"""Provide design tokens and shared components for every window. Use them on the main thread only."""
 
 from __future__ import annotations
 
@@ -25,16 +25,16 @@ class Style(StrEnum):
     CAPTION = "NSFontTextStyleCaption1"  # 10 pt
 
 
-DICTATED_LINE_HEIGHT = 1.3  # line-height multiple for dictated text
+DICTATED_LINE_HEIGHT = 1.3  # Line-height multiple for dictated text.
 
 
 SPACE_XS = 4.0
 SPACE_S = 8.0
 SPACE_M = 12.0
 SPACE_L = 16.0
-MARGIN = 20.0  # window margin
+MARGIN = 20.0  # Window margin.
 SPACE_XL = 24.0
-COLUMN_PT = 640.0  # max width of a page's centred column
+COLUMN_PT = 640.0  # Maximum width of a page's centred column.
 
 ROW_DICTIONARY_PT = 32.0
 ROW_SETTINGS_PT = 44.0
@@ -43,12 +43,12 @@ ROW_HISTORY_PT = 64.0
 
 RADIUS_CARD = 16.0
 RADIUS_KEYCAP = 5.0
-KEYCAP_INSET_PT = 1.0  # caption inset, top and bottom
+KEYCAP_INSET_PT = 1.0  # Caption inset at the top and bottom.
 
 
 @dataclass(frozen=True)
 class Tone:
-    """A named colour as sRGB hex: light, dark, and their Increase Contrast variants."""
+    """Hold a named colour as sRGB hex for light and dark, with their Increase Contrast variants."""
 
     name: str
     light: str
@@ -62,19 +62,19 @@ class Tone:
         return self.dark if dark else self.light
 
 
-ACCENT = Tone("SecretarybirdAccent", "#5B3DF5", "#9E8BFF", "#4321C9", "#B3A5FF")  # onboarding and corrections only
-ACCENT_FILL = Tone("SecretarybirdAccentFill", "#5B3DF5", "#5B3DF5", "#4321C9", "#4321C9")  # bezel under white text
-SIGNAL = Tone("SecretarybirdSignal", "#BD381C", "#FF8A5C", "#A3301A", "#FF9A70")  # a real problem only
+ACCENT = Tone("SecretarybirdAccent", "#5B3DF5", "#9E8BFF", "#4321C9", "#B3A5FF")  # For onboarding and corrections only.
+ACCENT_FILL = Tone("SecretarybirdAccentFill", "#5B3DF5", "#5B3DF5", "#4321C9", "#4321C9")  # Bezel under white text.
+SIGNAL = Tone("SecretarybirdSignal", "#BD381C", "#FF8A5C", "#A3301A", "#FF9A70")  # Used only for a real problem.
 TONES = (ACCENT, ACCENT_FILL, SIGNAL)
 
 WHITE = "#FFFFFF"
-LIGHT_WINDOW = "#ECECEC"  # windowBackgroundColor, light
-DARK_WINDOW = "#323232"  # windowBackgroundColor, dark
-DARK_CONTROL = "#1E1E1E"  # controlBackgroundColor, dark
-# quaternary fill over the window as drawn on the macOS 26 SDK (older SDKs draw #E6E6E6 and #383838)
+LIGHT_WINDOW = "#ECECEC"  # windowBackgroundColor in light mode.
+DARK_WINDOW = "#323232"  # windowBackgroundColor in dark mode.
+DARK_CONTROL = "#1E1E1E"  # controlBackgroundColor in dark mode.
+# The quaternary fill over the window as drawn on the macOS 26 SDK. Older SDKs draw #E6E6E6 and #383838.
 LIGHT_BOX = "#F8F8F8"
 DARK_BOX = "#242424"
-TEXT_CONTRAST_MIN = 4.5  # WCAG AA for body text
+TEXT_CONTRAST_MIN = 4.5  # WCAG AA minimum for body text.
 
 _HIGH_CONTRAST_NAMES = (
     "NSAppearanceNameAccessibilityHighContrastAqua",
@@ -83,7 +83,7 @@ _HIGH_CONTRAST_NAMES = (
 _DARK_NAMES = ("NSAppearanceNameDarkAqua", "NSAppearanceNameAccessibilityHighContrastDarkAqua")
 _ALL_NAMES = ("NSAppearanceNameAqua", *_DARK_NAMES[:1], *_HIGH_CONTRAST_NAMES)
 _SRGB_CHANNEL_MAX = 255.0
-# WCAG 2 relative luminance (sRGB transfer function)
+# Constants for WCAG 2 relative luminance, which uses the sRGB transfer function.
 _LINEAR_KNEE = 0.04045
 _LINEAR_SLOPE = 12.92
 _CURVE_OFFSET = 0.055
@@ -94,14 +94,14 @@ _FLARE = 0.05
 
 
 def rgb(hex_value: str) -> tuple[float, float, float]:
-    """A "#RRGGBB" value as three channels in 0..1."""
+    """Convert a "#RRGGBB" value to three channels in 0..1."""
     digits = hex_value.removeprefix("#")
     red, green, blue = (int(digits[i : i + 2], 16) / _SRGB_CHANNEL_MAX for i in (0, 2, 4))
     return red, green, blue
 
 
 def luminance(hex_value: str) -> float:
-    """WCAG 2 relative luminance of an sRGB colour."""
+    """Return the WCAG 2 relative luminance of an sRGB colour."""
 
     def linear(channel: float) -> float:
         if channel <= _LINEAR_KNEE:
@@ -112,7 +112,7 @@ def luminance(hex_value: str) -> float:
 
 
 def contrast(foreground: str, background: str) -> float:
-    """WCAG 2 contrast ratio, 1 to 21."""
+    """Return the WCAG 2 contrast ratio, from 1 to 21."""
     high, low = sorted((luminance(foreground), luminance(background)), reverse=True)
     return (high + _FLARE) / (low + _FLARE)
 
@@ -127,16 +127,16 @@ def system_increase_contrast() -> bool:
 
 
 def appearance_of(appearance: Any) -> tuple[bool, bool]:
-    """(dark, high contrast) for an appearance."""
+    """Return whether an appearance is dark and whether it is high contrast."""
     best = str(appearance.bestMatchFromAppearancesWithNames_([getattr(AppKit, n) for n in _ALL_NAMES]) or "")
     dark = best in {str(getattr(AppKit, n)) for n in _DARK_NAMES}
-    # a named appearance never has the high-contrast variant, so the system option is read too
+    # A named appearance never has the high-contrast variant, so the system option is read too.
     high_contrast = best in {str(getattr(AppKit, n)) for n in _HIGH_CONTRAST_NAMES} or system_increase_contrast()
     return dark, high_contrast
 
 
 def color(tone: Tone) -> Any:
-    """A dynamic NSColor that follows the appearance."""
+    """Return a dynamic NSColor that follows the appearance."""
 
     def provide(appearance: Any) -> Any:
         dark, high_contrast = appearance_of(appearance)
@@ -165,13 +165,13 @@ def read_display() -> Display:
     )
 
 
-BORDER_PT = 1.0  # box border under Increase Contrast
+BORDER_PT = 1.0  # Box border width under Increase Contrast.
 
 
-RESIZE_S = 0.100  # pill resize
+RESIZE_S = 0.100  # Pill resize duration.
 FADE_S = 0.120
-PANEL_S = 0.200  # ease-out height change
-MOTION_CEILING_S = 0.300  # nothing in the dictation path moves for longer
+PANEL_S = 0.200  # Duration of an ease-out height change.
+MOTION_CEILING_S = 0.300  # Nothing in the dictation path moves for longer than this.
 
 
 def ease_out() -> Any:
@@ -203,12 +203,12 @@ def font(style: Style) -> Any:
 
 
 def mono(style: Style) -> Any:
-    """Monospaced system font at a text style's size."""
+    """Return the monospaced system font at a text style's size."""
     return AppKit.NSFont.monospacedSystemFontOfSize_weight_(font(style).pointSize(), AppKit.NSFontWeightRegular)
 
 
 def digits(style: Style, weight: float = AppKit.NSFontWeightRegular) -> Any:
-    """System font at a text style's size with fixed-width digits."""
+    """Return the system font at a text style's size, with fixed-width digits."""
     return AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(font(style).pointSize(), weight)
 
 
@@ -217,12 +217,12 @@ ELLIPSIS = "…"
 
 
 def word_count(words: int) -> str:
-    """A word count as copy: "1 word", "48,302 words"."""
+    """Format a word count for display, such as "1 word" or "48,302 words"."""
     return "1 word" if words == 1 else f"{words:,} words"
 
 
 def wrapping(field: Any) -> Any:
-    """Let a wrapping label give way to the window's width instead of widening it."""
+    """Let a wrapping label shrink to the window's width instead of widening the window."""
     field.setContentCompressionResistancePriority_forOrientation_(
         AppKit.NSLayoutPriorityDefaultLow, AppKit.NSLayoutConstraintOrientationHorizontal
     )
@@ -230,10 +230,10 @@ def wrapping(field: Any) -> Any:
 
 
 def set_symbol(image_view: Any, image: Any, *, animate: bool) -> None:
-    """Swap a symbol with a Replace transition when possible, else plainly."""
+    """Swap a symbol with a Replace transition when possible, and plainly otherwise."""
     replace = getattr(AppKit, "NSSymbolReplaceContentTransition", None)
     window = image_view.window()
-    on_screen = window is not None and bool(window.isVisible())  # offscreen, a transition never lands
+    on_screen = window is not None and bool(window.isVisible())  # A transition never completes offscreen.
     if (
         animate
         and on_screen
@@ -246,14 +246,14 @@ def set_symbol(image_view: Any, image: Any, *, animate: bool) -> None:
 
 
 class SBFlippedDocument(AppKit.NSView):
-    """A scroll view's document, flipped so a page starts at the top."""
+    """Serve as a scroll view's document view, flipped so that a page starts at the top."""
 
     def isFlipped(self) -> bool:
         return True
 
 
 def scrolling(view: Any) -> Any:
-    """`view` in a vertical scroll view, top-aligned and full width."""
+    """Put `view` in a vertical scroll view, top-aligned and full width."""
     document = SBFlippedDocument.alloc().init()
     document.setTranslatesAutoresizingMaskIntoConstraints_(False)
     document.addSubview_(view)
@@ -278,7 +278,7 @@ def label(text: str, style: Style = Style.BODY, *, secondary: bool = False, wrap
 
 
 def symbol(name: str, description: str, point_size: float | None = None) -> Any:
-    """An SF Symbol with its accessibility description; raises on an unknown name."""
+    """Return an SF Symbol with its accessibility description. Raise ValueError on an unknown name."""
     image = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, description)
     if image is None:
         raise ValueError(f"no SF Symbol named {name}")
@@ -292,14 +292,14 @@ def symbol(name: str, description: str, point_size: float | None = None) -> Any:
 
 @dataclass
 class Keycap:
-    """A key ("Right ⌥") in a rounded box sized by its caption."""
+    """Show a key, such as "Right ⌥", in a rounded box sized by its caption."""
 
-    view: Any  # the box behind, the caption on top
+    view: Any  # The box sits behind and the caption on top.
     box: Any
     caption: Any
 
     def set_text(self, text: str, spoken: str, *, held: bool = False) -> None:
-        """Set the caption and VoiceOver label; light the cap while held."""
+        """Set the caption and VoiceOver label, and light the cap while the key is held."""
         self.caption.setStringValue_(text)
         self.view.setAccessibilityLabel_(f"{spoken} key, held" if held else f"{spoken} key")
         lit = AppKit.NSColor.controlAccentColor() if held else AppKit.NSColor.quaternarySystemFillColor()
@@ -310,7 +310,7 @@ class Keycap:
 
 
 def keycap(text: str, spoken: str) -> Keycap:
-    # an NSBox ignores constraints into its content view, so the box sits behind the caption instead
+    # An NSBox ignores constraints into its content view, so the box sits behind the caption instead.
     caption = AppKit.NSTextField.labelWithString_(text)
     caption.setFont_(font(Style.SUBHEADLINE))
     box = AppKit.NSBox.alloc().init()
@@ -335,7 +335,7 @@ def keycap(text: str, spoken: str) -> Keycap:
 
 
 def empty_state(symbol_name: str, title: str, line: str) -> Any:
-    """Nothing to show: a symbol, a title and a centred line."""
+    """Build an empty state from a symbol, a title and a centred line."""
     image = AppKit.NSImageView.imageViewWithImage_(symbol(symbol_name, title, EMPTY_SYMBOL_PT))
     image.setContentTintColor_(AppKit.NSColor.secondaryLabelColor())
     words = label(line, secondary=True, wrapping=True)
@@ -352,7 +352,7 @@ def empty_state(symbol_name: str, title: str, line: str) -> Any:
 
 
 def vertical(views: list[Any], spacing: float = SPACE_M) -> Any:
-    """Top-to-bottom stack, leading-aligned."""
+    """Return a top-to-bottom stack, leading-aligned."""
     stack = AppKit.NSStackView.stackViewWithViews_(views)
     stack.setOrientation_(AppKit.NSUserInterfaceLayoutOrientationVertical)
     stack.setAlignment_(AppKit.NSLayoutAttributeLeading)
@@ -361,7 +361,7 @@ def vertical(views: list[Any], spacing: float = SPACE_M) -> Any:
 
 
 def horizontal(views: list[Any], spacing: float = SPACE_S) -> Any:
-    """Leading-to-trailing stack, centred vertically."""
+    """Return a leading-to-trailing stack, centred vertically."""
     stack = AppKit.NSStackView.stackViewWithViews_(views)
     stack.setOrientation_(AppKit.NSUserInterfaceLayoutOrientationHorizontal)
     stack.setAlignment_(AppKit.NSLayoutAttributeCenterY)
@@ -370,7 +370,7 @@ def horizontal(views: list[Any], spacing: float = SPACE_S) -> Any:
 
 
 def pin(view: Any, to: Any, insets: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)) -> None:
-    """Pin `view`'s edges to `to`'s, inset (top, leading, bottom, trailing)."""
+    """Pin `view`'s edges to `to`'s edges, with insets given as (top, leading, bottom, trailing)."""
     top, leading, bottom, trailing = insets
     view.setTranslatesAutoresizingMaskIntoConstraints_(False)
     for constraint in (
@@ -383,7 +383,7 @@ def pin(view: Any, to: Any, insets: tuple[float, float, float, float] = (0.0, 0.
 
 
 def card_box(content: Any) -> Any:
-    """A card sized by `content`: quaternary fill, with a border under Increase Contrast."""
+    """Return a card sized by `content`, with a quaternary fill and a border under Increase Contrast."""
     box = AppKit.NSBox.alloc().init()
     box.setBoxType_(AppKit.NSBoxCustom)
     box.setTitlePosition_(AppKit.NSNoTitle)
@@ -404,7 +404,10 @@ def separator() -> Any:
 
 
 def group(rows: list[Any], spacing: float = SPACE_S, label: str = "") -> Any:
-    """A System Settings style group of rows with hairlines between; `label` names it for VoiceOver."""
+    """Group rows in the System Settings style, with hairlines between them.
+
+    `label` names the group for VoiceOver.
+    """
     views: list[Any] = []
     for n, row in enumerate(rows):
         if n:
@@ -424,13 +427,13 @@ def group(rows: list[Any], spacing: float = SPACE_S, label: str = "") -> Any:
 
 
 TILE_MIN_PT = 112.0
-TILE_LOADING = (72.0, 28.0)  # loading bar
+TILE_LOADING = (72.0, 28.0)  # Loading bar width and height.
 TILE_LOADING_RADIUS = 6.0
 
 
 @dataclass
 class StatTile:
-    """A number on Home: caption, value and unit, and a footnote or an accessory."""
+    """Show a number on Home with a caption, a value and unit, and a footnote or an accessory."""
 
     view: Any
     caption: Any
@@ -438,11 +441,11 @@ class StatTile:
     unit: Any
     footnote: Any
     bar: Any
-    row: Any  # value and unit
+    row: Any  # Holds the value and unit.
     accessory: Any = None
 
     def set_value(self, value: str, unit: str, footnote: str = "", spoken: str = "") -> None:
-        """Show a number; `spoken` replaces "value unit" for VoiceOver."""
+        """Show a number. `spoken`, when given, replaces "value unit" for VoiceOver."""
         self.value.setStringValue_(value)
         self.value.setFont_(digits(Style.LARGE_TITLE, AppKit.NSFontWeightSemibold))
         self.value.setTextColor_(AppKit.NSColor.labelColor())
@@ -458,7 +461,7 @@ class StatTile:
         self._say(f"{self.caption.stringValue()}, loading")
 
     def set_unknown(self, title: str, line: str) -> None:
-        """No number yet: a title in place of the value, and why under it."""
+        """Show a title in place of a number that is not known yet, with the reason under it."""
         self.value.setStringValue_(title)
         self.value.setFont_(font(Style.TITLE_3))
         self.unit.setHidden_(True)
@@ -480,7 +483,7 @@ class StatTile:
 
 
 def silent(*views: Any) -> None:
-    """Hide views (and a text field's cell) from VoiceOver; their container speaks for them."""
+    """Hide views, and a text field's cell, from VoiceOver because their container speaks for them."""
     for view in views:
         view.setAccessibilityElement_(False)
         if view.respondsToSelector_(b"cell") and view.cell() is not None:
@@ -493,20 +496,21 @@ def _lower_first(text: str) -> str:
 
 
 def stat_tile(caption: str, accessory: Any = None) -> StatTile:
-    """A stat tile in its loading state."""
+    """Return a stat tile in its loading state."""
     name = label(caption, Style.SUBHEADLINE, secondary=True)
     value = label("", Style.LARGE_TITLE)
     value.setFont_(digits(Style.LARGE_TITLE, AppKit.NSFontWeightSemibold))
     unit = label("", Style.BODY, secondary=True)
     value.setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
-    across = AppKit.NSLayoutConstraintOrientationHorizontal  # a long number truncates its unit before itself
+    across = AppKit.NSLayoutConstraintOrientationHorizontal  # A long number truncates its unit before itself.
     value.setContentCompressionResistancePriority_forOrientation_(AppKit.NSLayoutPriorityDefaultHigh - 1, across)
     unit.setContentCompressionResistancePriority_forOrientation_(AppKit.NSLayoutPriorityDefaultLow, across)
     row = AppKit.NSStackView.stackViewWithViews_([value, unit])
     row.setOrientation_(AppKit.NSUserInterfaceLayoutOrientationHorizontal)
     row.setAlignment_(AppKit.NSLayoutAttributeFirstBaseline)
     row.setSpacing_(SPACE_XS)
-    row.setHuggingPriority_forOrientation_(  # a taller tile's slack goes below, not into the value
+    # A taller tile's extra height goes below the row, not into the value.
+    row.setHuggingPriority_forOrientation_(
         AppKit.NSLayoutPriorityDefaultHigh, AppKit.NSLayoutConstraintOrientationVertical
     )
     bar = AppKit.NSBox.alloc().init()
@@ -537,12 +541,15 @@ def stat_tile(caption: str, accessory: Any = None) -> StatTile:
 BADGE_PT = 28.0
 BADGE_RADIUS = 7.0
 BADGE_SYMBOL_PT = 15.0
-CARD_MIN_PT = 68.0  # grows when the line wraps
-CARD_PADDING = (14.0, SPACE_L)  # vertical, horizontal
+CARD_MIN_PT = 68.0  # The card grows when the line wraps.
+CARD_PADDING = (14.0, SPACE_L)  # Vertical and horizontal padding.
 
 
 def identity_badge(symbol_name: str, tint: Any, description: str = "", size: float = BADGE_PT) -> Any:
-    """A white SF Symbol on a coloured squircle, as System Settings marks a pane; silent to VoiceOver."""
+    """Return a white SF Symbol on a coloured squircle, as System Settings marks a pane.
+
+    VoiceOver skips the badge.
+    """
     scale = size / BADGE_PT
     badge = AppKit.NSBox.alloc().init()
     badge.setBoxType_(AppKit.NSBoxCustom)
@@ -572,16 +579,16 @@ def identity_badge(symbol_name: str, tint: Any, description: str = "", size: flo
 
 @dataclass
 class PermissionCard:
-    """One grant as a card: badge, name over a wrapping line, and a trailing slot."""
+    """Show one grant as a card with a badge, a name over a wrapping line, and a trailing slot."""
 
     view: Any
     name: Any
     line: Any
-    trailing: Any  # the page fills it
+    trailing: Any  # The page fills this slot.
 
 
 def permission_card(badge: Any, title: str) -> PermissionCard:
-    """A permission card, one VoiceOver group named `title`."""
+    """Return a permission card that VoiceOver reads as one group named `title`."""
     name = label(title, Style.HEADLINE)
     line = wrapping(label("", Style.CALLOUT, secondary=True, wrapping=True))
     words = vertical([name, line], spacing=2.0)
@@ -605,7 +612,7 @@ SHARE_FILL_ALPHA = 0.85
 
 
 class SBShareBar(AppKit.NSView):
-    """A capsule track filled with the accent to `share` (0 to 1)."""
+    """Draw a capsule track filled with the accent colour up to `share`, from 0 to 1."""
 
     share = 0.0
 
@@ -627,7 +634,7 @@ def share_bar(share: float) -> Any:
     set_share(bar, share)
     bar.setTranslatesAutoresizingMaskIntoConstraints_(False)
     bar.heightAnchor().constraintEqualToConstant_(SHARE_BAR_PT).setActive_(True)
-    bar.setAccessibilityElement_(False)  # the row speaks for it
+    bar.setAccessibilityElement_(False)  # The row speaks for it.
     return bar
 
 
@@ -641,7 +648,7 @@ def section(title: str) -> Any:
 
 
 def row(title: str, description: str, *controls: Any) -> Any:
-    """A settings row: title over description, controls at the trailing edge."""
+    """Return a settings row with the title over the description and controls at the trailing edge."""
     name = label(title)
     text = [name]
     if description:
@@ -658,19 +665,20 @@ def row(title: str, description: str, *controls: Any) -> Any:
 
 
 def spacer() -> Any:
-    """A flexible gap that pushes the views after it to the end."""
+    """Return a flexible gap that pushes the views after it to the end."""
     view = AppKit.NSView.alloc().init()
     view.setContentHuggingPriority_forOrientation_(1.0, AppKit.NSLayoutConstraintOrientationHorizontal)
     return view
 
 
 def column(view: Any) -> Any:
-    """`view` centred in a column at most COLUMN_PT wide."""
+    """Centre `view` in a column at most COLUMN_PT wide."""
     holder = AppKit.NSView.alloc().init()
     holder.addSubview_(view)
     view.setTranslatesAutoresizingMaskIntoConstraints_(False)
     fill = view.widthAnchor().constraintEqualToAnchor_constant_(holder.widthAnchor(), -2 * MARGIN)
-    # below the window's own size: above it, a capped column resized the window and the sidebar walked it left
+    # Keep this below the window's own size priority. Above it, a capped column resized the window and the
+    # sidebar kept moving it left.
     fill.setPriority_(AppKit.NSLayoutPriorityWindowSizeStayPut - 1)
     for constraint in (
         view.centerXAnchor().constraintEqualToAnchor_(holder.centerXAnchor()),
@@ -693,7 +701,7 @@ def button(title: str, target: Any, action: str, key: str = "") -> Any:
 def prominent(button: Any, *, on: bool = True, tint: Any = None) -> Any:
     """Make `button` the view's one prominent button, or plain again with `on=False`."""
     shown_tint = (tint or AppKit.NSColor.controlAccentColor()) if on else None
-    if button.respondsToSelector_(b"setTintProminence:"):  # macOS 26
+    if button.respondsToSelector_(b"setTintProminence:"):  # Available from macOS 26.
         button.setTintProminence_(AppKit.NSTintProminencePrimary if on else AppKit.NSTintProminenceAutomatic)
         button.setBezelColor_(tint if on else None)
     else:
@@ -714,7 +722,7 @@ def announce(view: Any, text: str) -> None:
 
 
 def status_color(*, ok: bool = False, signal: bool = False) -> Any:
-    """Green when well, SIGNAL for a real problem, else secondary."""
+    """Return green when all is well, SIGNAL for a real problem, and the secondary label colour otherwise."""
     if ok:
         return success_color()
     if signal:

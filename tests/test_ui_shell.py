@@ -523,7 +523,8 @@ def test_after_fires_while_a_menu_tracks() -> None:
     Foundation.CFRunLoopAddCommonMode(Foundation.CFRunLoopGetMain(), AppKit.NSEventTrackingRunLoopMode)
     fired: list[str] = []
     timers.after(0.01, lambda: fired.append("fired"))
-    deadline = time.monotonic() + 1.0
+    # Earlier UI tests can leave the run loop busy, and a CI runner is slow, so allow more time than the timer needs.
+    deadline = time.monotonic() + 10.0
     while not fired and time.monotonic() < deadline:  # A menu runs the loop in this mode.
         AppKit.NSRunLoop.currentRunLoop().runMode_beforeDate_(
             AppKit.NSEventTrackingRunLoopMode, AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.05)

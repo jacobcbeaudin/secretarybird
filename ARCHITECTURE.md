@@ -52,7 +52,7 @@ loads the repository's pixi environment (`SBRepoPath`). A release build loads it
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-states-dark.png">
-  <img src="docs/images/architecture-states.png" alt="Pill states: Rest, then Starting and Recording while the key is held, Transcribing, then Rest, Copied or Trouble; a tap or chord returns to Rest, a failure goes to Trouble" width="576">
+  <img src="docs/images/architecture-states.png" alt="Pill states: Rest, then Starting and Recording while the key is held, then Transcribing. From there it returns to Rest when the text is pasted, shows Copied when it is not pasted, or shows Trouble when the dictation failed, the microphone started too late, or a hold of at least 1 s heard nothing. A tap or another key returns to Rest." width="576">
 </picture>
 
 The pill's states during one dictation. Copied and Trouble go back to Rest on their own.
@@ -61,7 +61,7 @@ The pill's states during one dictation. Copied and Trouble go back to Rest on th
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-threads-dark.png">
-  <img src="docs/images/architecture-threads.png" alt="Threads: main, writer, dictation, PortAudio, warm-up, mic close and watchdog, with their hand-offs" width="576">
+  <img src="docs/images/architecture-threads.png" alt="Threads: the main thread sends key events to the dictation loop and is told what to show; the audio thread sends microphone audio to the loop; the loop saves to the encrypted history. Short-lived helper threads warm the model, close the microphone and watch for hangs." width="576">
 </picture>
 
 The dictation thread runs the model, saves the result and polls the key. The other threads feed it data or run
@@ -69,7 +69,8 @@ alongside it.
 
 `dictation.finish` waits for the warm-up and mic-close threads. The writer thread (`tomlfile.Writer`) writes
 `settings.toml`, `dictionary.toml` and `state.json`, and runs deletes from History. Before the app exits because
-of a hang, the watchdog thread writes every thread's stack to the log. The diagram leaves out `setup`, background
+of a hang, the watchdog thread writes every thread's stack to the log. The diagram shows only the three long-lived
+hand-offs. It leaves out the writer, warm-up, mic-close and watchdog threads, `setup`, background
 jobs (`runloop.background`) and the audio device watcher.
 
 ## Storage

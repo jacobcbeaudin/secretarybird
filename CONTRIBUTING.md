@@ -40,7 +40,14 @@ glass backdrop and the button tint prominence) are skipped on older systems. CI 
 
 ## Pull requests
 
-cubic reviews each pull request using the rules in `cubic.yaml`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
+  <img src="docs/images/review.png" width="720" alt="A pull request goes to CI (lint, types, tests) and to cubic (five review rules); the maintainer then reads it and runs the app before it is merged to main">
+</picture>
+
+CI checks each pull request. cubic reviews it once it is marked ready, using the rules in `cubic.yaml`. It skips
+drafts and Renovate branches, and it reviews a pull request from a fork only when the maintainer asks. The
+maintainer reads the change and runs the app before merging.
 
 - Start the description with why someone using the app, or the maintainer, wants the change.
 - Name any new setting or dependency in the description.

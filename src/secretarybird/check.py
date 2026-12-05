@@ -23,7 +23,7 @@ from secretarybird.dictation import clock_ns
 from secretarybird.indicator import NullIndicator
 from secretarybird.logs import log
 from secretarybird.macos import grants, runloop
-from secretarybird.microphone import FIRST_FRAME_LIMIT_S, NS_PER_S, Microphone, levels
+from secretarybird.microphone import FIRST_FRAME_LIMIT_S, NS_PER_S, Microphone, MicrophoneError, levels
 from secretarybird.standins import dictate_clip
 
 if TYPE_CHECKING:
@@ -36,6 +36,10 @@ CLIP = ASSETS / "librispeech-1089-134686-0014.flac"
 CLIP_REFERENCE = "he tried to think how it could be"
 PIXI_LOCK = REPOSITORY / "pixi.lock"
 MIC_LISTEN_S = 0.5
+# The microphone is reported this way because its name is never logged.
+DEFAULT_INPUT = "the default input"
+# This project writes the messages of these errors, and they say what to do next without naming a device.
+OWN_ERRORS = (engine.ModelError, MicrophoneError)
 PRIVACY = "System Settings > Privacy & Security"
 
 
@@ -165,10 +169,10 @@ def check_microphone() -> Result:
         recording.close()
         closed_ms = (clock_ns() - closing) / 1e6
     if recording.first_frame_ns is None:
-        return failed(f"{recording.device}: no audio within {FIRST_FRAME_LIMIT_S:g} s")
+        return failed(f"{DEFAULT_INPUT}: no audio within {FIRST_FRAME_LIMIT_S:g} s")
     level = levels(recording.samples())
     first = (recording.first_frame_ns - recording.opened_ns) / 1e6
-    heard = f"{recording.device} at {recording.rate} Hz: first audio after {first:.0f} ms"
+    heard = f"{DEFAULT_INPUT} at {recording.rate} Hz: first audio after {first:.0f} ms"
     if not level.peak:
         return failed(f"{heard}, but every sample is zero (Microphone access is probably not granted)")
     kept = f"{len(recording.blocks)} blocks, level {level.rms_dbfs} dBFS"
@@ -197,7 +201,9 @@ def run_check(settings: Settings) -> int:
         try:
             result = step()
         except Exception as error:
-            result = failed(f"{type(error).__name__}: {error}")
+            # Any other error's message is left out because it could name the microphone or quote text.
+            said = f": {error}" if isinstance(error, OWN_ERRORS) else ""
+            result = failed(f"{type(error).__name__}{said}")
         results.append(result)
         (log.info if result.passed else log.error)("check.result", name=name, passed=result.passed, value=result.value)
         return result

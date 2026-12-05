@@ -579,6 +579,11 @@ GOLDEN: list[tuple[str, dict[str, Any], str]] = [
         "the clipboard's access setting could not be read (OSError); it is read as allowed",
     ),
     (
+        "paste.layout_unread",
+        {"error_type": "OSError"},
+        "the keyboard layout could not be read (OSError); the paste uses the US position of V",
+    ),
+    (
         "dictionary.refused",
         {"why": "dictionary.toml: term 2: written as is empty"},
         "the dictionary did not load; the last good one is in use: dictionary.toml: term 2: written as is empty",
@@ -915,6 +920,25 @@ def test_in_app_mode_a_crash_line_keeps_the_type_and_frames_but_never_the_messag
     assert line["event"] == "crash"
     assert [stack["exc_type"] for stack in line["exception"]] == ["ValueError", "KeyError"]
     assert all(stack["frames"] for stack in line["exception"])
+
+
+def test_in_app_mode_the_members_of_an_exception_group_lose_their_messages_too(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    logs.configure(Mode.APP)
+    member = ValueError(SENTINEL)
+    member.add_note(SENTINEL)
+    inner = ExceptionGroup(SENTINEL, [member, SyntaxError(SENTINEL, ("file.py", 1, 1, SENTINEL))])
+    try:
+        raise ExceptionGroup(SENTINEL, [inner])
+    except ExceptionGroup:
+        logs.log.exception("crash", thread="worker")
+    out = capfd.readouterr().out
+    assert SENTINEL not in out
+    [line] = [json.loads(text) for text in out.splitlines()]
+    [[nested]] = line["exception"][0]["exceptions"]
+    assert nested["exc_type"] == "ExceptionGroup"
+    assert [stacks[0]["exc_type"] for stacks in nested["exceptions"]] == ["ValueError", "SyntaxError"]
 
 
 def test_an_uncaught_error_on_the_main_thread_is_a_crash_line() -> None:

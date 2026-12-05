@@ -27,6 +27,15 @@ def test_the_file_over_the_defaults(tmp_path: Path) -> None:
     assert load(file) == Settings(dictation_key="right_command", release_tail_s=0.5)
 
 
+def test_a_file_that_is_not_utf8_is_a_settings_error_that_quotes_none_of_it(tmp_path: Path) -> None:
+    file = tmp_path / "settings.toml"
+    file.write_bytes(b"# caf\xe9\npill = false\n")
+    with pytest.raises(SettingsError) as raised:
+        load(file)
+    assert str(raised.value) == f"{file}: not UTF-8 text"
+    assert raised.value.__context__ is None or raised.value.__suppress_context__
+
+
 def test_the_data_folder_is_no_setting(tmp_path: Path) -> None:
     file = tmp_path / "settings.toml"
     file.write_text('data_folder = "~/elsewhere"\n')

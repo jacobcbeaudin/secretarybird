@@ -118,6 +118,9 @@ def load(path: Path) -> Settings:
     if path != DEFAULT_FILE or path.exists():
         try:
             values.update(tomllib.loads(path.read_text(encoding="utf-8")))
+        except UnicodeDecodeError:
+            # The decode error's own message quotes bytes of the file, so it is left out.
+            raise SettingsError(f"{path}: not UTF-8 text") from None
         except (OSError, tomllib.TOMLDecodeError) as error:
             raise SettingsError(f"{path}: {error}") from None
     return _settings(values)

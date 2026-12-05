@@ -204,6 +204,9 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
     "clipboard.access_failed": lambda e: (
         f"the clipboard's access setting could not be read ({e['error_type']}); it is read as allowed"
     ),
+    "paste.layout_unread": lambda e: (
+        f"the keyboard layout could not be read ({e['error_type']}); the paste uses the US position of V"
+    ),
     "microphone.refreshed": lambda e: (
         f"the input devices changed: PortAudio restarted in {e['portaudio_refresh_ms']:.0f} ms"
     ),
@@ -425,10 +428,24 @@ def without_messages(_logger: Any, _method: str, event: MutableMapping[str, Any]
 
     The type and frames are kept.
     """
-    for stack in event.get("exception") or ():
-        if isinstance(stack, dict):
-            stack["exc_value"], stack["exc_notes"] = "", []
+    _blank(event.get("exception"))
     return event
+
+
+def _blank(stacks: object) -> None:
+    """Blank the messages in a list of stacks, and in the members of each exception group among them."""
+    if not isinstance(stacks, list):
+        return
+    for stack in stacks:
+        if not isinstance(stack, dict):
+            continue
+        stack["exc_value"], stack["exc_notes"] = "", []
+        # A syntax error carries the line that failed to parse, which could be text given to a parser.
+        if isinstance(syntax := stack.get("syntax_error"), dict):
+            syntax["line"], syntax["msg"] = "", ""
+        # Each member of an exception group is its own list of stacks.
+        for member in stack.get("exceptions") or ():
+            _blank(member)
 
 
 def configure(mode: Mode) -> None:

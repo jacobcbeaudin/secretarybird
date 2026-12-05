@@ -140,7 +140,10 @@ def https(url: str, start: int) -> AbstractContextManager[Response]:
 
 
 def describe(error: BaseException) -> str:
-    """Describe what stopped a download in words the user can act on. Never return an error's own message."""
+    """Describe what stopped a download in words the user can act on.
+
+    Only a ChecksumError's own message is returned, because this module writes it. No other error's message is.
+    """
     if isinstance(error, ChecksumError):
         return str(error)
     if isinstance(error, urllib.error.HTTPError):
@@ -200,11 +203,11 @@ def fetched(
 ) -> None:
     """Fetch one file by resuming its partial download, hashing and checking it, and renaming it into place.
 
-    A mismatch deletes the partial file.
+    A mismatch deletes the partial file, and so does a server that sends more than the file's pinned size.
     """
     partial = where / (file.name + PARTIAL)
     digest: Digest = hashlib.sha256()
-    have = 0
+    have, surplus = 0, False
     if partial.is_file() and partial.stat().st_size <= file.bytes:
         have = hashed(partial, digest)
     counter.add(have, now=True)
@@ -219,9 +222,11 @@ def fetched(
                 elif response.status not in {OK, PARTIAL_CONTENT}:
                     raise AnswerError(response.status)
                 out.seek(have)
-                have += copied(response, out, digest, counter)
+                have += copied(response, out, digest, counter, file.bytes - have)
+                # One more byte than the pinned size is a mismatch, and reading on could fill the disk.
+                surplus = bool(response.read(1))
         flush_to_drive(out)
-    if have != file.bytes or digest.hexdigest() != file.sha256:
+    if surplus or have != file.bytes or digest.hexdigest() != file.sha256:
         partial.unlink()
         raise ChecksumError(f"{file.name} did not match its checksum, so it was deleted: Try Again fetches it again")
     partial.replace(where / file.name)
@@ -238,9 +243,10 @@ def hashed(path: Path, digest: Digest) -> int:
     return size
 
 
-def copied(response: Response, out: IO[bytes], digest: Digest, counter: Counter) -> int:
+def copied(response: Response, out: IO[bytes], digest: Digest, counter: Counter, limit: int) -> int:
+    """Copy at most `limit` bytes of the response to `out` and return the count."""
     size = 0
-    while block := response.read(CHUNK_BYTES):
+    while size < limit and (block := response.read(min(CHUNK_BYTES, limit - size))):
         out.write(block)
         digest.update(block)
         size += len(block)

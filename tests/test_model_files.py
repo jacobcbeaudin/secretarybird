@@ -6,7 +6,7 @@ import stat
 import urllib.error
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 import pytest
 
@@ -137,6 +137,39 @@ def test_a_file_that_does_not_match_its_checksum_is_deleted_and_nothing_is_in_pl
     )
     assert list(where.iterdir()) == []
     assert not model_files.installed(where)
+
+
+def test_a_server_that_sends_more_than_the_pinned_size_is_stopped_at_that_size(tmp_path: Path) -> None:
+    where = tmp_path / REVISION
+    sizes: list[int] = []
+    told: list[tuple[int, int]] = []
+
+    class Endless(Served):
+        @override
+        def read(self, size: int) -> bytes:
+            partial = where / "model.safetensors.partial"
+            sizes.append(partial.stat().st_size)
+            assert self.at <= len(WEIGHTS) + 1, "the download read on past the pinned size"
+            self.at += size
+            return b"\x00" * size
+
+    @contextmanager
+    def fetch(_url: str, _start: int) -> Generator[Served]:
+        yield Endless(200, b"")
+
+    with pytest.raises(ChecksumError):
+        model_files.download(where, lambda done, total: told.append((done, total)), fetch=fetch, model=MODEL)
+    assert max(sizes) <= len(WEIGHTS)
+    assert max(done for done, _ in told) <= len(WEIGHTS)
+    assert list(where.iterdir()) == []
+
+
+def test_a_right_prefix_followed_by_more_bytes_is_a_mismatch(tmp_path: Path) -> None:
+    where = tmp_path / REVISION
+    hub = Hub(files={"model.safetensors": WEIGHTS + b"x", "config.json": CONFIG})
+    with pytest.raises(ChecksumError):
+        download(where, hub)
+    assert list(where.iterdir()) == []
 
 
 def test_a_partial_longer_than_its_file_is_started_again(tmp_path: Path) -> None:

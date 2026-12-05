@@ -13,6 +13,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # fails when .github/workflows/actions.lock no longer matches the workflows or a locked pin moved upstream
+  actions-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/gh-actions-lock@5fa07d19c267d19e29f4341f10fdf7f516375038  # verify/v0.5.1
+        with:
+          version: v0.5.1
+
   check:
     # Apple silicon: pixi.lock is solved for osx-arm64 only
     runs-on: macos-15

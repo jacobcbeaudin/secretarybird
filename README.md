@@ -123,9 +123,9 @@ If anything changes while it transcribes, the text is copied instead of pasted i
 
 ## Motivation
 
-I'm a machine learning engineer. Most of my work is supervised learning: ranking, prediction and classification models, often built on embeddings. After building [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script and slides into a narrated video, I wanted to go deeper into voice AI, this time on the listening side. Around then my Wispr Flow subscription ran out.
+I'm a machine learning engineer, and most of my work is building and evaluating models. After building [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script and slides into a narrated video, I wanted to go deeper into voice AI, this time on the listening side. Around then my Wispr Flow subscription ran out.
 
-Several speech models now run well on a laptop, and choosing between them is an evaluation problem, which is the part of machine learning I know best. So before building the app I built a test harness. It scored Parakeet v2 against Fluid Speech Pro, Qwen3-ASR and Granite Speech on recordings of my own speech, with a held-out set that no model saw during tuning, and measured accuracy and latency. Parakeet v2 won for push-to-talk dictation, so the app is built around it.
+Several speech models now run well on a laptop, so before building the app I measured them. I compared Parakeet v2 with Fluid Speech Pro, Qwen3-ASR and Granite Speech on 550 short clips from LibriSpeech and AMI, with paired confidence intervals over speakers, and timed each on my Mac. On those clips no model was more accurate than Parakeet by a margin the intervals could separate. Parakeet transcribed a short clip in about 45 ms. Qwen and Granite took six to ten times longer, and both wrote words when given silence. For hold-a-key dictation, that settled it. These are public clips of read speech and meetings, not dictation, and the timings are from one Mac.
 
 The rest was working through what a subscription hides: running the model on the Mac's GPU, getting text into whatever app is in front, and keeping every recording private. It saves me the subscription, and I use it every day.
 

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 _files = support.only_tmp_files
 
 PACIFIC = timezone(timedelta(hours=-8))
-NOW = datetime(2026, 11, 27, 10, 42, tzinfo=PACIFIC)  # a Friday
+NOW = datetime(2026, 11, 27, 10, 42, tzinfo=PACIFIC)  # A Friday.
 TODAY = NOW.astimezone().date()
 SLACK = {"name": "Slack", "bundle_id": "com.tinyspeck.slackmacgap"}
 
@@ -91,8 +91,8 @@ def test_fixes_count_the_users_fix_corrections_as_well_as_the_dictionarys_change
     start = d.text.index("dot pie")
     fixed = tally(d, [Correction("a", start, start + 7, "dot pie", ".py")])
     assert fixed is not None
-    assert fixed.fixes == 2  # the model's "four" and the user's ".py"
-    assert fixed.words == 5  # "four the engine .py file"
+    assert fixed.fixes == 2  # The model's "four" and the user's ".py".
+    assert fixed.words == 5  # Counted in "four the engine .py file".
 
 
 def test_this_week_starts_on_monday_and_today_counts_only_today() -> None:
@@ -116,8 +116,8 @@ def test_a_new_day_moves_todays_words_out_of_today_with_no_read() -> None:
     sums = counted(dictation("a", "one two three"))
     assert sums.numbers(TODAY).today == 3
     tomorrow = sums.numbers(TODAY + timedelta(days=1))
-    assert (tomorrow.today, tomorrow.week) == (0, 3)  # Saturday: still this week
-    assert sums.numbers(TODAY + timedelta(days=3)).week == 0  # Monday: a new week
+    assert (tomorrow.today, tomorrow.week) == (0, 3)  # Saturday is still this week.
+    assert sums.numbers(TODAY + timedelta(days=3)).week == 0  # Monday starts a new week.
 
 
 def test_the_speaking_speed_is_the_median_of_the_newest_twenty() -> None:
@@ -203,7 +203,8 @@ def test_the_model_says_empty_unreadable_or_numbers(tmp_path: Path) -> None:
 
 def test_a_dictation_adds_one_tally_once_read_and_none_before() -> None:
     model = HomeModel()
-    assert not model.dictated(dictation("a", "one two"))  # before the first read: the read will have it
+    # Before the first read, nothing is added, because the read will include it.
+    assert not model.dictated(dictation("a", "one two"))
     model.loaded(Read())
     assert model.dictated(dictation("b", "three more words"))
     assert (model.state, model.numbers(TODAY).total) == (State.NUMBERS, 3)
@@ -232,7 +233,7 @@ class Later:
             work, done = self.jobs.pop(0)
             try:
                 result = work()
-            except Exception as error:  # handed on, as the real worker does
+            except Exception as error:  # Pass the exception on, as the real worker does.
                 result = error
             done(result)
 
@@ -296,7 +297,7 @@ def shown_state(page: HomePage) -> list[State]:
 def test_the_first_read_shows_loading_bars_only_after_the_delay_then_the_numbers(tmp_path: Path) -> None:
     s = stand(tmp_path)
     assert s.page.model.state is State.LOADING
-    assert shown_state(s.page) == []  # a quick read never flashes the bars
+    assert shown_state(s.page) == []  # A quick read never flashes the bars.
     s.page._waited()
     assert shown_state(s.page) == [State.NUMBERS]
     assert s.page.tiles[home.TODAY].view.accessibilityLabel() == "Today, loading"
@@ -363,7 +364,7 @@ def test_a_dictation_while_shown_adds_one_tally_and_reads_no_file(tmp_path: Path
     s.page.dictated(dictation("x", "three more words"))
     assert s.page.tiles[home.ALL_TIME].value.stringValue() == "5"
     assert not s.jobs.jobs
-    assert counted_reader.reads == 1  # no read: one tally added on the main thread
+    assert counted_reader.reads == 1  # No new read. One tally is added on the main thread.
     s.shell.close()
 
 
@@ -375,7 +376,7 @@ def test_a_new_day_moves_todays_words_out_of_today(tmp_path: Path) -> None:
     center = AppKit.NSNotificationCenter.defaultCenter()
     center.postNotificationName_object_(AppKit.NSCalendarDayChangedNotification, None)
     assert s.page.tiles[home.TODAY].value.stringValue() == "0"
-    assert not s.jobs.jobs  # no read
+    assert not s.jobs.jobs  # No read is queued.
     s.shell.close()
 
 
@@ -384,13 +385,13 @@ def test_the_stepper_writes_the_typing_speed_where_settings_reads_it(tmp_path: P
     s.jobs.run_all()
     s.page.stepper.setIntegerValue_(45)
     s.page.target.stepped_(s.page.stepper)
-    assert s.page.field.stringValue() == "45"  # shown at once
-    assert s.live.get().typing_wpm == 40.0  # set only once the write lands
+    assert s.page.field.stringValue() == "45"  # Shown at once.
+    assert s.live.get().typing_wpm == 40.0  # Set only once the write lands.
     s.writer.run()
     assert s.live.get().typing_wpm == 45.0
     in_file = settings_page.read_files(s.settings_file).settings
     assert in_file is not None
-    assert in_file.typing_wpm == 45.0  # what Settings' stepper shows
+    assert in_file.typing_wpm == 45.0  # This is what Settings' stepper shows.
     assert s.page.tiles[home.TIME_SAVED].view.accessibilityLabel() == "Time saved, under 1 minute"
     s.shell.close()
 
@@ -400,7 +401,7 @@ def test_a_burst_of_clicks_writes_twice_and_ends_on_the_last_value(tmp_path: Pat
     s.jobs.run_all()
     for wpm in (45, 50, 55, 60):
         s.page.typing.set(wpm)
-    assert len(s.writer.jobs) == 1  # the others wait for it
+    assert len(s.writer.jobs) == 1  # The other clicks wait for it.
     s.writer.run()
     assert len(s.writer.jobs) == 0
     assert s.live.get().typing_wpm == 60.0
@@ -455,7 +456,7 @@ def test_the_subtitle_is_the_live_status_and_ready_names_the_key(tmp_path: Path)
     empty = stand(tmp_path / "empty", [])
     empty.jobs.run_all()
     empty.shell.set_status(ui_window.Status.READY)
-    assert empty.shell.window.subtitle() == "Ready"  # the page says how to start
+    assert empty.shell.window.subtitle() == "Ready"  # The page says how to start.
     empty.shell.close()
     locked = stand(tmp_path / "locked", locked=True)
     locked.shell.set_status(ui_window.Status.RECOVERY)

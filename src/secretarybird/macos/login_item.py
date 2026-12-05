@@ -1,4 +1,4 @@
-"""Open at login: the app's own login item through SMAppService."""
+"""Turn the app's own login item on and off through SMAppService for Open at login."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 SERVICE_MANAGEMENT = "/System/Library/Frameworks/ServiceManagement.framework"
-# PyObjC's metadata lacks the out modifier on the NSError ** (argument 2), so the error would be lost
+# PyObjC's metadata lacks the out modifier on the NSError ** (argument 2), so the error would be lost.
 OUT_ERROR = {"arguments": {2: {"type_modifier": b"o"}}}
 OUT_SELECTORS = (b"registerAndReturnError:", b"unregisterAndReturnError:")
 LOGIN_ITEMS_URL = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
@@ -28,7 +28,7 @@ class Status(IntEnum):
 
 
 class Service(Protocol):
-    """The SMAppService calls used; the two out-parameter calls return (ok, error)."""
+    """Describe the SMAppService calls the app uses. The two out-parameter calls return (ok, error)."""
 
     def status(self) -> int: ...
     def registerAndReturnError_(self, error: None, /) -> tuple[bool, Any]: ...
@@ -51,7 +51,7 @@ def service() -> Service:
 
 @dataclass(frozen=True)
 class Switch:
-    """What the Settings page shows for a status."""
+    """Describe what the Settings page shows for a status."""
 
     on: bool
     needs_approval: bool
@@ -76,11 +76,14 @@ def _status(value: int) -> Status:
     try:
         return Status(value)
     except ValueError:
-        return Status.NOT_FOUND  # an unknown status reads as off
+        return Status.NOT_FOUND  # Treat an unknown status as off.
 
 
 class LoginItem:
-    """The app's login item. Every method may block on a daemon: call it on a worker."""
+    """Control the app's login item.
+
+    Every method may block on a daemon, so call it on a worker thread.
+    """
 
     def __init__(self, make: Callable[[], Service] = service) -> None:
         self._make = make
@@ -101,7 +104,7 @@ class LoginItem:
         return self._call(self._get().registerAndReturnError_)
 
     def turn_off(self) -> Result:
-        """Unregistering when not registered fails with code 1."""
+        """Turn the login item off. Skip the call when not registered, because unregistering then fails with code 1."""
         now = self.status()
         if now in {Status.NOT_REGISTERED, Status.NOT_FOUND}:
             return Result(now)

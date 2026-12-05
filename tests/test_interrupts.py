@@ -16,7 +16,7 @@ from tests.support import records_in
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-CHILDREN: list[subprocess.Popen[str]] = []  # every child a test starts, ended after it
+CHILDREN: list[subprocess.Popen[str]] = []  # Every child a test starts. The fixture ends each one after the test.
 
 
 @pytest.fixture(autouse=True)
@@ -42,9 +42,9 @@ def told(number, frame):  # the test's cue that a second signal now ends the pro
 
 interrupts.handle = told
 interrupts.install()
-print("ready", flush=True)
 try:
     with interrupts.shield():
+        print("ready", flush=True)  # Printed inside the shield, so the test's signal always arrives shielded.
         time.sleep(float(sys.argv[1]))
     print("step done", flush=True)
     time.sleep(30)
@@ -75,7 +75,8 @@ def test_a_signal_stops_the_program(number: signal.Signals) -> None:
 def test_a_signal_during_a_shielded_step_lands_when_the_step_ends() -> None:
     child = start(0.5)
     os.kill(child.pid, signal.SIGINT)
-    assert child.communicate(timeout=5)[0] == "stopped\n"  # never "step done": it stopped right after the step
+    # The output never has "step done", because the program stopped right after the step.
+    assert child.communicate(timeout=5)[0] == "stopped\n"
 
 
 def stopping(child: subprocess.Popen[str]) -> None:
@@ -184,7 +185,8 @@ def test_a_signal_mid_recording_stops_the_threaded_loop_at_once_with_the_microph
     started = time.monotonic()
     os.kill(child.pid, number)
     rest = child.communicate(timeout=5)[0].splitlines()
-    head = rest[0].partition("  [")[0]  # its line; no timings when the stop lands before the first block
+    # Keep the outcome line without its timings. It has none when the stop lands before the first block.
+    head = rest[0].partition("  [")[0]
     assert head == "failed: stopped by Ctrl-C, the terminal closing or the app quitting"
     assert rest[1:] == ["stopped; microphone closed: True"]
     assert time.monotonic() - started < 1.0
@@ -194,7 +196,7 @@ def test_a_signal_mid_recording_stops_the_threaded_loop_at_once_with_the_microph
 
 def test_a_second_ctrl_c_ends_the_threaded_loop_stuck_in_the_model(tmp_path: Path) -> None:
     child = serve(tmp_path, 1.0, "transcribing\n")
-    os.kill(child.pid, signal.SIGINT)  # the worker is in the model call and cannot stop yet
+    os.kill(child.pid, signal.SIGINT)  # The worker is in the model call and cannot stop yet.
     stopping(child)
     started = time.monotonic()
     os.kill(child.pid, signal.SIGINT)
@@ -203,9 +205,9 @@ def test_a_second_ctrl_c_ends_the_threaded_loop_stuck_in_the_model(tmp_path: Pat
     assert time.monotonic() - started < 1.0
 
 
-REPO = Path(__file__).resolve().parents[1]  # where `-m tools.demo.pill` is found
-DEMO_LIMIT_S = 2.0  # the pill-demo's time limit in these tests
-DEMO_START_S = 10.0  # loading AppKit and showing the pill takes about a second; this long means it hung
+REPO = Path(__file__).resolve().parents[1]  # The folder where `-m tools.demo.pill` is found.
+DEMO_LIMIT_S = 2.0  # The pill demo's time limit in these tests.
+DEMO_START_S = 10.0  # Loading AppKit and showing the pill takes about a second, so this long means it hung.
 screen = pytest.mark.skipif(
     os.environ.get("SECRETARYBIRD_SCREEN_TESTS") != "1", reason="shows the pill: set SECRETARYBIRD_SCREEN_TESTS=1"
 )
@@ -224,9 +226,10 @@ def test_the_timed_pill_demo_ends_by_itself_with_status_0_and_never_takes_focus(
     started = time.monotonic()
     child = pill_demo(str(DEMO_LIMIT_S))
     assert child.stdout is not None
-    assert "Ctrl-C stops the demo" in child.stdout.readline()  # the pill is up and the loop is about to run
-    time.sleep(DEMO_LIMIT_S / 2)  # its launch has finished and events have been dispatched
-    app_kit: Any = importlib.import_module("AppKit")  # PyObjC has no stubs
+    # The pill is up and the loop is about to run.
+    assert "Ctrl-C stops the demo" in child.stdout.readline()
+    time.sleep(DEMO_LIMIT_S / 2)  # By now its launch has finished and events have been dispatched.
+    app_kit: Any = importlib.import_module("AppKit")  # Import by name, because PyObjC has no stubs.
     assert app_kit.NSWorkspace.sharedWorkspace().frontmostApplication().processIdentifier() != child.pid
     child.communicate(timeout=DEMO_LIMIT_S + DEMO_START_S)
     assert child.returncode == 0
@@ -238,7 +241,7 @@ def test_ctrl_c_stops_the_pill_demo_at_once_with_status_0() -> None:
     child = pill_demo()
     assert child.stdout is not None
     assert "Ctrl-C stops the demo" in child.stdout.readline()
-    time.sleep(DEMO_LIMIT_S)  # the loop has dispatched events for a while
+    time.sleep(DEMO_LIMIT_S)  # Let the loop dispatch events for a while.
     started = time.monotonic()
     os.kill(child.pid, signal.SIGINT)
     child.communicate(timeout=5)
@@ -310,7 +313,7 @@ def test_a_signal_during_a_quit_ends_the_process_at_once() -> None:
     child = quit_program("quit")
     assert child.stdout is not None
     assert child.stdout.readline() == "should terminate\n"
-    assert child.stdout.readline() == "woken\n"  # the stop has begun: the quit was the first stop
+    assert child.stdout.readline() == "woken\n"  # The stop has begun, so the quit was the first stop.
     os.kill(child.pid, signal.SIGTERM)
     child.communicate(timeout=5)
     assert child.returncode == -signal.SIGTERM

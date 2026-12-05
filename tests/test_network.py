@@ -1,4 +1,4 @@
-"""No test reaches the network: the guard in tests/conftest.py fails a connect or a host lookup."""
+"""Test that no test reaches the network, because the guard in tests/conftest.py fails a connect or host lookup."""
 
 from __future__ import annotations
 

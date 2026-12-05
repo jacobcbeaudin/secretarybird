@@ -1,4 +1,4 @@
-"""Nothing here plays a sound."""
+"""Test the sound cues without playing any sound."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class Inner:
 
 
 class Player:
-    """Keeps each cue played and its thread; raises when told to."""
+    """Record each cue played and the thread it played on, and raise when told to."""
 
     def __init__(self) -> None:
         self.played: list[Cue] = []
@@ -58,7 +58,7 @@ class Player:
 
 
 class Rig:
-    """`Cues` with the main queue, the timers and the clock in the test's hands."""
+    """Run `Cues` with the main queue, the timers and the clock under the test's control."""
 
     def __init__(self, *, enabled: bool = True, speakers: bool | None = False) -> None:
         self.inner, self.player = Inner(), Player()
@@ -77,7 +77,7 @@ class Rig:
         )
 
     def drain(self) -> list[Cue]:
-        """Run the main queue as the main thread would; the cues played."""
+        """Run the main queue as the main thread would, and return the cues played."""
         while self.queue:
             self.queue.pop(0)()
         return self.player.played
@@ -106,7 +106,7 @@ def test_every_call_is_passed_on_unchanged_and_first() -> None:
         ("notice", ("title", "detail", NoticeKind.TROUBLE)),
         ("notice", ("title", "detail", NoticeKind.DROPPED)),
     ]
-    assert rig.player.played == []  # nothing has played yet: every cue waits for the main thread
+    assert rig.player.played == []  # Nothing has played yet, because every cue waits for the main thread.
 
 
 def test_a_dictation_plays_start_then_stop_after_the_tail_and_margin() -> None:
@@ -115,15 +115,15 @@ def test_a_dictation_plays_start_then_stop_after_the_tail_and_margin() -> None:
     rig.cues.show(State.RECORDING)
     assert rig.drain() == [Cue.START]
     rig.cues.show(State.TRANSCRIBING)
-    assert rig.drain() == [Cue.START]  # not at the release: the tail is still being recorded
+    assert rig.drain() == [Cue.START]  # Not at the release, because the tail is still being recorded.
     assert [seconds for seconds, _ in rig.timers] == [pytest.approx(TAIL_S + STOP_CUE_MARGIN_S)]
-    rig.cues.show(State.REST)  # the paste
+    rig.cues.show(State.REST)  # The paste.
     assert rig.fire() == [Cue.START, Cue.STOP]
 
 
 def test_the_start_cue_is_played_on_the_main_thread_never_the_audio_thread() -> None:
     rig = Rig()
-    audio = threading.Thread(target=rig.cues.show, args=(State.RECORDING,))  # PortAudio's thread
+    audio = threading.Thread(target=rig.cues.show, args=(State.RECORDING,))  # Stands in for PortAudio's thread.
     audio.start()
     audio.join()
     assert rig.player.played == []
@@ -150,7 +150,7 @@ def test_level_does_no_work_of_its_own() -> None:
 def test_a_result_not_pasted_plays_the_problem_cue(result: State) -> None:
     rig = Rig()
     assert rig.dictation(State.RECORDING, State.TRANSCRIBING, result) == [Cue.START, Cue.PROBLEM, Cue.STOP]
-    # in the app the stop comes first; this order is only the stand-ins'
+    # In the app the stop comes first. This order comes only from the stand-ins.
 
 
 def test_a_failure_before_the_first_frame_plays_only_the_problem_cue() -> None:
@@ -178,7 +178,7 @@ def test_nothing_plays_or_is_queued_when_the_sounds_are_off() -> None:
     rig.cues.notice("t", "d", kind=NoticeKind.DROPPED)
     assert rig.queue == []
     assert rig.timers == []
-    assert rig.inner.calls[0] == ("show", State.REST)  # the pill still gets everything
+    assert rig.inner.calls[0] == ("show", State.REST)  # The pill still gets everything.
 
 
 def test_turning_the_sounds_off_stops_a_cue_already_on_its_way() -> None:
@@ -194,7 +194,7 @@ def test_turning_the_sounds_off_stops_a_cue_already_on_its_way() -> None:
 def test_the_start_cue_is_skipped_on_the_built_in_speakers_or_an_unknown_device(speakers: bool | None) -> None:
     rig = Rig(speakers=speakers)
     played = rig.dictation(State.RECORDING, State.TRANSCRIBING, State.TROUBLE)
-    assert played == [Cue.PROBLEM, Cue.STOP]  # the stop and problem cues stay: they play after the capture
+    assert played == [Cue.PROBLEM, Cue.STOP]  # The stop and problem cues stay, because they play after the capture.
 
 
 def test_a_dropped_press_plays_the_problem_cue_at_most_once_per_limit() -> None:
@@ -207,7 +207,7 @@ def test_a_dropped_press_plays_the_problem_cue_at_most_once_per_limit() -> None:
     rig.clock += 0.1
     rig.cues.notice("Paused.", "Resume from the menu bar.", kind=NoticeKind.DROPPED)
     assert rig.drain() == [Cue.PROBLEM, Cue.PROBLEM]
-    assert [call for call, _ in rig.inner.calls] == ["notice"] * 3  # the card shows every time
+    assert [call for call, _ in rig.inner.calls] == ["notice"] * 3  # The card shows every time.
 
 
 def test_nothing_heard_plays_the_problem_cue_once_with_or_without_the_trouble_form() -> None:
@@ -236,7 +236,8 @@ def test_a_player_error_turns_the_cues_off_once_and_leaves_the_pill_on(said: Cal
     assert rig.dictation(State.RECORDING, State.TRANSCRIBING, State.TROUBLE) == []
     assert rig.queue == []
     assert rig.inner.calls.count(("show", State.TROUBLE)) == 2
-    assert said() == ["the sounds failed and are off for the rest of this run: KeyError"]  # its type, never a message
+    # The line gives the error's type, never a message.
+    assert said() == ["the sounds failed and are off for the rest of this run: KeyError"]
 
 
 def test_a_main_queue_error_on_the_calling_thread_is_caught(said: Callable[[], list[str]]) -> None:
@@ -263,12 +264,12 @@ def test_the_module_does_not_import_appkit() -> None:
     assert not {name.partition(".")[0] for name in loaded} & {"AppKit", "Quartz", "objc", "Foundation"}
 
 
-# the player and the device read: real calls that play nothing
+# The tests below make real calls to the player and the device read, and play nothing.
 
 
 def test_the_bundled_cues_load_as_ui_sounds_and_close() -> None:
     player = SystemSounds()
-    player.load()  # creates each sound and checks isui = 1; plays nothing
+    player.load()  # Creates each sound and checks isui = 1, without playing anything.
     ids = player._ids
     assert set(ids) == {"start", "stop", "problem", "warm"}
     assert len(set(ids.values())) == len(ids)
@@ -299,12 +300,13 @@ def test_each_committed_cue_is_what_the_script_makes(name: str, seconds: float) 
     assert soundfile.info(CUES / f"{name}.caf").subtype == "PCM_16"
     assert rate == 44100
     assert samples.ndim == 1
-    assert abs(len(samples) - seconds * rate) <= 1  # each note is a whole number of samples
+    # Each note is a whole number of samples, so the length is within one sample.
+    assert abs(len(samples) - seconds * rate) <= 1
     assert seconds < 0.2
     assert np.max(np.abs(samples - make_cues.synthesise(name))) <= LSB
     assert 20 * np.log10(np.max(np.abs(samples))) == pytest.approx(make_cues.PEAK_DBFS, abs=0.1)
     assert abs(samples[0]) <= LSB
-    assert abs(samples[-1]) <= LSB  # the fades: no click at either end
+    assert abs(samples[-1]) <= LSB  # The fades leave no click at either end.
 
 
 def test_the_warm_cue_is_silent() -> None:
@@ -322,7 +324,7 @@ RATE = 16000
 
 
 def noisy_speech(seconds: float, seed: int) -> np.ndarray:
-    """Noise with syllable-rate swells at about -30 dBFS."""
+    """Return noise with syllable-rate swells at about -30 dBFS."""
     random = np.random.default_rng(seed)
     t = np.arange(round(seconds * RATE)) / RATE
     swell = 0.5 + 0.5 * np.sin(2 * np.pi * 4 * t + random.uniform(0, np.pi)) ** 2
@@ -337,11 +339,11 @@ def test_a_cue_in_the_recording_is_found_at_its_place_and_level() -> None:
     leak = cue_leak.estimate(recording, RATE, cue, at_s=0.0, window_s=0.3)
     assert leak.heard
     assert leak.at_s == pytest.approx(0.115, abs=0.001)
-    assert leak.gain_db == pytest.approx(-20, abs=1.5)  # the noise under the cue moves the estimate
+    assert leak.gain_db == pytest.approx(-20, abs=1.5)  # The noise under the cue moves the estimate.
 
 
 def test_a_quiet_cue_smeared_by_the_room_before_speech_is_still_found() -> None:
-    """The start cue's case: 40 dB under the file's level, before the first word."""
+    """Model the start cue's case, 40 dB under the file's level and before the first word."""
     cue = cue_leak.load_cue(Cue.START, RATE)
     random = np.random.default_rng(2)
     room = np.zeros(round(0.05 * RATE))
@@ -349,7 +351,7 @@ def test_a_quiet_cue_smeared_by_the_room_before_speech_is_still_found() -> None:
     room[1:] = random.normal(0, 0.02, len(room) - 1) * np.exp(-np.arange(1, len(room)) / (0.01 * RATE))
     quiet = round(0.4 * RATE)
     recording = noisy_speech(2.0, seed=3)
-    recording[:quiet] = random.normal(0, 10 ** (-60 / 20), quiet)  # a quiet room at -60 dBFS
+    recording[:quiet] = random.normal(0, 10 ** (-60 / 20), quiet)  # A quiet room at -60 dBFS.
     at = round(0.03 * RATE)
     heard = np.convolve(cue, room) * 10 ** (-40 / 20)
     recording[at : at + len(heard)] += heard

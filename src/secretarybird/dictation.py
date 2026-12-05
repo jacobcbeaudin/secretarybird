@@ -1,4 +1,4 @@
-"""One dictation: record while the key is held, keep the audio, transcribe, paste, log; loop.py runs it per press."""
+"""Run one dictation per key press for loop.py: record while the key is held, keep the audio, transcribe, paste, log."""
 
 from __future__ import annotations
 
@@ -41,23 +41,27 @@ if TYPE_CHECKING:
     from secretarybird.stamp import ModelStamp, Stamp, Version
 
 HOLD_POLL_S = 0.1
-KEY_UP_GRACE_S = 0.3  # up this long ends a recording whose key-up was missed
-SHORTEST_PRESS_S = 0.3  # a shorter press is a tap
-SLEEP_GAP_S = 1.0  # the sleep-counting clock this far ahead: the Mac slept
+KEY_UP_GRACE_S = 0.3  # If the key-up event was missed, the key reading up for this long ends the recording.
+SHORTEST_PRESS_S = 0.3  # A shorter press is a tap, not a dictation.
+SLEEP_GAP_S = 1.0  # If the clock that counts sleep gets this far ahead of the one that does not, the Mac slept.
 LIMIT_WHY = "stopped at the"
-LATE_TEXT_S = 10.0  # later text is copied, never pasted
+UNHEARD_WHY = "the microphone gave no audio before the release"
+LATE_TEXT_S = 10.0  # Text that is ready later than this after the release tail is copied, never pasted.
 MIC_OPEN_LIMIT_S = 10.0
 MIC_CLOSE_LIMIT_S = 5.0
 CLOSE_THREAD = "microphone close"
 WARM_THREAD = "model warm-up"
-WARM_REPEAT_S = 5.0  # macOS can page the model out after 10 to 20 s idle, making the next call 250-600 ms slower
-MODEL_LIMIT_S = 30.0  # plus MODEL_LIMIT_PER_AUDIO_S per second of audio
+# macOS can page the model out after 10 to 20 s idle, which makes the next call 250-600 ms slower.
+WARM_REPEAT_S = 5.0
+MODEL_LIMIT_S = 30.0  # The limit grows by MODEL_LIMIT_PER_AUDIO_S for each second of audio.
 MODEL_LIMIT_PER_AUDIO_S = 0.2
 EXIT_HUNG = 3
 SPAN_DIGITS = 1
-JOIN_WINDOW_S = 10.0  # join a dictation this soon after the last; short because clicks are not seen
-QUIET_EMPTY_S = 1.0  # a shorter empty hold rests instead of showing Nothing heard
+# Join a dictation that starts this soon after the last one. The window is short because clicks are not seen.
+JOIN_WINDOW_S = 10.0
+QUIET_EMPTY_S = 1.0  # An empty hold shorter than this rests instead of showing Nothing heard.
 NO_VOICE_NOTICE_S = 5.0
+# Map each span to the name of its timing.
 TIMINGS_OF_SPANS = {
     "busy_wait": "busy_wait",
     "first_frame": "down_to_first_frame",
@@ -72,10 +76,10 @@ TIMINGS_OF_SPANS = {
     "paste": "release_to_paste",
     "down_drawn": "down_to_drawn",
     "release_drawn": "release_to_drawn",
-}  # span: its timing's name
+}
 
 
-# cards: what went wrong, then what to do
+# Each card says what went wrong, then what to do about it.
 NO_MICROPHONE = ("The microphone did not open", "Check the input in Sound settings.")
 CUT_SHORT = ("The recording was cut short", "Hold the key and speak again.")
 SILENT_MICROPHONE = ("The microphone heard nothing", "Allow it in Privacy & Security.")
@@ -83,10 +87,12 @@ NOT_SAVED = ("The audio could not be kept", "Hold the key and speak again.")
 NOT_COPIED = ("The text could not be copied", "The terminal shows it.")
 UNEXPECTED = ("Something went wrong", "The terminal says what.")
 NOTHING_HEARD = ("Nothing was heard", "Check the microphone.")
+MIC_TOO_LATE = ("The microphone started too late", "Hold the key until the pill shows Recording.")
+# The app has no terminal, so its cards point somewhere else.
 APP_CARDS = {
     NOT_COPIED: (NOT_COPIED[0], "Open History to copy it."),
     UNEXPECTED: (UNEXPECTED[0], "Help > Open Log says what."),
-}  # the app has no terminal
+}
 DICTIONARY_REFUSED = ("The dictionary file did not load", "The last good one is in use; the log says why.")
 
 
@@ -111,17 +117,20 @@ def nothing_heard_card(device: str, mode: Mode | None) -> tuple[str, str]:
 
 
 def quiet_card(device: str) -> tuple[str, str]:
-    """The card for a hold with no voice; the device name is shown, never logged."""
+    """Return the card for a hold with no voice. The card shows the device name, which is never logged."""
     return (f"Not hearing you on {device}", "Check the microphone, or speak closer to it.")
 
 
 def clock_ns() -> int:
-    """Nanoseconds on a clock that counts sleep."""
+    """Return nanoseconds on a clock that counts sleep."""
     return time.clock_gettime_ns(time.CLOCK_MONOTONIC)
 
 
 class Presses:
-    """Key-downs while the loop is busy: shown as Starting at once, decided when it is free."""
+    """Track key-downs that arrive while the loop is busy.
+
+    Such a key-down shows Starting at once, and the loop decides what to do with it when it is free.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -154,13 +163,13 @@ class Presses:
 
 @dataclass
 class KeyPoll:
-    """The dictation key as the poll reads it; trusted only once it has read the key down."""
+    """Read the dictation key by polling. The poll is trusted only once it has read the key down."""
 
     read: Callable[[], bool]
     trusted: bool = False
 
     def up(self) -> bool:
-        """Whether a trusted poll reads the key up; a blind poll never does."""
+        """Return whether a trusted poll reads the key up. A poll that has never read the key down never does."""
         down = self.read()
         self.trusted = self.trusted or down
         return self.trusted and not down
@@ -168,49 +177,50 @@ class KeyPoll:
 
 @dataclass(frozen=True)
 class Outside:
-    """Everything a dictation touches outside the process, as plain functions; tests pass stand-ins."""
+    """Hold everything a dictation touches outside the process, as plain functions. Tests pass stand-ins."""
 
     next_key: Callable[[float], KeyEvent | None]
     dictation_key: KeyPoll
     open_mic: Callable[[Indicator], Recording]
     transcribe: Callable[[np.ndarray], str]
     desktop: Desktop
-    shield: Callable[[], AbstractContextManager[object]]  # holds off Ctrl-C for a step
+    shield: Callable[[], AbstractContextManager[object]]  # Holds off Ctrl-C for the length of a step.
     now: Callable[[], int] = clock_ns
-    awake: Callable[[], int] = time.monotonic_ns  # stops while the Mac sleeps
+    awake: Callable[[], int] = time.monotonic_ns  # This clock stops while the Mac sleeps.
     sleep: Callable[[float], None] = time.sleep
-    wait: Callable[[float], None] = time.sleep  # a stop does not cut it short
+    wait: Callable[[float], None] = time.sleep  # A stop does not cut this wait short.
     check_stop: Callable[[], None] = lambda: None
     indicator: Indicator = field(default_factory=NullIndicator)
     exit_now: Callable[[int], object] = os._exit
-    track: Callable[[Entry | None], None] = lambda _entry: None  # the entry under way, None once logged
+    track: Callable[[Entry | None], None] = lambda _entry: None  # The entry under way, then None once logged.
     warm: Callable[[], None] = lambda: None
-    free_cache: Callable[[], None] = lambda: None  # once the model is idle
+    free_cache: Callable[[], None] = lambda: None  # Called once the model is idle.
     stamp: Stamp | None = None
-    tells: bool = True  # whether `finish` logs the dictation's lines
+    tells: bool = True  # Whether `finish` logs the dictation's lines.
     presses: Presses = field(default_factory=Presses)
     paused: Callable[[], bool] = lambda: False
-    gated: Callable[[], bool] = lambda: False  # the recovery window is open
-    settings_shown: Callable[[], bool] = lambda: False  # a key-down there is ignored
+    gated: Callable[[], bool] = lambda: False  # True while a first run's recovery window is open.
+    settings_shown: Callable[[], bool] = lambda: False  # True while Settings is shown, where a key-down is ignored.
     next_request: Callable[[], Request | None] = lambda: None
     recent: Callable[[str | None], RecentEntry | None] = lambda _dictation_id: None
     recorded: Callable[[dict[str, Any]], None] = lambda _record: None
     save: Callable[[dict[str, Any], bytes | None], BaseException | None] = lambda _record, _flac: None
-    menu_open: Callable[[], bool] = lambda: False  # a paste then would go nowhere
+    menu_open: Callable[[], bool] = lambda: False  # True while a menu is open, when a paste would go nowhere.
     modifiers_down: Callable[[], bool] = lambda: False
     wall: Callable[[], float] = time.time
     drawn: DrawSlot = field(default_factory=DrawSlot)
     refresh_mic: Callable[[], float | None] = lambda: None
     dictionary: Callable[[], tuple[Dictionary, str | None]] = lambda: (EMPTY, None)
-    clipboard: Clipboard = field(init=False, repr=False, compare=False)  # the clipboard's one owner
+    clipboard: Clipboard = field(init=False, repr=False, compare=False)  # The only owner of the clipboard.
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "clipboard", Clipboard(self.desktop, self.now, self.shield))  # a frozen field
+        # The dataclass is frozen, so the field is set through object.__setattr__.
+        object.__setattr__(self, "clipboard", Clipboard(self.desktop, self.now, self.shield))
 
 
 @dataclass
 class Entry:
-    """One dictation: its history row, its FLAC, and fields for the loop alone."""
+    """Hold one dictation's history record, its FLAC, and fields that only the loop uses."""
 
     id: str
     time: str
@@ -221,35 +231,37 @@ class Entry:
     app: App | None = None
     outcome: str = ""
     reason: str = ""
-    text: str = field(default="", repr=False)  # never in a repr, so no error or log line carries it
+    text: str = field(default="", repr=False)  # Kept out of the repr so no error or log line carries it.
     pasted: str = field(default="", repr=False)
     changes: tuple[Change, ...] = field(default=(), repr=False)
-    joined: bool = False  # pasted after one leading space
+    joined: bool = False  # True when the text was pasted after one leading space.
     words: int = 0
     device: str = ""
     device_rate_hz: int = 0
-    duration_ms: float = 0.0  # the audio's length
+    duration_ms: float = 0.0  # The length of the audio.
     levels: Levels | None = None
     overflows: int = 0
     timings_ms: dict[str, float] = field(default_factory=dict)
-    spans_ms: dict[str, list[float]] = field(default_factory=dict)  # ms from the key-down
-    is_dictation: bool = True  # False for a press that was not a dictation
+    spans_ms: dict[str, list[float]] = field(default_factory=dict)  # Milliseconds from the key-down.
+    is_dictation: bool = True  # False for a press that was not a dictation.
     notice: tuple[str, str] = UNEXPECTED
     down_ns: int = 0
     held_ns: int = 0
-    limited: bool = False  # ended by max_recording_s
-    unread: bool = False  # the paste left the clipboard unread, so it is not restored
+    limited: bool = False  # True when max_recording_s ended the recording.
+    unread: bool = False  # The paste left the clipboard unread, so it is not restored.
     posted_ns: int | None = None
-    flac: bytes | None = field(default=None, repr=False)  # what the model heard
-    not_saved: str = ""  # the store error's name
+    flac: bytes | None = field(default=None, repr=False)  # The audio the model heard.
+    not_saved: str = ""  # The name of the store error when saving failed.
+    unheard: bool = False  # The key was held, but the mic produced no audio before the release.
+    stopped: bool = False  # Quit or Ctrl-C interrupted it. It is logged but not counted.
 
     def fail(self, reason: str, notice: tuple[str, str] = UNEXPECTED) -> None:
         if not self.outcome:
             self.outcome, self.reason, self.notice = Outcome.FAILED, reason, notice
 
     def span(self, name: str, start: int | None, end: int | None) -> None:
-        """Keep a stage's two ends and its timing, when both happened in order."""
-        if start is None or end is None or start > end:  # the first frame can come after the release
+        """Record a stage's two ends and its timing, if both ends happened and in order."""
+        if start is None or end is None or start > end:  # The first frame can come after the release.
             return
         began, ended = (round((t - self.down_ns) / 1e6, SPAN_DIGITS) for t in (start, end))
         self.spans_ms[name] = [began, ended]
@@ -267,12 +279,13 @@ class End(StrEnum):
 
 @dataclass
 class Join:
-    """The last pasted dictation, for the joining space; no key code or text is kept."""
+    """Remember the last pasted dictation so the next one can join it with a space. No key code or text is kept."""
 
     bundle_id: str
     posted_ns: int
     ends_in_word: bool
-    typed: bool = False  # another key since the paste: the cursor may have moved
+    typed: bool = False  # Another key was pressed since the paste, so the cursor may have moved.
+    window: int | None = None  # The window pasted into. A click into another window is never seen as a key.
 
     @classmethod
     def after(cls, entry: Entry) -> Join | None:
@@ -280,16 +293,16 @@ class Join:
             return None
         last = entry.pasted.rstrip()[-1:]
         word = bool(last) and (last.isalpha() or unicodedata.category(last).startswith("P"))
-        return cls(entry.app.bundle_id, entry.posted_ns, word)
+        return cls(entry.app.bundle_id, entry.posted_ns, word, window=entry.app.window)
 
     def saw(self, event: KeyEvent) -> None:
         if event.kind is KeyKind.OTHER and event.t >= self.posted_ns:
             self.typed = True
 
     def space(self, app: App | None, down_ns: int, text: str) -> str:
-        """JOIN_SPACE when the new text continues this one, else ""."""
+        """Return JOIN_SPACE when the new text continues this one, otherwise an empty string."""
         soon = (down_ns - self.posted_ns) / NS_PER_S < JOIN_WINDOW_S
-        same = app is not None and app.bundle_id == self.bundle_id
+        same = app is not None and app.bundle_id == self.bundle_id and app.window == self.window
         fits = self.ends_in_word and text[:1].isalnum()
         return JOIN_SPACE if soon and same and fits and not self.typed else ""
 
@@ -305,10 +318,16 @@ def dictate(
     alone: bool = True,
     free_at: int | None = None,
     join: Join | None = None,
+    begun: Callable[[Entry], None] = lambda _entry: None,
 ) -> Entry:
-    """One dictation, from its key-down to its log line; never loses its audio. `alone` gives the clipboard back."""
+    """Run one dictation from its key-down to its log line without losing its audio.
+
+    When `alone` is true, the clipboard is restored at the end. `begun` receives the entry before anything else
+    runs, so the caller still has it if the shield holds off a stop and `finish` raises it.
+    """
     out.presses.attach(out.indicator)
     entry = new_entry(out)
+    begun(entry)
     entry.down_ns = down.t
     entry.span("busy_wait", down.t if free_at is not None else None, free_at)
     with bound_contextvars(dictation=entry.id):
@@ -320,25 +339,26 @@ def dictate(
 
 
 def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, started: int, join: Join | None) -> None:
-    """The dictation's steps in order; `finish` on every way out."""
+    """Run the dictation's steps in order, and run `finish` however they end."""
     awake_at_down = out.awake() - (out.now() - down.t)
     recording: Recording | None = None
     closing: Closing | None = None
     warming: Warming | None = None
     try:
-        # open the microphone, warm the model up behind it, note the app
+        # Open the microphone, warm the model up in the background, and note the frontmost app.
         out.drawn.arm(Mark.DOWN)
         out.indicator.show(State.STARTING)
         with out.shield(), watchdog(MIC_OPEN_LIMIT_S, hung(out, "opening the microphone", MIC_OPEN_LIMIT_S)):
-            recording = out.open_mic(out.indicator)  # never a half-open stream
+            recording = out.open_mic(out.indicator)  # This never leaves a half-open stream.
         out.indicator.microphone(recording.device)
         warming = warm_behind(out)
         entry.app = out.desktop.frontmost()
         terms = look_up(out)
-        # record until the release, then the tail; close behind
+        # Record until the release, then record the tail, then close the stream in the background.
         end, ended_at, why = hold(down, recording, out, settings, awake_at_down)
         entry.held_ns, entry.limited = max(0, ended_at - started), why.startswith(LIMIT_WHY)
-        warming.stop(last=True)  # one more in the tail: a call a second or more after one is 15-25 ms slower
+        # Warm up once more during the tail, because a call a second or more after the last is 15-25 ms slower.
+        warming.stop(last=True)
         tail_end = let_go(end, ended_at, recording, out, settings)
         closing = close_behind(recording, out, entry)
         entry.span("captured", ended_at, out.now())
@@ -346,9 +366,11 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         describe(entry, recording, ended_at)
         captured = bool(recording.blocks) and (recording.first_frame_ns or 0) <= ended_at
         if end is End.IGNORED or (end is End.RELEASED and not captured):
-            entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, why or "no audio was captured"
+            entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, why
+            if end is End.RELEASED:  # The hold was real, but the mic was slow to start.
+                entry.unheard, entry.reason = True, "; ".join(note for note in (UNHEARD_WHY, why) if note)
             return
-        # keep the audio before anything else is done with it
+        # Keep the audio before doing anything else with it.
         audio = None
         if recording.blocks:
             with out.shield():
@@ -359,18 +381,20 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         if entry.levels is None or not entry.levels.peak:
             entry.fail("every sample was zero: is Microphone access granted?", SILENT_MICROPHONE)
             return
-        # transcribe, then apply the dictionary
+        # Transcribe, then apply the dictionary.
         transcribe(entry, audio, warming, out)
-        out.check_stop()  # before the paste
+        out.check_stop()  # Check for a stop before pasting.
         why = "; ".join(note for note in (why, apply_dictionary(entry, terms, out)) if note)
         ready = out.now()
         entry.span("text", ended_at, ready)
-        # paste into the app frontmost at the key-down, or copy
-        paste_text(entry, out, settings, ended_at, ready, why=why, join=join)
+        # Paste into the app that was frontmost at the key-down, or copy the text.
+        paste_text(entry, out, settings, ended_at, ready, tail_end=tail_end, why=why, join=join)
     except KeyboardInterrupt:
+        entry.stopped = True
         entry.fail("stopped by Ctrl-C, the terminal closing or the app quitting")
         raise
     except MicrophoneError as error:
+        # The text of a MicrophoneError is written by `microphone` and names the cause by its type only.
         entry.fail(f"the microphone could not be opened ({error})", NO_MICROPHONE)
     except Exception as error:
         entry.fail(f"unexpected error: {described(error)}")
@@ -379,10 +403,19 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
 
 
 def paste_text(
-    entry: Entry, out: Outside, settings: Settings, released: int, ready: int, *, why: str, join: Join | None
+    entry: Entry,
+    out: Outside,
+    settings: Settings,
+    released: int,
+    ready: int,
+    *,
+    tail_end: int,
+    why: str,
+    join: Join | None,
 ) -> None:
-    """Paste the text, or copy it when late, then read the pill's draw stamps."""
-    late = (ready - released) / NS_PER_S > LATE_TEXT_S
+    """Paste the text, or copy it if it is late, then read the pill's draw stamps."""
+    # The tail is a wait the user chose, so it does not count as lateness.
+    late = (ready - tail_end) / NS_PER_S > LATE_TEXT_S
     pasted = out.clipboard.paste(
         entry.pasted,
         entry.app,
@@ -394,14 +427,14 @@ def paste_text(
     )
     entry.unread, entry.joined, entry.posted_ns = pasted.unread, pasted.joined, pasted.posted_ns
     entry.outcome, entry.reason = pasted.outcome, "; ".join(note for note in (why, pasted.reason) if note)
-    entry.notice = NOT_COPIED  # a paste fails only when the clipboard could not be written
+    entry.notice = NOT_COPIED  # A paste fails only when the clipboard could not be written.
     entry.span("paste", released, pasted.posted_ns)
     entry.span("down_drawn", entry.down_ns, out.drawn.take(Mark.DOWN))
     entry.span("release_drawn", released, out.drawn.take(Mark.RELEASE))
 
 
 def described(error: Exception) -> str:
-    """An error as a reason: its type only, since its message may quote the text."""
+    """Describe an error as a reason by its type only, since its message may quote the text."""
     if isinstance(error, UnicodeEncodeError | UnicodeDecodeError):
         return f"{type(error).__name__} ({error.encoding}, positions {error.start} to {error.end}: {error.reason})"
     return type(error).__name__
@@ -422,9 +455,9 @@ def new_entry(out: Outside) -> Entry:
 def hold(
     down: KeyEvent, recording: Recording, out: Outside, settings: Settings, awake_at_down: int
 ) -> tuple[End, int, str]:
-    """Wait for the release, watching the stream, the key and the clock; how, when and why it ended."""
+    """Wait for the release while watching the stream, the key and the clock. Return how, when and why it ended."""
     up_since: int | None = None
-    out.dictation_key.trusted = False  # each hold judges the poll again
+    out.dictation_key.trusted = False  # Each hold decides again whether to trust the poll.
     quiet_told = False
     while True:
         out.check_stop()
@@ -452,20 +485,22 @@ def hold(
 
 
 def let_go(end: End, ended_at: int, recording: Recording, out: Outside, settings: Settings) -> int:
-    """End the hold; after a release show Transcribing and record the tail. Returns when the tail ended."""
-    recording.held = False
+    """End the hold. After a release, show Transcribing and record the tail. Return when the tail ended."""
+
+    def transcribing() -> None:
+        out.drawn.arm(Mark.RELEASE)
+        out.indicator.show(State.TRANSCRIBING)
+
+    recording.release(transcribing if end is End.RELEASED else None)
     if end is End.RELEASED:
-        if recording.first_frame_ns is not None:
-            out.drawn.arm(Mark.RELEASE)
-            out.indicator.show(State.TRANSCRIBING)
         out.sleep(max(0.0, settings.release_tail_s - (out.now() - ended_at) / NS_PER_S))
-    recording.taking = False
+    recording.stop_taking()
     return out.now()
 
 
 @dataclass
 class Closing:
-    """One close of the stream: when it started and returned, and its error."""
+    """Record one close of the stream: when it started, when it returned, and its error."""
 
     started_ns: int | None = None
     ended_ns: int | None = None
@@ -483,9 +518,9 @@ class Closing:
 
 
 def close_behind(recording: Recording, out: Outside, entry: Entry) -> Closing:
-    """Close the stream on its own thread: PortAudio's close sleeps at least 100 ms."""
+    """Close the stream on its own thread, because PortAudio's close sleeps for at least 100 ms."""
     closing = Closing()
-    closing.thread = threading.Thread(  # its lines name the dictation
+    closing.thread = threading.Thread(  # The copied context makes its log lines name the dictation.
         target=contextvars.copy_context().run,
         args=(closing.run, recording, out, entry),
         name=CLOSE_THREAD,
@@ -497,10 +532,10 @@ def close_behind(recording: Recording, out: Outside, entry: Entry) -> Closing:
 
 @dataclass
 class Warming:
-    """The model's warm-ups while the key is held, one every WARM_REPEAT_S until `stop`; `last` adds one more."""
+    """Warm the model up while the key is held, once every WARM_REPEAT_S until `stop`. `last` adds one more."""
 
     first: tuple[int, int] | None = None
-    error: Exception | None = None  # a warm-up that raised is not repeated
+    error: Exception | None = None  # A warm-up that raised is not repeated.
     thread: threading.Thread | None = None
     stopped: threading.Event = field(default_factory=threading.Event)
     last: bool = False
@@ -508,7 +543,7 @@ class Warming:
     def run(self, out: Outside) -> None:
         while True:
             self.once(out)
-            if self.error is not None or self.stopped.is_set():  # stopped during this one: it was the last
+            if self.error is not None or self.stopped.is_set():  # A stop during this warm-up makes it the last.
                 return
             if self.stopped.wait(WARM_REPEAT_S):
                 if self.last:
@@ -516,7 +551,8 @@ class Warming:
                 return
 
     def once(self, out: Outside) -> None:
-        started, began = out.now(), clock_ns()  # length on the real clock: a stand-in `now` skips waits
+        # Measure the length on the real clock, because a stand-in `now` skips waits.
+        started, began = out.now(), clock_ns()
         try:
             out.warm()
         except Exception as error:
@@ -539,7 +575,7 @@ class Warming:
 
 
 def warm_behind(out: Outside) -> Warming:
-    """Start the warm-ups on their own thread; the model call waits for them, so it never runs twice at once."""
+    """Start the warm-ups on their own thread. The model call waits for them, so the model never runs twice at once."""
     warming = Warming()
     warming.thread = threading.Thread(
         target=contextvars.copy_context().run, args=(warming.run, out), name=WARM_THREAD, daemon=True
@@ -549,7 +585,7 @@ def warm_behind(out: Outside) -> Warming:
 
 
 def transcribe(entry: Entry, heard: np.ndarray, warming: Warming, out: Outside) -> int:
-    """Wait for the warm-up, then call the model, both under one limit; returns when the text was back."""
+    """Wait for the warm-up, then call the model, both under one time limit. Return when the text came back."""
     limit = MODEL_LIMIT_S + MODEL_LIMIT_PER_AUDIO_S * len(heard) / SAMPLE_RATE
     with watchdog(limit, hung(out, "the model call", limit, entry)):
         waited = out.now()
@@ -559,14 +595,14 @@ def transcribe(entry: Entry, heard: np.ndarray, warming: Warming, out: Outside) 
         done = out.now()
     entry.pasted = entry.text
     entry.words = len(entry.text.split())
-    scrub.texts = (entry.text,)  # from here to the end of `finish`, every line written blanks it
+    scrub.texts = (entry.text,)  # From here to the end of `finish`, every log line written blanks the text.
     entry.span("warm_wait", waited, started)
     entry.span("transcription", started, done)
     return done
 
 
 def look_up(out: Outside) -> Dictionary:
-    """The dictionary for this dictation; a file that does not load is told once."""
+    """Return the dictionary for this dictation, and report once if the file did not load."""
     terms, problem = out.dictionary()
     if problem is not None:
         log.warning("dictionary.refused", why=problem)
@@ -575,11 +611,11 @@ def look_up(out: Outside) -> Dictionary:
 
 
 def apply_dictionary(entry: Entry, terms: Dictionary, out: Outside) -> str:
-    """Apply the dictionary to the model's text; a note when it raised."""
+    """Apply the dictionary to the model's text. Return a note if it raised, otherwise an empty string."""
     started, problem = out.now(), ""
     try:
         applied = dictionary.apply(terms, entry.text)
-    except Exception as error:  # the model's text is pasted, as it was before the dictionary
+    except Exception as error:  # Paste the model's text as it was before the dictionary.
         applied, problem = Applied(entry.text, ()), f"the dictionary failed ({type(error).__name__})"
         log.error("dictionary.failed", error_type=type(error).__name__)
     entry.pasted, entry.changes = applied.text, applied.changes
@@ -590,24 +626,24 @@ def apply_dictionary(entry: Entry, terms: Dictionary, out: Outside) -> str:
 
 
 def ensure_warmed(entry: Entry, warming: Warming, out: Outside) -> None:
-    """Wait for the warm-up, so the next dictation never runs the model beside it."""
+    """Wait for the warm-up so that the next dictation never runs the model alongside it."""
     if warming.running():
         with watchdog(MODEL_LIMIT_S, hung(out, "the model warm-up", MODEL_LIMIT_S, entry)):
             warming.wait()
     if warming.first is not None:
         entry.span("warm", *warming.first)
     if warming.error is not None:
-        problem = f"the model warm-up failed ({warming.error!r})"
+        problem = f"the model warm-up failed ({described(warming.error)})"
         entry.reason = "; ".join(note for note in (entry.reason, problem) if note)
 
 
 def ensure_closed(entry: Entry, recording: Recording, closing: Closing | None, out: Outside) -> None:
-    """Wait for the close started behind, or close the stream here."""
+    """Wait for the background close to finish, or close the stream here if none was started."""
     if closing is None or closing.thread is None:
         closing = Closing()
         closing.run(recording, out, entry)
     else:
-        closing.thread.join()  # bounded by the close's watchdog
+        closing.thread.join()  # The close's watchdog bounds this wait.
     entry.span("mic_close", closing.started_ns, closing.ended_ns)
     if closing.error is not None:
         problem = f"the microphone did not close cleanly ({type(closing.error).__name__})"
@@ -618,11 +654,11 @@ def ensure_closed(entry: Entry, recording: Recording, closing: Closing | None, o
 
 
 def close(recording: Recording, out: Outside, entry: Entry) -> None:
-    """Close the stream; if closing hangs, keep the dictation with its audio in the history and exit."""
+    """Close the stream. If closing hangs, keep the dictation and its audio in the history, then exit."""
 
     def keep_and_exit() -> None:
         if entry.is_dictation and entry.flac is None and recording.blocks:
-            with suppress(Exception):  # the exit below must come whatever fails
+            with suppress(Exception):  # The exit below must happen whatever fails here.
                 encode_audio(entry, recording, out)
         hung(out, "closing the microphone", MIC_CLOSE_LIMIT_S, entry if entry.is_dictation else None)()
 
@@ -642,7 +678,10 @@ def describe(entry: Entry, recording: Recording, ended_at: int) -> None:
 
 
 def encode_audio(entry: Entry, recording: Recording, out: Outside) -> np.ndarray | None:
-    """Encode the capture as 16 kHz FLAC in memory; the samples read back, so the model hears what is kept."""
+    """Encode the capture as 16 kHz FLAC in memory.
+
+    Return the samples read back from the FLAC, so the model hears exactly what is kept.
+    """
     started = out.now()
     try:
         entry.flac, heard = flac_in_memory(to_16k(recording.samples(), recording.rate))
@@ -662,53 +701,83 @@ def finish(
     *,
     warming: Warming | None,
 ) -> None:
-    """On every way out: warm-up over, stream closed, audio kept, entry saved, line logged."""
+    """Wrap up the dictation however it ended.
+
+    Wait for the warm-up, close the stream, keep the audio, save the entry and log the dictation.
+    """
     if warming is not None:
         ensure_warmed(entry, warming, out)
         with suppress(Exception):
-            out.free_cache()  # after the paste: up to 0.5 GB held while idle
-    with out.shield():
-        if recording is not None:
-            ensure_closed(entry, recording, closing, out)
-            if entry.is_dictation and entry.flac is None and recording.blocks:
-                encode_audio(entry, recording, out)
-        if entry.is_dictation:
-            kept = record(entry)
-            if (error := out.save(kept, entry.flac)) is not None:
-                entry.not_saved = store.error_name(error)
-                log.error("history.write_failed", error_type=type(error).__name__, error_name=entry.not_saved)
-            with suppress(Exception):  # the menu's store must not fail a dictation
-                out.recorded(kept)
-        out.track(None)
+            out.free_cache()  # Free it after the paste, since the cache holds up to 0.5 GB while idle.
+    try:
+        with out.shield():
+            if recording is not None:
+                ensure_closed(entry, recording, closing, out)
+                if entry.is_dictation and entry.flac is None and recording.blocks:
+                    encode_audio(entry, recording, out)
+            if entry.is_dictation:
+                kept = record(entry)
+                if (error := out.save(kept, entry.flac)) is not None:
+                    entry.not_saved = store.error_name(error)
+                    log.error("history.write_failed", error_type=type(error).__name__, error_name=entry.not_saved)
+                with suppress(Exception):  # A failed menu update must not fail the dictation.
+                    out.recorded(kept)
+            out.track(None)
+    except KeyboardInterrupt:  # Quit arrived during a shielded step, so still log the dictation.
+        told(entry, settings, out)
+        raise
+    told(entry, settings, out)
+
+
+def told(entry: Entry, settings: Settings, out: Outside) -> None:
+    """Log the dictation, then stop scrubbing its text. If logging raises, the text stays scrubbed."""
     if out.tells:
         tell(entry, settings)
-    scrub.texts = ()  # last, so a line logging an error raised above is scrubbed too
+    scrub.texts = ()
 
 
+# Fields that only the loop uses, so the history record leaves them out.
 NOT_KEPT = frozenset(
-    {"pasted", "is_dictation", "notice", "down_ns", "held_ns", "limited", "unread", "posted_ns", "flac", "not_saved"}
-)  # the loop's alone
+    {
+        "pasted",
+        "is_dictation",
+        "notice",
+        "down_ns",
+        "held_ns",
+        "limited",
+        "unread",
+        "posted_ns",
+        "flac",
+        "not_saved",
+        "unheard",
+        "stopped",
+    }
+)
 
 
 def record(entry: Entry) -> dict[str, Any]:
-    """The entry as its history record, spans in the order they started."""
+    """Return the entry as its history record, with spans in the order they started."""
     kept = {name: value for name, value in asdict(entry).items() if name not in NOT_KEPT}
-    kept["text"] = for_the_clipboard(entry.text or "")[0]  # lone surrogates as U+FFFD
-    kept["changes"] = [asdict(change) for change in entry.changes]  # one-for-one, so the offsets hold
+    kept["text"] = for_the_clipboard(entry.text or "")[0]  # Replace lone surrogates with U+FFFD.
+    # The U+FFFD replacement is one-for-one, so the change offsets still hold.
+    kept["changes"] = [asdict(change) for change in entry.changes]
     kept["spans_ms"] = dict(sorted(entry.spans_ms.items(), key=lambda span: span[1]))
-    if entry.app is not None:  # not its window number
+    if entry.app is not None:  # Keep the app's name and bundle ID, but not its window number.
         kept["app"] = {"name": entry.app.name, "bundle_id": entry.app.bundle_id}
     return kept
 
 
 def report(entry: Entry, out: Outside, settings: Settings) -> None:
-    """The indicator once a dictation is finished; a paste showed Rest already."""
+    """Update the indicator once a dictation is finished. A paste has already shown Rest."""
     indicator, settle = out.indicator, out.presses.settle
     if entry.outcome == Outcome.COPIED:
         settle(State.COPIED)
     elif entry.outcome == Outcome.FAILED:
         settle(State.TROUBLE)
         indicator.notice(*for_mode(entry.notice, entry.mode), NoticeKind.TROUBLE)
+    elif entry.unheard:
+        settle(State.TROUBLE)
+        indicator.notice(*MIC_TOO_LATE, NoticeKind.TROUBLE)
     elif entry.outcome == Outcome.EMPTY and entry.held_ns / NS_PER_S >= QUIET_EMPTY_S:
         settle(State.TROUBLE)
         indicator.notice(*nothing_heard_card(entry.device, entry.mode), NoticeKind.NOTHING_HEARD)
@@ -719,8 +788,8 @@ def report(entry: Entry, out: Outside, settings: Settings) -> None:
 
 
 def tell(entry: Entry, settings: Settings) -> None:
-    """Log one dictation's outcome and timings; the text never goes in an event."""
-    level = logging.ERROR if entry.outcome == Outcome.FAILED else logging.INFO
+    """Log one dictation's outcome and timings. The text never goes in an event."""
+    level = logging.ERROR if entry.outcome == Outcome.FAILED else logging.WARNING if entry.unheard else logging.INFO
     log.log(
         level,
         "dictation",
@@ -736,18 +805,18 @@ def tell(entry: Entry, settings: Settings) -> None:
     if first is not None and first > warning_ms:
         log.warning("microphone.slow_start", down_to_first_frame_ms=first, warning_ms=warning_ms)
     if entry.pasted and entry.outcome != Outcome.PASTED:
-        WRITER.show_text(entry.pasted)  # the terminal only
+        WRITER.show_text(entry.pasted)  # This shows the text in the terminal only.
 
 
 def summary(entries: list[Entry]) -> dict[str, float | int | None]:
-    """The `run.summary` fields: the count and the p50 and p90 latencies."""
+    """Return the `run.summary` fields, which are the count and the p50 and p90 latencies."""
     kept = [e for e in entries if e.is_dictation]
 
     def spread(name: str) -> tuple[float | None, float | None]:
         values = sorted(e.timings_ms[name] for e in kept if name in e.timings_ms)
         if not values:
             return None, None
-        return values[(len(values) - 1) // 2], values[max(0, -(-9 * len(values) // 10) - 1)]  # nearest rank
+        return values[(len(values) - 1) // 2], values[max(0, -(-9 * len(values) // 10) - 1)]  # Nearest rank.
 
     (text_p50, text_p90), (paste_p50, paste_p90) = spread("release_to_text"), spread("release_to_paste")
     return {
@@ -760,18 +829,20 @@ def summary(entries: list[Entry]) -> dict[str, float | int | None]:
 
 
 def hung(out: Outside, what: str, limit_s: float, entry: Entry | None = None) -> Callable[[], None]:
-    """What a watchdog does when `what` hangs: give the clipboard back, save the entry, log, exit."""
+    """Return what a watchdog does when `what` hangs: restore the clipboard, save the entry, log, and exit."""
 
     def act() -> None:
         try:
-            out.clipboard.restore_now()  # first: the exit skips every finally
+            # Do this first, because the exit skips every finally block. The loop's shield is skipped, because
+            # after a stop it would raise KeyboardInterrupt on this thread and skip the save below.
+            out.clipboard.restore_now(shielded=False)
             if entry is not None:
                 entry.fail(f"{what} did not return within {limit_s:.0f} s")
                 with suppress(Exception):
                     out.save(record(entry), entry.flac)
             log.error("hang", what=what, limit_s=limit_s)
             with suppress(Exception):
-                faulthandler.dump_traceback(all_threads=True)  # where each thread waits: files and lines only
+                faulthandler.dump_traceback(all_threads=True)  # Show where each thread waits, as files and lines only.
         finally:
             out.exit_now(EXIT_HUNG)
 

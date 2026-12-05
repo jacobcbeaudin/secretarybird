@@ -21,14 +21,14 @@ if TYPE_CHECKING:
 _files = support.only_tmp_files
 APP = Path("/Applications/Secretarybird.app")
 BUNDLE = "local.secretarybird"
-MAIN_BUDGET_MS = 8.0  # no UI callback on the main thread runs longer
+MAIN_BUDGET_MS = 8.0  # No UI callback on the main thread may run longer.
 TIMED_RUNS = 50
 WORKER_WAIT_S = 2.0
 
 
 @pytest.fixture(autouse=True)
 def no_real_requests(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A real request, Settings pane or command fails the test at once."""
+    """Fail the test at once if it makes a real request, opens a Settings pane or runs a command."""
 
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("a test reached macOS")
@@ -39,7 +39,7 @@ def no_real_requests(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @dataclass
 class Clicks:
-    """Stand-in actions: every call in order, and the microphone answers held for the test."""
+    """Stand-in actions that record every call in order and hold the microphone answers for the test."""
 
     calls: list[tuple[str, object]] = field(default_factory=list)
     answers: list[Callable[[bool], None]] = field(default_factory=list)
@@ -101,7 +101,7 @@ def test_only_the_first_card_with_a_button_has_the_prominent_one(found: dict[Gra
 def test_a_waiting_card_hands_the_prominent_button_on() -> None:
     clicks = Clicks()
     model = made(clicks)
-    model.click(Grant.MICROPHONE)  # asked: the card waits for the answer, with no button
+    model.click(Grant.MICROPHONE)  # Once asked, the card waits for the answer and shows no button.
     shown = ui_permissions.cards(model)
     assert [(c.state, c.prominent) for c in shown][:2] == [
         (CardState.WAITING, False),
@@ -115,7 +115,7 @@ def test_each_row_has_a_why_line_and_input_monitoring_says_it_never_records_what
     assert model.row(Grant.ACCESSIBILITY).why == "Pastes your words where the cursor is."
     assert model.row(Grant.INPUT_MONITORING).why == "Notices Right ⌥ in other apps. Never records your typing."
     other = made(Clicks(), key="Fn")
-    assert other.row(Grant.MICROPHONE).why == "Hears you while you hold Fn, and a moment after."  # the key changed
+    assert other.row(Grant.MICROPHONE).why == "Hears you while you hold Fn, and a moment after."  # The key changed.
 
 
 def test_before_the_first_read_a_row_says_checking_and_offers_nothing() -> None:
@@ -192,8 +192,8 @@ def test_input_monitoring_turned_on_after_the_start_asks_for_a_relaunch_and_acce
     model.apply(ALL_ON)
     row = model.row(Grant.INPUT_MONITORING)
     assert (row.status, row.kind, row.button) == ("On. Relaunch to use it", RowTone.PENDING, Do.RELAUNCH)
-    assert model.row(Grant.ACCESSIBILITY).status == "On"  # it applies at once
-    assert model.missing()  # the badge stays until the relaunch
+    assert model.row(Grant.ACCESSIBILITY).status == "On"  # It applies at once.
+    assert model.missing()  # The badge stays until the relaunch.
     model.click(Grant.INPUT_MONITORING)
     assert clicks.calls[-1] == ("relaunch", None)
     assert model.note == clicks.relaunch_answer
@@ -231,7 +231,7 @@ def test_a_grant_seen_on_before_but_off_now_is_out_of_date_and_shows_its_recover
     assert recovery is not None
     assert recovery.grant is Grant.ACCESSIBILITY
     assert recovery.lines[0].heading == "On, but not working?"
-    assert recovery.lines[0].bold  # out of date: this line first, in bold
+    assert recovery.lines[0].bold  # When the grant is out of date, this line comes first, in bold.
     assert recovery.command == "tccutil reset Accessibility local.secretarybird"
     model.click(Grant.ACCESSIBILITY)
     assert clicks.calls == [("settings", Grant.ACCESSIBILITY)]
@@ -293,7 +293,7 @@ def test_no_answer_and_still_not_asked_means_not_in_the_list_and_ask_again_asks_
     clicks, clock = Clicks(), support.Clock(100.0)
     model = made(clicks, clock=clock)
     model.click(Grant.MICROPHONE)
-    model.tick()  # the page redraws after the click: the row now waits
+    model.tick()  # The page redraws after the click, and the row now waits.
     clock.now += ui_permissions.MIC_ANSWER_WAIT_S - 0.1
     assert model.tick() is False
     clock.now += 0.1
@@ -324,7 +324,7 @@ def test_coming_back_with_an_asked_grant_still_off_shows_its_recovery_at_once() 
     assert recovery is not None
     assert recovery.grant is Grant.INPUT_MONITORING
     assert recovery.command == "tccutil reset ListenEvent local.secretarybird"
-    assert not recovery.lines[0].bold  # not out of date: the line is there, not first in bold
+    assert not recovery.lines[0].bold  # When not out of date, the line is there but not first in bold.
     model.apply(all_reads(input=Read.ON))
     assert model.recovery() is None
     assert model.focus is None
@@ -390,7 +390,7 @@ def test_the_real_request_asks_the_matching_macos_helper_and_passes_the_micropho
 
 @dataclass
 class Queue:
-    """A main queue whose work waits until the test runs it."""
+    """A main queue that holds its work until the test runs it."""
 
     work: list[Callable[[], None]] = field(default_factory=list)
 
@@ -422,9 +422,9 @@ def test_one_read_at_a_time_and_its_result_comes_through_the_main_queue() -> Non
     started: list[Callable[[], None]] = []
     reader = Reader(stand_in_reads(counts), queue, delivered.append, clock=support.Clock(100.0), start=started.append)
     assert reader.refresh() is True
-    assert reader.refresh() is False  # one in flight
+    assert reader.refresh() is False  # One read is already in flight.
     started[0]()
-    assert delivered == []  # not yet: it comes on the main thread
+    assert delivered == []  # Not yet, because the result comes on the main thread.
     queue.drain()
     assert delivered == [
         {Grant.ACCESSIBILITY: Read.ON, Grant.INPUT_MONITORING: Read.OFF, Grant.MICROPHONE: Read.DENIED}
@@ -440,7 +440,7 @@ def test_the_microphone_fresh_read_joins_at_most_every_mic_fresh_poll_s_unless_a
         work()
 
     reader = Reader(stand_in_reads(counts), queue, delivered.append, clock=clock, start=run_now)
-    for _ in range(4):  # four polls in 1.5 s: the first reads the microphone, the rest do not
+    for _ in range(4):  # Four polls in 1.5 s. Only the first reads the microphone.
         reader.refresh()
         queue.drain()
         clock.now += ui_permissions.GRANT_POLL_S
@@ -448,7 +448,7 @@ def test_the_microphone_fresh_read_joins_at_most_every_mic_fresh_poll_s_unless_a
     clock.now += ui_permissions.MIC_FRESH_POLL_S
     reader.refresh()
     queue.drain()
-    reader.refresh(microphone=True)  # the app became active: read it now
+    reader.refresh(microphone=True)  # The app became active, so read it now.
     queue.drain()
     assert counts["microphone"] == 3
     assert Grant.MICROPHONE not in delivered[1]
@@ -481,7 +481,7 @@ def test_no_grant_read_runs_or_starts_a_process_on_the_main_thread(monkeypatch: 
     monkeypatch.setattr(grants, "microphone_access_here", mark(MicrophoneAccess.GRANTED))
     queue, delivered = Queue(), []
     reads = Reads(accessibility=mark(True), input_monitoring=mark(True))
-    reader = Reader(reads, queue, delivered.append)  # the real microphone read: its fresh read starts a process
+    reader = Reader(reads, queue, delivered.append)  # The real microphone read, whose fresh read starts a process.
     reader.refresh(microphone=True)
     deadline = time.monotonic() + WORKER_WAIT_S
     while not queue.work and time.monotonic() < deadline:
@@ -526,7 +526,7 @@ def test_every_state_and_button_maps_to_one_card() -> None:
     models.append(asked)
     for model in models:
         for row in model.rows_now():
-            key = (row.state, row.button, model.unbundled)  # a terminal run's cards say to run the app instead
+            key = (row.state, row.button, model.unbundled)  # A terminal run's cards say to run the app instead.
             seen.setdefault(key, set()).add(ui_permissions.card(model, row).state)
     assert seen
     assert all(len(states) == 1 for states in seen.values()), seen
@@ -581,7 +581,7 @@ def test_a_first_read_shows_checking_on_every_card_and_in_the_summary() -> None:
     [
         (ALL_ON, {}, "All set"),
         (all_reads(microphone=Read.ON, accessibility=Read.OFF, input=Read.ON), {}, "1 of 3 needs you"),
-        (ALL_ON, {"off_at_start": frozenset({Grant.INPUT_MONITORING})}, "1 of 3 needs you"),  # a relaunch counts
+        (ALL_ON, {"off_at_start": frozenset({Grant.INPUT_MONITORING})}, "1 of 3 needs you"),  # A relaunch counts.
         (all_reads(microphone=Read.ON, accessibility=Read.OFF, input=Read.OFF), {}, "2 of 3 need you"),
     ],
 )
@@ -600,7 +600,7 @@ def test_a_grant_asked_for_waits_then_after_thirty_seconds_the_help_opens_and_th
     model.tick()
     assert card_of(model, Grant.ACCESSIBILITY).state is CardState.OFF
     assert ui_permissions.fold_opens(model)
-    assert model.row(Grant.ACCESSIBILITY).button is not None  # onboarding's button never went away
+    assert model.row(Grant.ACCESSIBILITY).button is not None  # Onboarding's button never went away.
 
 
 def test_a_stale_grant_opens_the_help_by_itself() -> None:

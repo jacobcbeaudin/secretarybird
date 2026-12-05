@@ -1,9 +1,14 @@
-"""The microphone, open only from the key-down until the release tail ends; mono float32 at the device rate."""
+"""Record from the microphone, which is open only from the key-down until the release tail ends.
+
+Samples are mono float32 at the device rate.
+"""
 
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -17,22 +22,30 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 NS_PER_S = 1_000_000_000
-BLOCK_FRAMES = 256  # frames per callback: about 5 ms at 48 kHz
-FIRST_FRAME_LIMIT_S = 3.0  # a Bluetooth open takes 1-2 s
+BLOCK_FRAMES = 256  # Frames per callback, about 5 ms at 48 kHz.
+FIRST_FRAME_LIMIT_S = 3.0  # Opening a Bluetooth input takes 1-2 s.
 STALL_LIMIT_S = 1.0
 CLIP_LEVEL = 0.999
-VOICE_FLOOR_DBFS = -50.0  # level 0: a quiet room on the built-in microphone
-VOICE_FULL_DBFS = -15.0  # level 1: close, loud speech
-REFRESH_RETRY_S = 1.0  # retry a failed PortAudio restart at most this often
+VOICE_FLOOR_DBFS = -50.0  # Level 0 is a quiet room on the built-in microphone.
+VOICE_FULL_DBFS = -15.0  # Level 1 is close, loud speech.
+REFRESH_RETRY_S = 1.0  # Retry a failed PortAudio restart at most this often.
 
 
 class MicrophoneError(RuntimeError):
-    """The input stream could not be opened."""
+    """Raised when the input stream could not be opened."""
+
+
+class Phase(StrEnum):
+    """List the recording phases. The phase changes only under the lock so that indicator updates stay in order."""
+
+    HELD = "held"  # Keep blocks and update the level meter.
+    TAIL = "tail"  # The key is released. Keep blocks but stop updating the level.
+    CLOSING = "closing"  # Drop blocks while the stream closes.
 
 
 @dataclass
 class Recording:
-    """One capture: its blocks and what went wrong with the stream."""
+    """Hold one capture's blocks and record what went wrong with its stream."""
 
     device: str
     rate: int
@@ -44,32 +57,46 @@ class Recording:
     last_frame_ns: int | None = None
     overflows: int = 0
     lost: str = ""
-    timed_out: bool = False  # no first frame within FIRST_FRAME_LIMIT_S
+    timed_out: bool = False  # No first frame arrived within FIRST_FRAME_LIMIT_S.
     closed: bool = False
     indicator: Indicator = field(default_factory=NullIndicator)
-    held: bool = True  # off after release: the tail is recorded but not shown
-    taking: bool = True  # off after the tail: blocks while the stream closes are dropped
-    voiced_ns: int | None = None  # start of the last held block above the voice floor
+    phase: Phase = Phase.HELD
+    voiced_ns: int | None = None  # The start of the last held block above the voice floor.
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def feed(self, block: np.ndarray, t: int, *, overflow: bool) -> None:
-        """Audio thread: append the block; never waits."""
-        if not self.taking:
-            return
-        if self.first_frame_ns is None:
-            self.first_frame_ns = t
-            if self.held:
-                self.indicator.show(State.RECORDING)
-        self.last_frame_ns = t
-        self.overflows += overflow
-        self.blocks.append(block)
-        if self.held:
-            level = voice_level(block)
-            if level > 0:
-                self.voiced_ns = t
-            self.indicator.level(level)
+        """Take each block. The audio thread calls this."""
+        level = voice_level(block)
+        with self._lock:
+            if self.phase is Phase.CLOSING:
+                return
+            held = self.phase is Phase.HELD
+            if self.first_frame_ns is None:
+                self.first_frame_ns = t
+                if held:
+                    self.indicator.show(State.RECORDING)
+            self.last_frame_ns = t
+            self.overflows += overflow
+            self.blocks.append(block)
+            if held:
+                if level > 0:
+                    self.voiced_ns = t
+                self.indicator.level(level)
+
+    def release(self, then: Callable[[], None] | None = None) -> None:
+        """Switch to TAIL. If audio arrived, run `then` under the lock so that no later RECORDING can follow it."""
+        with self._lock:
+            self.phase = Phase.TAIL
+            if then is not None and self.first_frame_ns is not None:
+                then()
+
+    def stop_taking(self) -> None:
+        """Switch to CLOSING so that later blocks are dropped."""
+        with self._lock:
+            self.phase = Phase.CLOSING
 
     def problem(self, now: int) -> str:
-        """Why this capture cannot go on, or "" while it is healthy."""
+        """Return why this capture cannot go on, or "" while it is healthy."""
         if self.lost:
             return self.lost
         if self.first_frame_ns is None or self.last_frame_ns is None:
@@ -82,11 +109,14 @@ class Recording:
         return ""
 
     def quiet_since(self) -> int | None:
-        """Start of the current quiet: the last voice, else the first frame."""
+        """Return when the current quiet started, which is the last voice or else the first frame."""
         return self.voiced_ns if self.voiced_ns is not None else self.first_frame_ns
 
     def close(self) -> None:
-        """Safe to call twice; every path out of a dictation calls it, so no stream stays open."""
+        """Close the stream. It is safe to call twice.
+
+        Every path out of a dictation calls it, so no stream stays open.
+        """
         if not self.closed:
             self.closed = True
             self.close_stream()
@@ -97,7 +127,10 @@ class Recording:
 
 @dataclass
 class Microphone:
-    """Opens the chosen input, or the default; PortAudio reads its devices only at start, so `refresh` restarts it."""
+    """Open the chosen input, or the default.
+
+    PortAudio reads its devices only when it starts, so `refresh` restarts it.
+    """
 
     now: Callable[[], int]
     watch: audio_devices.Watch | None = None
@@ -111,7 +144,7 @@ class Microphone:
     _failing: str = ""
 
     def refresh(self) -> float | None:
-        """Restart PortAudio if its device list is stale; the ms it took, or None."""
+        """Restart PortAudio if its device list is stale. Return the ms it took, or None if it did not restart."""
         if self.watch is not None and self.watch.listening:
             stale, generation, default = self.watch.generation != self._generation, self.watch.generation, None
         else:
@@ -136,7 +169,7 @@ class Microphone:
         return round((self.now() - started) / 1e6, 1)
 
     def open(self, indicator: Indicator) -> Recording:
-        """MicrophoneError when even the default fails."""
+        """Open the chosen input, falling back to the default. Raise MicrophoneError when even the default fails."""
         self._note_silent_last()
         uid = self.chosen()
         device = self._chosen_device(uid)
@@ -148,7 +181,7 @@ class Microphone:
         return self._open(indicator, None, "")
 
     def _chosen_device(self, uid: str) -> tuple[int, str] | None:
-        """The chosen device's PortAudio index and name; None means use the default."""
+        """Return the chosen device's PortAudio index and name, or None to use the default."""
         if not uid or uid in self.failed or self.watch is None:
             return None
         found = audio_devices.find(self.watch.devices(), uid)
@@ -162,7 +195,7 @@ class Microphone:
         return None if index is None else (index, found.name)
 
     def _note_silent_last(self) -> None:
-        """Mark the chosen device failed if its last recording never gave a frame (a short tap does not count)."""
+        """Mark the chosen device failed if its last recording never delivered a frame. A short tap does not count."""
         last, self._last = self._last, None
         silent = last is not None and last.first_frame_ns is None and (last.timed_out or bool(last.lost))
         if silent and self._last_uid:
@@ -181,16 +214,18 @@ class Microphone:
             rate = round(float(info["default_samplerate"]))
             name = str(info["name"])
         except (sd.PortAudioError, ValueError, KeyError, TypeError) as error:
-            raise MicrophoneError(f"no input device ({error})") from error
+            # PortAudio's message can name the device, so the reason gives the error's type only.
+            raise MicrophoneError(f"no input device ({type(error).__name__})") from error
         opened_on = audio_devices.default_input_uid() if device is None else None
 
-        def still_default() -> bool:  # a chosen device is used whatever the default; its loss is a stall
+        # A chosen device is used whatever the default is, and losing it shows up as a stall.
+        def still_default() -> bool:
             return device is not None or audio_devices.default_input_uid() == opened_on
 
         recording = Recording(name, rate, started, still_default, lambda: None, indicator=indicator)
 
         def callback(indata: np.ndarray, frames: int, _time: object, status: sd.CallbackFlags) -> None:
-            # first sample was captured about one block before the callback
+            # The first sample was captured about one block before the callback.
             first = self.now() - frames * NS_PER_S // rate
             recording.feed(indata[:, 0].copy(), first, overflow=bool(status.input_overflow))
 
@@ -209,13 +244,13 @@ class Microphone:
                 finished_callback=finished,
             )
         except (sd.PortAudioError, ValueError) as error:
-            raise MicrophoneError(str(error)) from error
+            raise MicrophoneError(f"the input stream could not be made ({type(error).__name__})") from error
         recording.close_stream = stream.close
         try:
             stream.start()
         except sd.PortAudioError as error:
             recording.close()
-            raise MicrophoneError(str(error)) from error
+            raise MicrophoneError(f"the input stream did not start ({type(error).__name__})") from error
         self._last, self._last_uid = recording, uid
         return recording
 
@@ -223,12 +258,15 @@ class Microphone:
 @dataclass(frozen=True)
 class Levels:
     peak: float
-    rms_dbfs: float | None  # None for digital silence
+    rms_dbfs: float | None  # None for digital silence.
     clipped: int
 
 
 def levels(samples: np.ndarray) -> Levels:
-    """Linear sample peak, RMS in dB (full-scale square is 0; AES17 reads 3.01 dB higher) and clipped count."""
+    """Return the linear sample peak, the RMS in dB and the clipped sample count.
+
+    A full-scale square wave reads 0 dB. AES17 would read 3.01 dB higher.
+    """
     if not len(samples):
         return Levels(0.0, None, 0)
     rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
@@ -240,7 +278,7 @@ def levels(samples: np.ndarray) -> Levels:
 
 
 def voice_level(block: np.ndarray) -> float:
-    """A block's loudness for the indicator, 0 to 1 between the voice floor and full."""
+    """Return a block's loudness for the indicator, from 0 at the voice floor to 1 at full."""
     rms = float(np.sqrt(np.mean(np.square(block, dtype=np.float64)))) if len(block) else 0.0
     if rms <= 0:
         return 0.0

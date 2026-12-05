@@ -1,4 +1,4 @@
-"""The speech model: Parakeet TDT 0.6B v2 on parakeet-mlx, at the pinned revision, loaded once and kept warm."""
+"""Load the speech model once and keep it warm. It is Parakeet TDT 0.6B v2 on parakeet-mlx, at the pinned revision."""
 
 from __future__ import annotations
 
@@ -21,20 +21,20 @@ REPO = model_files.MODEL.repo
 REVISION = model_files.MODEL.revision
 Precision = Literal["float32", "bfloat16"]
 PRECISIONS = get_args(Precision)
-CACHE_LIMIT_BYTES = 512 * 2**20  # without a cap MLX keeps about 15 GB of freed buffers
+CACHE_LIMIT_BYTES = 512 * 2**20  # Without a cap, MLX keeps about 15 GB of freed buffers.
 WARM_UP_S = 1.0
 
 
 class ModelError(RuntimeError):
-    """The checkpoint is not on this Mac at the pinned revision, or is not a Parakeet TDT model."""
+    """Raised when the checkpoint is not on this Mac at the pinned revision, or is not a Parakeet TDT model."""
 
 
 def snapshot() -> Path:
-    """The pinned checkpoint's folder: the app's download once complete, else the Hugging Face cache."""
+    """Return the pinned checkpoint's folder: the app's download once complete, otherwise the Hugging Face cache."""
     downloaded = model_files.folder()
     if model_files.installed(downloaded):
         return downloaded
-    huggingface_hub.constants.HF_HUB_OFFLINE = True  # never the network: only model_files.download, when asked
+    huggingface_hub.constants.HF_HUB_OFFLINE = True  # Only model_files.download uses the network, when asked.
     try:
         return Path(snapshot_download(REPO, revision=REVISION, local_files_only=True))
     except LocalEntryNotFoundError:
@@ -63,12 +63,15 @@ def load(precision: str) -> ParakeetTDT:
 
 
 def warm(model: ParakeetTDT) -> None:
-    """Run once on silence: compiles the kernels and keeps the weights resident (idle costs 250-600 ms)."""
+    """Run the model once on silence to compile the kernels and keep the weights resident.
+
+    An idle model costs 250-600 ms on its next call.
+    """
     transcribe(model, np.zeros(round(WARM_UP_S * SAMPLE_RATE), dtype=np.float32))
 
 
 def transcribe(model: ParakeetTDT, samples: np.ndarray) -> str:
-    """The model's text for 16 kHz mono samples, trimmed and otherwise unchanged."""
+    """Return the model's text for 16 kHz mono samples, trimmed and otherwise unchanged."""
     mel = get_logmel(mx.array(samples, dtype=mx.float32), model.preprocessor_config)
     return model.generate(mel)[0].text.strip()
 
@@ -78,7 +81,7 @@ def free_cache() -> None:
 
 
 class Engine(Protocol):
-    """For 16 kHz mono samples."""
+    """Transcribe 16 kHz mono samples."""
 
     def transcribe(self, samples: np.ndarray) -> str: ...
 

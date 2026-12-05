@@ -1,4 +1,4 @@
-"""The file writer: edit a key's own line, verify with the loader, write atomically."""
+"""Write TOML settings by editing a key's own line, verifying with the loader and writing atomically."""
 
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from secretarybird.saving import flush_to_drive, sync_folder
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-CLOSE_LIMIT_S = 5.0  # a hung write must not hang the quit
-RELOAD_TRIES = 3  # changed under the writer this often in a row: give up
+CLOSE_LIMIT_S = 5.0  # A hung write must not hang the quit.
+RELOAD_TRIES = 3  # Give up if the file changes under the writer this many times in a row.
 ENCODING = "utf-8"
 TEMP_SUFFIX = ".tmp"
 CANNOT_EDIT = "The file has a form this page cannot edit; change it by hand."
@@ -30,23 +30,23 @@ CANNOT_EDIT = "The file has a form this page cannot edit; change it by hand."
 _KEY_LINE = re.compile(r"^(?P<head>[ \t]*(?P<key>[A-Za-z0-9_-]+)[ \t]*=[ \t]*)(?P<rest>.*?)(?P<end>\r?\n?)$")
 _TABLE_LINE = re.compile(r"^[ \t]*\[")
 _ESCAPES = {"\\": "\\\\", '"': '\\"', "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
-_CONTROL_MAX = 0x1F  # TOML escapes these, and DEL
+_CONTROL_MAX = 0x1F  # TOML escapes control characters up to this one, and DEL.
 _DELETE = 0x7F
 _SURROGATES = range(0xD800, 0xE000)
 
 
 class TomlFileError(Exception):
-    """A write that did not happen, and why."""
+    """Raised when a write did not happen. The message says why."""
 
 
 class Outcome(StrEnum):
     WRITTEN = "written"
-    RELOADED = "reloaded"  # changed outside; the change was made again on its new text
+    RELOADED = "reloaded"  # The file changed outside, so the change was made again on its new text.
 
 
 @dataclass(frozen=True)
 class Snapshot:
-    target: Path  # symlinks followed
+    target: Path  # The path with symlinks followed.
     data: bytes
     exists: bool
 
@@ -63,7 +63,7 @@ def resolve(path: Path) -> Path:
 
 
 def read(path: Path) -> Snapshot:
-    """The file's bytes; a missing file is empty."""
+    """Read the file's bytes. A missing file reads as empty."""
     target = resolve(path)
     try:
         return Snapshot(target, target.read_bytes(), exists=True)
@@ -73,11 +73,11 @@ def read(path: Path) -> Snapshot:
         raise TomlFileError(f"{target} could not be read: {error.strerror or type(error).__name__}") from None
 
 
-# encoding and the line edit
+# Encoding values and editing lines.
 
 
 def encode(value: object, decimals: int | None = None) -> str:
-    """A value as TOML: a bool, an integer, a float rounded to `decimals`, or a basic string."""
+    """Encode a value as TOML: a bool, an integer, a float rounded to `decimals`, or a basic string."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
@@ -105,7 +105,7 @@ def _basic_string(text: str) -> str:
 
 
 def _value_end(rest: str) -> int:
-    """Where the value on a key's line ends, before any comment; -1 when no prefix parses."""
+    """Return where the value on a key's line ends, before any comment, or -1 when no prefix parses."""
     ends = [i for i, char in enumerate(rest) if char == "#"] + [len(rest)]
     for end in ends:
         with contextlib.suppress(tomllib.TOMLDecodeError):
@@ -115,7 +115,10 @@ def _value_end(rest: str) -> int:
 
 
 def edit(text: str, key: str, encoded: str) -> str:
-    """`text` with the top-level `key` set to `encoded`, its line edited in place or appended; comments stay."""
+    """Return `text` with the top-level `key` set to `encoded`.
+
+    The key's line is edited in place, or a new line is appended. Comments are kept.
+    """
     lines = text.splitlines(keepends=True)
     top = next((n for n, line in enumerate(lines) if _TABLE_LINE.match(line)), len(lines))
     for n in range(top):
@@ -141,9 +144,13 @@ def _expected(value: object, decimals: int | None) -> object:
 
 
 def atomic_write(target: Path, data: bytes, unchanged: Callable[[], bool] = lambda: True) -> bool:
-    """Never half-written; `unchanged` is asked just before the rename, and False stops the write."""
+    """Write `data` to `target` so that the file is never half-written.
+
+    `unchanged` is called just before the rename, and if it returns False the write is abandoned.
+    """
     make_private_folder(target.parent)
-    fd, temp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=TEMP_SUFFIX, dir=target.parent)  # made 0600
+    # mkstemp creates the file with mode 0600.
+    fd, temp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=TEMP_SUFFIX, dir=target.parent)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
@@ -167,7 +174,10 @@ def write(
     parse: Callable[[str], Mapping[str, object]],
     decimals: Mapping[str, int] | None = None,
 ) -> Outcome:
-    """Set `changes` in the TOML file, verified by its loader `parse`. Not on the main thread: `Writer` runs it."""
+    """Set `changes` in the TOML file and verify the result with its loader `parse`.
+
+    Do not call this on the main thread. `Writer` runs it.
+    """
     places = decimals or {}
     outcome = Outcome.WRITTEN
     for _ in range(RELOAD_TRIES):
@@ -175,7 +185,7 @@ def write(
         text = snapshot.text
         try:
             before = dict(parse(text))
-        except ValueError as error:  # SettingsError and the like
+        except ValueError as error:  # This catches SettingsError and similar errors.
             raise TomlFileError(f"{snapshot.target} does not load, so it is not changed: {error}") from None
         unknown = sorted(set(changes) - set(before))
         if unknown:
@@ -201,7 +211,10 @@ def write(
 
 
 class Writer:
-    """The process's one file writer: jobs run in order on its thread; results reach `done` through `on_main`."""
+    """Run the process's file writes in order on one thread.
+
+    Each result is passed to its `done` callback through `on_main`.
+    """
 
     _STOP = object()
 
@@ -225,6 +238,6 @@ class Writer:
             job, done = item
             try:
                 result = job()
-            except Exception as error:  # handed to the caller
+            except Exception as error:  # The error is handed to the caller as the result.
                 result = error
             self._on_main(lambda done=done, result=result: done(result))

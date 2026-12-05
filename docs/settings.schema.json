@@ -4,7 +4,7 @@
   "properties": {
     "dictation_key": {
       "default": "right_option",
-      "description": "the key held to dictate",
+      "description": "The key you hold to dictate.",
       "enum": [
         "fn",
         "left_control",
@@ -21,7 +21,7 @@
     },
     "release_tail_s": {
       "default": 0.3,
-      "description": "seconds of audio kept after the release",
+      "description": "Seconds of audio kept after you release the key.",
       "maximum": 10,
       "minimum": 0,
       "title": "release_tail_s",
@@ -29,7 +29,7 @@
     },
     "restore_delay_s": {
       "default": 1.0,
-      "description": "seconds before the earlier clipboard is put back",
+      "description": "Seconds before your previous clipboard is restored.",
       "maximum": 10,
       "minimum": 0,
       "title": "restore_delay_s",
@@ -37,7 +37,7 @@
     },
     "mic_start_warning_s": {
       "default": 0.2,
-      "description": "warn when the microphone takes longer to start",
+      "description": "Show a warning if the microphone takes longer than this to start.",
       "maximum": 10,
       "minimum": 0,
       "title": "mic_start_warning_s",
@@ -45,7 +45,7 @@
     },
     "max_recording_s": {
       "default": 300.0,
-      "description": "longest recording; a longer hold is ended and transcribed",
+      "description": "Longest recording. A longer hold is stopped and transcribed.",
       "maximum": 3600,
       "minimum": 1,
       "title": "max_recording_s",
@@ -53,7 +53,7 @@
     },
     "precision": {
       "default": "float32",
-      "description": "model weights; bfloat16 takes less memory",
+      "description": "Model weight precision. bfloat16 uses less memory.",
       "enum": [
         "float32",
         "bfloat16"
@@ -63,31 +63,31 @@
     },
     "pill": {
       "default": true,
-      "description": "the pill at the bottom of the screen",
+      "description": "Show the pill at the bottom of the screen.",
       "title": "pill",
       "type": "boolean"
     },
     "sounds": {
       "default": false,
-      "description": "start and stop cues (app only)",
+      "description": "Play start and stop sounds (app only).",
       "title": "sounds",
       "type": "boolean"
     },
     "menu_previews": {
       "default": false,
-      "description": "text in Paste Recent (app only)",
+      "description": "Show dictation text in the Paste Recent menu (app only).",
       "title": "menu_previews",
       "type": "boolean"
     },
     "microphone": {
       "default": "",
-      "description": "Core Audio UID; empty is the system default (app only)",
+      "description": "Core Audio UID of the microphone. Empty means the system default (app only).",
       "title": "microphone",
       "type": "string"
     },
     "typing_wpm": {
       "default": 40.0,
-      "description": "typing speed for Home's time saved (app only)",
+      "description": "Your typing speed, used for Home's time-saved figure (app only).",
       "maximum": 250,
       "minimum": 5,
       "title": "typing_wpm",

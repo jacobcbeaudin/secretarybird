@@ -1,4 +1,4 @@
-"""Onboarding: what opens at the start, the set-up screens in plain Python, then their window."""
+"""Run onboarding: decide what opens at the start, model the set-up screens in plain Python, and draw their window."""
 
 from __future__ import annotations
 
@@ -38,10 +38,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from typing import Any
 
-ADVANCE_DELAY_S = 0.4  # a grant's tick shows this long before the next screen
-ADVANCE_DELAY_VO_S = 1.5  # long enough for VoiceOver's "Accessibility is on"
-RECOVERY_AFTER_S = 20.0  # this long without the grant: the recovery lines show
-SKIPPED_ACCESSIBILITY = "accessibility"  # in state.json's onboarding.skipped
+ADVANCE_DELAY_S = 0.4  # A grant's tick shows this long before the next screen.
+ADVANCE_DELAY_VO_S = 1.5  # Long enough for VoiceOver to say "Accessibility is on".
+RECOVERY_AFTER_S = 20.0  # After this long without the grant, the recovery lines show.
+SKIPPED_ACCESSIBILITY = "accessibility"  # The value stored in state.json's onboarding.skipped.
 
 
 class Screen(StrEnum):
@@ -60,25 +60,25 @@ GRANT_OF = {
     Screen.INPUT_MONITORING: Grant.INPUT_MONITORING,
 }
 SCREEN_OF = {grant: screen for screen, grant in GRANT_OF.items()}
-MISSING = frozenset({Read.OFF, Read.DENIED})  # an unreadable grant is left to the Permissions page
+MISSING = frozenset({Read.OFF, Read.DENIED})  # An unreadable grant is left to the Permissions page.
 
 
 class Opens(StrEnum):
     NOTHING = "nothing"
-    RESTORE = "restore"  # no key opens the history
-    SETTINGS = "settings"  # the history cannot open; the start stops
-    PERMISSIONS = "permissions"  # a grant is missing after onboarding; opens without focus
+    RESTORE = "restore"  # No key opens the history.
+    SETTINGS = "settings"  # The history cannot open, so the start stops.
+    PERMISSIONS = "permissions"  # A grant is missing after onboarding. The page opens without focus.
     ONBOARDING = "onboarding"
 
 
 @dataclass(frozen=True)
 class Found:
-    """What the start found, for `at_start`."""
+    """Hold what the start found, for `at_start`."""
 
     reads: Mapping[Grant, Read]
     outcome: Outcome
     recovery: bool = False  # dbkey.show_recovery
-    practiced: bool = False  # Try it or Skip Practice done, or the history holds a dictation
+    practiced: bool = False  # True after Try it or Skip Practice, or when the history holds a dictation.
     skipped_accessibility: bool = False
     login_start: bool = False
     model_missing: bool = False
@@ -88,11 +88,14 @@ class Found:
 class Opening:
     opens: Opens
     screens: tuple[Screen, ...] = ()
-    stops: bool = False  # before the model: Input Monitoring is off, or the history cannot open
+    stops: bool = False  # The start stops before the model because Input Monitoring is off or the history cannot open.
 
 
 def at_start(found: Found) -> Opening:
-    """What opens at this start. Nothing is stored as a step, so a later start resumes where the grants are."""
+    """Decide what opens at this start.
+
+    No step is stored, so a later start resumes from wherever the grants stand.
+    """
     if found.outcome is Outcome.CANNOT_OPEN:
         return Opening(Opens.SETTINGS, stops=True)
     if found.outcome is Outcome.ASK:
@@ -105,10 +108,10 @@ def at_start(found: Found) -> Opening:
     )
     stops = found.reads.get(Grant.INPUT_MONITORING, Read.UNKNOWN) in MISSING
     grant_screens = tuple(SCREEN_OF[g] for g in missing) + ((Screen.RELAUNCH,) if stops else ())
-    model = (Screen.MODEL,) if found.model_missing else ()  # at any start
+    model = (Screen.MODEL,) if found.model_missing else ()  # The model screen can show at any start.
     screens: tuple[Screen, ...] = (Screen.RECOVERY,) if found.recovery else ()
     if found.practiced or found.login_start:
-        up = found.recovery or found.model_missing  # the window opens anyway, so the grants come too
+        up = found.recovery or found.model_missing  # The window opens anyway, so the grant screens come too.
         screens += (grant_screens if up else ()) + model
     else:
         screens += (*grant_screens, *model, Screen.TRY_IT)
@@ -178,12 +181,12 @@ MODEL_ANNOUNCED = "The speech model is downloaded"
 
 
 class Leave(StrEnum):
-    """The way out of a screen: its secondary button, Cmd-Period."""
+    """Name the way out of a screen, which is its secondary button or Cmd-Period."""
 
-    LATER = "Later"  # comes back at the next start, a Dock click or Set Up
-    SKIP = "Skip"  # Accessibility only: words are copied, not pasted
+    LATER = "Later"  # The screen comes back at the next start, a Dock click or Set Up.
+    SKIP = "Skip"  # Only for Accessibility. Words are then copied, not pasted.
     SKIP_PRACTICE = "Skip Practice"
-    CLOSE = "Close"  # Try it, after a paste
+    CLOSE = "Close"  # Shown on Try it after a paste.
 
 
 LEAVE = {Screen.ACCESSIBILITY: Leave.SKIP, Screen.TRY_IT: Leave.SKIP_PRACTICE}
@@ -195,52 +198,52 @@ class Step:
     done: bool
 
     def label(self, number: int) -> str:
-        """The step's VoiceOver label."""
+        """Return the step's VoiceOver label."""
         return f"Step {number}, {self.text}, {'done' if self.done else 'not done'}"
 
 
 @dataclass(frozen=True)
 class Shown:
-    """One screen as the window draws it."""
+    """Describe one screen as the window draws it."""
 
     screen: Screen
-    progress: str  # "2 of 4", or "" for one screen
+    progress: str  # "2 of 4", or "" when there is only one screen.
     title: str
     why: str
     steps: tuple[Step, ...]
-    primary: str  # "" hides it
+    primary: str  # "" hides the button.
     leave: Leave
     footnote: str = ""
-    add_path: str = ""  # "" shows no add step
+    add_path: str = ""  # "" shows no add step.
     recovery: Recovery | None = None
     note: str = ""
 
 
 @dataclass(frozen=True)
 class Actions:
-    relaunch: Callable[[], str]  # returns why not, or ""
+    relaunch: Callable[[], str]  # Returns why it could not relaunch, or "".
     open_textedit: Callable[[], object]
-    practiced: Callable[[], object]  # writes state.json's onboarding.done
-    skipped: Callable[[], object]  # adds Accessibility to onboarding.skipped
-    download: Callable[[], object] = lambda: None  # progress comes back through Flow.model
-    open_app: Callable[[], object] = lambda: None  # the main window on Home
+    practiced: Callable[[], object]  # Writes state.json's onboarding.done.
+    skipped: Callable[[], object]  # Adds Accessibility to onboarding.skipped.
+    download: Callable[[], object] = lambda: None  # Progress comes back through Flow.model.
+    open_app: Callable[[], object] = lambda: None  # Opens the main window on Home.
 
 
 @dataclass
 class Flow:
-    """One showing of the onboarding screens. Main thread only."""
+    """Track one showing of the onboarding screens. Use it on the main thread only."""
 
     screens: tuple[Screen, ...]
     grants: GrantModel
     actions: Actions
     key: str = "Right ⌥"
-    ready: Callable[[], bool] = lambda: True  # the loop runs, so Try it can work
+    ready: Callable[[], bool] = lambda: True  # True when the loop runs, so Try it can work.
     voiceover: Callable[[], bool] = lambda: False
-    model: Callable[[], Progress] = Progress  # the model's download
+    model: Callable[[], Progress] = Progress  # Reports the model's download.
     clock: Callable[[], float] = time.monotonic
     at: int = 0
-    finished: bool = False  # every screen done, or left by Later
-    announcement: str = ""  # posted once by the window, then cleared
+    finished: bool = False  # True when every screen is done, or the user left with Later.
+    announcement: str = ""  # The window posts it once, then clears it.
     note: str = ""
     clicked: set[Screen] = field(default_factory=set)
     recording: bool = False
@@ -251,14 +254,14 @@ class Flow:
 
     def __post_init__(self) -> None:
         self.began = self.entered = self.clock()
-        self._settle()  # the recovery window shows the recovery screen before this flow
+        self._settle()  # The recovery window shows the recovery screen before this flow starts.
 
     @property
     def screen(self) -> Screen | None:
         return self.screens[self.at] if self.at < len(self.screens) else None
 
     def satisfied(self, screen: Screen) -> bool:
-        """Whether a screen has nothing left to do."""
+        """Return whether a screen has nothing left to do."""
         grant = GRANT_OF.get(screen)
         if grant is not None:
             return self.grants.state(grant) is GrantState.ON
@@ -276,7 +279,7 @@ class Flow:
             self.finished = True
 
     def apply(self, found: Mapping[Grant, Read]) -> bool:
-        """Take the worker's reads; True when what the window shows changed."""
+        """Take the worker's reads. Return True when what the window shows changed."""
         changed = self.grants.apply(found)
         screen = self.screen
         if screen in GRANT_OF and self.advance_at is None and self.satisfied(screen):
@@ -286,7 +289,7 @@ class Flow:
         return changed
 
     def tick(self) -> bool:
-        """The poll timer; True when what the window shows changed."""
+        """Handle the poll timer. Return True when what the window shows changed."""
         changed = self.grants.tick()
         now, screen = self.clock(), self.screen
         if (
@@ -328,7 +331,7 @@ class Flow:
             self.actions.open_textedit()
 
     def leave(self) -> None:
-        """The secondary button: Skip, Skip Practice, Close or Later."""
+        """Handle the secondary button, which is Skip, Skip Practice, Close or Later."""
         screen = self.screen
         if screen is None:
             return
@@ -351,14 +354,14 @@ class Flow:
         return LEAVE.get(screen, Leave.LATER)
 
     def later(self) -> None:
-        """Later, Cmd-W or the close button."""
+        """Handle Later, Cmd-W or the close button."""
         if not self.finished:
             self._log_step("later")
             self.finished = True
 
     @property
     def left(self) -> bool:
-        """Left by Later with a screen still to do."""
+        """Return whether the user left with Later while a screen was still to do."""
         return self.finished and self.screen is not None
 
     def resume(self) -> None:
@@ -380,14 +383,14 @@ class Flow:
             self.recording = True
 
     def dictated(self, outcome: str) -> None:
-        """A dictation's outcome, never its text, while Try it shows."""
+        """Take a dictation's outcome, never its text, while Try it shows."""
         if self.screen is not Screen.TRY_IT or self.pasted:
             return
         if outcome == "pasted":
             self.pasted = True
             self.note = "\n".join((TRY_DONE.format(key=self.key), *TRY_DONE_LINES))
             self.actions.practiced()
-            self._done("practiced")  # the screen stays: it teaches the rest and offers Open Secretarybird
+            self._done("practiced")  # The screen stays to teach the rest and offer Open Secretarybird.
         else:
             self.recording = False
             self.note = TRY_COPIED if outcome == "copied" else TRY_NOT_PASTED
@@ -432,7 +435,7 @@ class Flow:
             steps = (Step(CLICK_OPEN.format(grant=name), clicked), Step(TURN_ON.format(grant=name), on))
             steps += (Step(NOT_LISTED, on),)
             if grant is Grant.INPUT_MONITORING:
-                steps += (Step(QUIT_AND_REOPEN, done=False),)  # macOS's box comes after the grant
+                steps += (Step(QUIT_AND_REOPEN, done=False),)  # macOS shows its box after the grant.
         return Shown(
             screen,
             progress,
@@ -448,10 +451,10 @@ class Flow:
         )
 
     def _grant_button(self, grant: Grant) -> str:
-        """The primary button's title, from the grant's Permissions row."""
+        """Return the primary button's title, taken from the grant's Permissions row."""
         do = self.grants.row(grant).button
         if do is None:
-            return ""  # waiting for macOS's answer
+            return ""  # Waiting for macOS's answer.
         if do is Do.ASK_AGAIN:
             return "Ask Again"
         if do is Do.SET_UP and grant is Grant.MICROPHONE and grant not in self.grants.asked_at:
@@ -482,7 +485,7 @@ TEXT_PT = 520.0
 SIDE_PT = MARGIN + SPACE_L
 WIDTH_PT = TEXT_PT + 2 * SIDE_PT
 PRIMARY_MIN_PT = 200.0
-WINDOW_TITLE = "Set Up Secretarybird"  # hidden, but VoiceOver and the Window menu read it
+WINDOW_TITLE = "Set Up Secretarybird"  # The title is hidden, but VoiceOver and the Window menu read it.
 LEAVE_KEY = "."  # Cmd-Period
 STEP_SYMBOL = "{n}.circle"
 DONE_SYMBOL = "checkmark.circle.fill"
@@ -491,7 +494,7 @@ SCREEN_BADGE_PT = 48.0
 
 
 class SBOnboardingTarget(AppKit.NSObject):
-    """The window's buttons and its close."""
+    """Handle the window's buttons and its close."""
 
     view: OnboardingWindow
 
@@ -512,14 +515,14 @@ class SBOnboardingTarget(AppKit.NSObject):
 
 
 class SBOnboardingWindow(AppKit.NSWindow):
-    """Escape leaves the screen, as Cmd-Period does."""
+    """Make Escape leave the screen, as Cmd-Period does."""
 
-    def cancelOperation_(self, _sender: object) -> None:  # Escape; NSWindow does not pass it to the delegate
+    def cancelOperation_(self, _sender: object) -> None:  # NSWindow does not pass Escape to the delegate.
         self.delegate().leave_(None)
 
 
 def primary_button(title: str, target: Any) -> Any:
-    """The screen's primary button: large, a prominent capsule where AppKit has one, on Return."""
+    """Make the screen's primary button: large, a prominent capsule where AppKit has one, and bound to Return."""
     made = design.button(title, target, "primary:", "\r")
     made.setControlSize_(AppKit.NSControlSizeLarge)
     made.setBezelStyle_(AppKit.NSBezelStylePush)
@@ -533,7 +536,7 @@ def primary_button(title: str, target: Any) -> Any:
 
 
 def button_row(shown: Shown, target: Any) -> tuple[Any, Any, Any]:
-    """The primary button, the way out, and the row that holds them at the trailing edge."""
+    """Return the primary button, the way out, and the row that holds them at the trailing edge."""
     primary = primary_button(shown.primary, target)
     leave = design.button(str(shown.leave), target, "leave:", LEAVE_KEY)
     leave.setKeyEquivalentModifierMask_(AppKit.NSEventModifierFlagCommand)
@@ -542,7 +545,7 @@ def button_row(shown: Shown, target: Any) -> tuple[Any, Any, Any]:
 
 
 def screen_badge(screen: Screen, display: design.Display) -> Any:
-    """A grant screen's badge, as on its Permissions card; None for other screens."""
+    """Return a grant screen's badge, as on its Permissions card, or None for other screens."""
     grant = GRANT_OF.get(screen)
     if grant is None:
         return None
@@ -550,7 +553,7 @@ def screen_badge(screen: Screen, display: design.Display) -> Any:
 
 
 class OnboardingWindow:
-    """A thin view over `Flow`, polling the grants while it shows."""
+    """Draw a thin view over `Flow`, and poll the grants while it shows."""
 
     def __init__(
         self,
@@ -563,13 +566,14 @@ class OnboardingWindow:
     ) -> None:
         self.flow, self.on_finished = flow, on_finished
         self.reader = Reader(reads or Reads(), on_main, self.delivered, clock=flow.clock, start=start)
-        self.visible: Callable[[], bool] = lambda: bool(self.window.isVisible())  # the poll skips its reads when not
+        # The poll skips its reads while the window is not visible.
+        self.visible: Callable[[], bool] = lambda: bool(self.window.isVisible())
         self.announced: list[str] = []
         self.target: Any = SBOnboardingTarget.alloc().init()
         self.target.view = self
         self.window = self._make_window()
         self.column: Any = None
-        self.steps: list[tuple[Any, Any, Any]] = []  # (row, glyph, words) per step
+        self.steps: list[tuple[Any, Any, Any]] = []  # One (row, glyph, words) per step.
         self.parts: dict[str, Any] = {}
         self._drawn: Shown | None = None
         self.polling = Poll(lambda: self.act("timer", self.poll), lambda: self.act("became_active", self.became_active))
@@ -594,7 +598,7 @@ class OnboardingWindow:
         return window
 
     def show(self) -> None:
-        """Show it in front, with focus."""
+        """Show the window in front, with focus."""
         if self.flow.finished:
             return
         self._closed = False
@@ -612,11 +616,11 @@ class OnboardingWindow:
         return bool(self.window.isVisible())
 
     def close(self) -> None:
-        self.window.close()  # windowWillClose_ runs `closed` too
+        self.window.close()  # windowWillClose_ runs `closed` too.
         self.closed()
 
     def closed(self) -> None:
-        """Closed by any path, once: counts as Later."""
+        """Handle the window closing by any path, once. Closing counts as Later."""
         if self._closed:
             return
         self._closed = True
@@ -632,7 +636,7 @@ class OnboardingWindow:
         if self.flow.tick():
             self.redraw()
             if self.flow.at != at and not self.flow.finished:
-                self.front()  # the only focus taken without a click, after a grant the user just made
+                self.front()  # This is the only focus taken without a click, after a grant the user just made.
 
     def became_active(self) -> None:
         self.flow.became_active()
@@ -644,7 +648,7 @@ class OnboardingWindow:
         self.act("delivered", lambda: self.flow.apply(found))
 
     def act(self, where: str, work: Callable[[], object]) -> bool:
-        """Run `work` and redraw; an error is logged by its type only."""
+        """Run `work` and redraw. An error is logged by its type only."""
 
         def run() -> None:
             work()
@@ -653,8 +657,8 @@ class OnboardingWindow:
         return logs.guarded(f"onboarding.{where}", run)
 
     def redraw(self) -> None:
-        """Draw the flow: build a new screen, or update this one."""
-        if self._closed:  # closing redraws through act; closing again would re-enter windowWillClose_
+        """Draw the flow by building a new screen or updating the current one."""
+        if self._closed:  # Closing redraws through act, and closing again would re-enter windowWillClose_.
             return
         if self.flow.finished:
             self.close()
@@ -688,7 +692,7 @@ class OnboardingWindow:
             words = design.wrapping(design.label(step.text, wrapping=True))
             words.setAccessibilityElement_(False)
             row = design.horizontal([glyph, words], spacing=SPACE_S)
-            row.setAccessibilityElement_(True)  # one VoiceOver element per step
+            row.setAccessibilityElement_(True)  # Each step is one VoiceOver element.
             row.setAccessibilityRole_(AppKit.NSAccessibilityStaticTextRole)
             row.setAccessibilityLabel_(step.label(n))
             self.steps.append((row, glyph, words))

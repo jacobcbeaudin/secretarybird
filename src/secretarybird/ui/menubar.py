@@ -1,4 +1,7 @@
-"""The menu bar item: a template bird icon for the app's state, and a menu rebuilt on each open. Main thread only."""
+"""Show the menu bar item, a template bird icon for the app's state with a menu rebuilt on each open.
+
+Use this module only on the main thread.
+"""
 
 from __future__ import annotations
 
@@ -28,13 +31,14 @@ if TYPE_CHECKING:
 
 RECENT_COUNT = 5
 PREVIEW_CHARS = 40
-CHOICES = 8  # besides the status line
+CHOICES = 8  # Number of choices besides the status line.
 MINUTE_S = 60
 HOUR_S = 60 * MINUTE_S
 CLOCK_FORMAT = "%H:%M"  # "16:05"
 DAY_FORMAT = "%-d %b %H:%M"  # "24 Nov 16:05"
 OTHER_YEAR_FORMAT = "%-d %b %Y %H:%M"
-SUBTITLES = bool(AppKit.NSMenuItem.instancesRespondToSelector_(b"setSubtitle:"))  # macOS 14.4
+# NSMenuItem subtitles need macOS 14.4.
+SUBTITLES = bool(AppKit.NSMenuItem.instancesRespondToSelector_(b"setSubtitle:"))
 
 
 class Phase(StrEnum):
@@ -46,21 +50,24 @@ class Phase(StrEnum):
     LOADING = "loading"
     PAUSED = "paused"
     NOT_RUNNING = "not_running"
+    KEY_NOT_HEARD = "key_not_heard"
     SECURE_INPUT = "secure_input"
     NEEDS_ACCESSIBILITY = "needs_accessibility"
     NEEDS_MICROPHONE = "needs_microphone"
 
 
-IN_FLIGHT = frozenset({Phase.RECORDING, Phase.TRANSCRIBING})  # paste, copy and recent are disabled
-SET_UP = frozenset({Phase.NEEDS_ACCESSIBILITY, Phase.NEEDS_MICROPHONE})  # a grant is missing
-ATTENTION = frozenset({Phase.NOT_RUNNING, Phase.SECURE_INPUT, *SET_UP})  # attention icon, SIGNAL dot
+IN_FLIGHT = frozenset({Phase.RECORDING, Phase.TRANSCRIBING})  # Paste, copy and recent are disabled in these phases.
+SET_UP = frozenset({Phase.NEEDS_ACCESSIBILITY, Phase.NEEDS_MICROPHONE})  # A grant is missing in these phases.
+# Granting a permission does not fix these phases.
+STUCK = frozenset({Phase.NOT_RUNNING, Phase.KEY_NOT_HEARD, Phase.SECURE_INPUT})
+ATTENTION = frozenset({*STUCK, *SET_UP})  # These phases show the attention icon and the SIGNAL dot.
 
 
 @dataclass(frozen=True)
 class Status:
     phase: Phase = Phase.LOADING
-    key: str = "right_option"  # the key the running loop listens to
-    paused: bool = False  # whatever the phase shown
+    key: str = "right_option"  # The key the running loop listens to.
+    paused: bool = False  # Pause can be on whatever phase is shown.
 
 
 STATUS_WORDS = {
@@ -69,11 +76,12 @@ STATUS_WORDS = {
     Phase.LOADING: shell.Status.LOADING.value,
     Phase.PAUSED: shell.Status.PAUSED.value,
     Phase.NOT_RUNNING: "Not running. Open Secretarybird to see why.",
+    Phase.KEY_NOT_HEARD: shell.KEY_NOT_HEARD_LINE,
     Phase.SECURE_INPUT: "Secure input is on in another app: key shortcuts may not work, but holding the key should.",
     Phase.NEEDS_ACCESSIBILITY: "Accessibility is off: words are copied, not pasted",
     Phase.NEEDS_MICROPHONE: "Microphone is off: dictation cannot hear you",
 }
-TURN_ON = {  # opens Permissions
+TURN_ON = {  # Each of these items opens Permissions.
     Phase.NEEDS_ACCESSIBILITY: "Turn On Accessibility…",
     Phase.NEEDS_MICROPHONE: "Turn On Microphone…",
 }
@@ -98,8 +106,8 @@ def dot_for(phase: Phase) -> Dot:
 
 
 def clock_words(moment: datetime, now: datetime) -> str:
-    """On the clock: "10:42" today, "Yesterday 16:05", "24 Nov 16:05", "24 Nov 2025 16:05"."""
-    moment, now = moment.astimezone(), now.astimezone()  # a naive time is local
+    """Return the time as "10:42" today, "Yesterday 16:05", "24 Nov 16:05" or "24 Nov 2025 16:05"."""
+    moment, now = moment.astimezone(), now.astimezone()  # A naive time is local.
     if moment.date() == now.date():
         return moment.strftime(CLOCK_FORMAT)
     if moment.date() == now.date() - timedelta(days=1):
@@ -108,7 +116,7 @@ def clock_words(moment: datetime, now: datetime) -> str:
 
 
 def age_words(moment: datetime | None, now: datetime) -> str:
-    """Age: "Just now", "2 min ago", "3 h ago", then the clock; "" when unknown."""
+    """Return the age as "Just now", "2 min ago" or "3 h ago", then the clock time, or "" when unknown."""
     if moment is None:
         return ""
     seconds = (now.astimezone() - moment.astimezone()).total_seconds()
@@ -122,7 +130,7 @@ def age_words(moment: datetime | None, now: datetime) -> str:
 
 
 def preview(text: str) -> str:
-    """The text on one line, cut to PREVIEW_CHARS with an ellipsis."""
+    """Return the text on one line, cut to PREVIEW_CHARS with an ellipsis."""
     line = " ".join(text.split())
     return line if len(line) <= PREVIEW_CHARS else line[:PREVIEW_CHARS].rstrip() + ui_design.ELLIPSIS
 
@@ -132,12 +140,12 @@ def joined(*parts: str) -> str:
 
 
 def last_subtitle(entry: RecentEntry, now: datetime) -> str:
-    """Paste Last's and Copy Last's subtitle: "2 min ago, Notes, 23 words"."""
+    """Return the subtitle of Paste Last and Copy Last, such as "2 min ago, Notes, 23 words"."""
     return joined(age_words(entry.time, now), entry.app, ui_design.word_count(entry.words))
 
 
 class Choice(StrEnum):
-    """What a click does; `Click.value` names the dictation or device."""
+    """List what a click can do. `Click.value` names the dictation or device."""
 
     STATUS = "status"
     PASTE_LAST = "paste_last"
@@ -180,6 +188,7 @@ class Item:
 
 SEPARATOR = Item(separator=True)
 NO_DICTATION = "No dictation yet"
+NOT_READ = "Recent dictations could not be read"
 TITLES = {
     Choice.PASTE_LAST: "Paste Last Dictation",
     Choice.COPY_LAST: "Copy Last Dictation",
@@ -200,8 +209,8 @@ SYMBOLS = {
     Choice.OPEN: "macwindow",
     Choice.SETTINGS: "gearshape",
 }
-RESUME, RESUME_SYMBOL = "Resume Dictation", "play.circle"  # Pause while paused
-ASKS_FOR_MORE = frozenset({TITLES[Choice.SETTINGS], *TURN_ON.values()})  # the only titles with an ellipsis
+RESUME, RESUME_SYMBOL = "Resume Dictation", "play.circle"  # Pause shows this while paused.
+ASKS_FOR_MORE = frozenset({TITLES[Choice.SETTINGS], *TURN_ON.values()})  # These are the only titles with an ellipsis.
 DOT_SYMBOL = "circle.fill"
 NOT_CONNECTED = "(not connected)"
 DID_NOT_START = "(did not start)"
@@ -217,16 +226,18 @@ class Snapshot:
     previews: bool = True
     devices: tuple[Device, ...] = ()
     default_uid: str | None = None
-    microphone: str = ""  # chosen UID; "" is the system default
+    microphone: str = ""  # Chosen UID, where "" means the system default.
     microphone_name: str = ""
     failed: str = ""  # UID of a chosen input that did not start
     unavailable: frozenset[str] = frozenset()  # hot keys that did not register
+    unread: bool = False
 
 
 def build(snap: Snapshot, now: datetime) -> tuple[Item, ...]:
-    """The whole menu, in its fixed order."""
+    """Build the whole menu in its fixed order."""
     phase = snap.status.phase
-    runs = phase not in IN_FLIGHT and phase not in {Phase.NOT_RUNNING, Phase.LOADING}  # one asked then is dropped
+    # A request made while in flight, not running or loading would be dropped.
+    runs = phase not in IN_FLIGHT and phase not in {Phase.NOT_RUNNING, Phase.LOADING}
     last = snap.recent[0] if snap.recent else None
     paused = snap.status.paused
     status = Item(status_words(snap.status), enabled=False, symbol=DOT_SYMBOL, dot=dot_for(phase))
@@ -267,11 +278,15 @@ def _last_item(
         TITLES[choice],
         Click(choice),
         enabled=enabled and last is not None,
-        subtitle=NO_DICTATION if last is None else last_subtitle(last, now),
+        subtitle=nothing_words(snap) if last is None else last_subtitle(last, now),
         symbol=SYMBOLS[choice],
         key=shown_key,
         modifiers=chord.modifiers if shown_key else (),
     )
+
+
+def nothing_words(snap: Snapshot) -> str:
+    return NOT_READ if snap.unread else NO_DICTATION
 
 
 def _recent_items(snap: Snapshot, now: datetime, *, enabled: bool) -> tuple[Item, ...]:
@@ -285,7 +300,7 @@ def _recent_items(snap: Snapshot, now: datetime, *, enabled: bool) -> tuple[Item
             when = clock_words(entry.time, now) if entry.time is not None else ""
             items.append(Item(joined(when, entry.app, ui_design.word_count(entry.words)), click, enabled=enabled))
     if not items:
-        items.append(Item(NO_DICTATION, enabled=False))
+        items.append(Item(nothing_words(snap), enabled=False))
     return (*items, SEPARATOR, Item(TITLES[Choice.SHOW_HISTORY], Click(Choice.SHOW_HISTORY)))
 
 
@@ -303,29 +318,30 @@ def _microphone_items(snap: Snapshot) -> tuple[Item, ...]:
 
 
 def fallback() -> tuple[Item, ...]:
-    """The menu when building it failed: Open and Quit."""
+    """Return a menu with only Open and Quit, for when building the menu failed."""
     open_app = Item(TITLES[Choice.OPEN], Click(Choice.OPEN), symbol=SYMBOLS[Choice.OPEN])
     return (open_app, SEPARATOR, Item(TITLES[Choice.QUIT], Click(Choice.QUIT)))
 
 
 def choices(items: Sequence[Item]) -> list[str]:
-    """Titles of the top-level choices after the status group."""
+    """Return the titles of the top-level choices after the status group."""
     first = next(n for n, item in enumerate(items) if item.separator)
     return [item.title for item in items[first:] if not item.separator]
 
 
 @dataclass(frozen=True)
 class Sources:
-    """In-memory reads, each fast enough for the main thread."""
+    """Hold in-memory reads, each fast enough for the main thread."""
 
     status: Callable[[], Status]
     recent: Callable[[], Sequence[RecentEntry]]  # newest first
     previews: Callable[[], bool]
-    devices: Callable[[], Sequence[Device]]  # the cached list: a Core Audio read is too slow here
+    devices: Callable[[], Sequence[Device]]  # Returns the cached list, because a Core Audio read is too slow here.
     default_uid: Callable[[], str | None]
     microphone: Callable[[], tuple[str, str]]  # chosen UID and name
     failed: Callable[[], str]
     unavailable: Callable[[], frozenset[str]] = frozenset
+    unread: Callable[[], bool] = lambda: False
 
     def snapshot(self) -> Snapshot:
         uid, name = self.microphone()
@@ -339,35 +355,37 @@ class Sources:
             microphone_name=name,
             failed=self.failed(),
             unavailable=self.unavailable(),
+            unread=self.unread(),
         )
 
 
 @dataclass(frozen=True)
 class Actions:
-    post: Callable[[Request], None]  # queue a paste or copy request for the loop
-    frontmost: Callable[[], App | None]  # read at the click
+    post: Callable[[Request], None]  # Queues a paste or copy request for the loop.
+    frontmost: Callable[[], App | None]  # Read at the time of the click.
     pause: Callable[[bool], None]
-    choose_microphone: Callable[[str, str], None]  # UID and name; ("", "") for the system default
+    choose_microphone: Callable[[str, str], None]  # Takes UID and name, or ("", "") for the system default.
     open_app: Callable[[], None]
     open_settings: Callable[[], None]
     open_history: Callable[[], None]
-    set_up: Callable[[], None]  # opens Permissions
+    set_up: Callable[[], None]  # Opens Permissions.
     quit: Callable[[], None]
-    menu_open: Callable[[bool], None] = lambda _open: None  # the loop waits for the close before a paste
-    now: Callable[[], float] = time.monotonic  # the loop's clock, for a request's `t`
+    menu_open: Callable[[bool], None] = lambda _open: None  # The loop waits for the menu to close before a paste.
+    now: Callable[[], float] = time.monotonic  # The loop's clock, used for a request's `t`.
 
 
 def local_now() -> datetime:
     return datetime.now().astimezone()
 
 
-ICON_PT = 18.0  # square
+ICON_PT = 18.0  # The icon is square.
 GLYPH_HEIGHT_PT = 16.0
 STROKE_MIN_PT = 1.25
-PIXELS_PER_PT = 2  # the capsule snaps to the 2x grid
-CURVE_SAMPLES = 32  # per curve, for the bounds
-# packaging/icon/master.svg in its 240-unit tile (y down); a test reads them from the file
-LASHES = (  # quadratic curves: start, control, end
+PIXELS_PER_PT = 2  # The capsule snaps to the 2x grid.
+CURVE_SAMPLES = 32  # Samples per curve, used to find the bounds.
+# These shapes come from packaging/icon/master.svg in its 240-unit tile, with y pointing down.
+# A test reads them from the file.
+LASHES = (  # Quadratic curves, each given as start, control and end.
     ((93.0, 82.0), (70.0, 70.0), (64.0, 50.0)),
     ((112.0, 66.0), (102.0, 46.0), (108.0, 30.0)),
     ((136.0, 66.0), (142.0, 44.0), (158.0, 34.0)),
@@ -381,10 +399,10 @@ STAND = ((70.0, 146.0), (70.0, 200.0), (178.0, 200.0), (178.0, 146.0))  # cubic 
 STEM = ((124.0, 194.0), (124.0, 210.0))
 BASE = ((104.0, 212.0), (144.0, 212.0))
 STAND_WIDTH = 10.0
-# variant marks, in points in the 18 pt square (y down), clear of the stand
+# Variant marks, in points in the 18 pt square with y pointing down, placed clear of the stand.
 SLASH = ((3.0, 1.5), (15.0, 8.5))
 SLASH_PT = 1.5
-KNOCKOUT_PT = 1.0  # clear gap around a mark
+KNOCKOUT_PT = 1.0  # Clear gap around a mark.
 DOT_CENTRE = (14.75, 3.25)
 DOT_RADIUS_PT = 2.5
 
@@ -403,12 +421,12 @@ ICON_WORDS = {
 
 
 def icon_for(phase: Phase) -> Icon:
-    """The icon for a phase; Loading is the bird, dimmed."""
+    """Return the icon for a phase. Loading shows the bird, dimmed."""
     if phase is Phase.PAUSED:
         return Icon.PAUSED
     if phase in ATTENTION:
         return Icon.ATTENTION
-    return Icon.BIRD  # the pill shows recording; the menu bar icon stays calm
+    return Icon.BIRD  # The pill shows recording, so the menu bar icon stays calm.
 
 
 def dimmed(phase: Phase) -> bool:
@@ -433,7 +451,7 @@ def _cubic(points: tuple[tuple[float, float], ...], t: float) -> tuple[float, fl
 
 
 def stand_bounds() -> tuple[float, float, float, float]:
-    """The stand's bounds in tile units, round caps included."""
+    """Return the stand's bounds in tile units, including the round caps."""
     half = STAND_WIDTH / 2
     points = [_cubic(STAND, step / CURVE_SAMPLES) for step in range(CURVE_SAMPLES + 1)] + [*STEM, *BASE]
     xs = [x + d for x, _ in points for d in (-half, half)]
@@ -442,7 +460,7 @@ def stand_bounds() -> tuple[float, float, float, float]:
 
 
 def glyph_bounds() -> tuple[float, float, float, float]:
-    """The logo's bounds in tile units, round caps included: min x, min y, max x, max y."""
+    """Return the logo's bounds in tile units as min x, min y, max x, max y, including the round caps."""
     half = LASH_WIDTH / 2
     xs: list[float] = []
     ys: list[float] = []
@@ -460,7 +478,7 @@ def glyph_bounds() -> tuple[float, float, float, float]:
 
 @dataclass(frozen=True)
 class Placement:
-    """Tile units to icon points: `point = offset + scale * unit`."""
+    """Convert tile units to icon points with `point = offset + scale * unit`."""
 
     scale: float
     offset: tuple[float, float]
@@ -498,7 +516,8 @@ def stand_width_pt(place: Placement) -> float:
 def _draw_bird(place: Placement) -> None:
     lashes = AppKit.NSBezierPath.bezierPath()
     for start, control, end in LASHES:
-        # quadratic to cubic: each control point two thirds of the way to the quadratic's
+        # Convert the quadratic curve to a cubic one. Each cubic control point lies two thirds of the way
+        # to the quadratic's control point.
         first = tuple(s + 2 / 3 * (c - s) for s, c in zip(start, control, strict=True))
         second = tuple(e + 2 / 3 * (c - e) for e, c in zip(end, control, strict=True))
         lashes.moveToPoint_(place.at(*start))
@@ -507,7 +526,7 @@ def _draw_bird(place: Placement) -> None:
     lashes.setLineCapStyle_(AppKit.NSLineCapStyleRound)
     lashes.stroke()
     x, y, w, h = capsule_rect(place)
-    radius = w / 2  # from the snapped width, so it stays a capsule
+    radius = w / 2  # Use the snapped width so the shape stays a capsule.
     AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(((x, y), (w, h)), radius, radius).fill()
     beak = AppKit.NSBezierPath.bezierPath()
     beak.moveToPoint_(place.at(*BEAK[0]))
@@ -564,7 +583,7 @@ def _draw_mark(icon: Icon) -> None:
 
 
 def icon_image(icon: Icon) -> Any:
-    """The icon as a template NSImage, drawn at the screen's scale."""
+    """Return the icon as a template NSImage, drawn at the screen's scale."""
     place = placement()
 
     def draw(_rect: Any) -> bool:
@@ -574,7 +593,7 @@ def icon_image(icon: Icon) -> Any:
         return True
 
     image = AppKit.NSImage.imageWithSize_flipped_drawingHandler_((ICON_PT, ICON_PT), True, draw)
-    image.setTemplate_(True)  # macOS colours it for the bar
+    image.setTemplate_(True)  # macOS colours a template image for the bar.
     image.setAccessibilityDescription_(ICON_WORDS[icon])
     return image
 
@@ -595,7 +614,7 @@ def dot_color(dot: Dot) -> Any:
 
 
 class SBMenuBarTarget(AppKit.NSObject):
-    """The menu's delegate and item target; forwards to MenuBarMenu."""
+    """Act as the menu's delegate and item target, and forward each call to MenuBarMenu."""
 
     owner: MenuBarMenu
 
@@ -613,14 +632,14 @@ class SBMenuBarTarget(AppKit.NSObject):
 
 
 class MenuBarMenu:
-    """The menu, built from `Sources` on each open; clicks go to `Actions`."""
+    """Build the menu from `Sources` on each open, and send clicks to `Actions`."""
 
     def __init__(self, sources: Sources, actions: Actions, clock: Callable[[], datetime] = local_now) -> None:
         self.sources, self.actions, self.clock = sources, actions, clock
         self.target = SBMenuBarTarget.alloc().init()
         self.target.owner = self
         self.menu = AppKit.NSMenu.alloc().initWithTitle_(ui_design.APP_NAME)
-        self.menu.setAutoenablesItems_(False)  # the model sets enabled
+        self.menu.setAutoenablesItems_(False)  # Each item's enabled state comes from the model.
         self.menu.setDelegate_(self.target)
         self.items: tuple[Item, ...] = ()
         self.snapshot = Snapshot()
@@ -630,7 +649,7 @@ class MenuBarMenu:
         return logs.guarded(where, work)
 
     def rebuild(self) -> None:
-        """Rebuild every item; on an error leave Open and Quit."""
+        """Rebuild every item, or leave only Open and Quit if that fails."""
 
         def read() -> None:
             self.snapshot = self.sources.snapshot()
@@ -725,11 +744,11 @@ class MenuBarMenu:
         name = "" if not uid else device.name if device is not None else snap.microphone_name
         self.actions.choose_microphone(uid, name)
         kind = device.kind if device is not None else DeviceKind.OTHER
-        log.info("ui.microphone_chosen", kind=kind.value, default=not uid)  # never the device name
+        log.info("ui.microphone_chosen", kind=kind.value, default=not uid)  # Never log the device name.
 
 
 class MenuBar:
-    """The status item, with the phase's icon and the menu; `autosave_name` keeps its position."""
+    """Show the status item with the phase's icon and the menu. `autosave_name` keeps its position."""
 
     def __init__(self, menu: MenuBarMenu, autosave_name: str | None = None) -> None:
         self.menu = menu

@@ -98,9 +98,9 @@ def test_corrections_apply_only_where_the_heard_words_still_are() -> None:
         [
             fix(4, 13, "former IM", "400 IM"),
             fix(22, 35, "decode greedy", "decode_greedy"),
-            fix(0, 3, "a", "A"),  # other words there now
-            fix(30, 99, "x", "y"),  # past the end
-            fix(4, 10, "former", "Former"),  # overlaps the first
+            fix(0, 3, "a", "A"),  # Other words are there now.
+            fix(30, 99, "x", "y"),  # This is past the end.
+            fix(4, 10, "former", "Former"),  # This overlaps the first.
         ],
     )
     assert fixed.text == "the 400 IM fix for decode_greedy"
@@ -114,11 +114,11 @@ def test_the_dictionarys_changes_come_first_and_a_correction_over_one_is_skipped
     changes = [{"start": 9, "end": 18, "heard": "former IM", "written": "400 IM", "tier": 2}, {"start": 0}]
     reader = kept(tmp_path, [record("a", text, changes=changes)], (fix(9, 15, "former", "Former"),))
     (made,) = reader.dictations().items
-    assert made.text == text  # the model's text, which offsets hold into
-    assert made.changes == (fix(9, 18, "former IM", "400 IM", "a"),)  # one of another shape is left out
+    assert made.text == text  # The model's text, which the offsets point into.
+    assert made.changes == (fix(9, 18, "former IM", "400 IM", "a"),)  # A change of another shape is left out.
     shown = history.fixed(made, reader.corrections().items)
     assert (shown.text, shown.skipped) == ("ship the 400 IM fix in the read me", 1)
-    assert history.recent_entry(made).text == "ship the 400 IM fix in the read me"  # Paste last pastes what was pasted
+    assert history.recent_entry(made).text == "ship the 400 IM fix in the read me"  # Paste last pastes what was pasted.
 
 
 def test_corrections_are_read_and_grouped_by_dictation(tmp_path: Path) -> None:
@@ -147,7 +147,7 @@ def test_days_are_grouped_newest_first_on_the_local_clock(monkeypatch: pytest.Mo
     try:
         today = date(2026, 11, 27)
         items = [
-            dictation("late-yesterday", "x", when=datetime(2026, 11, 27, 7, 30, tzinfo=UTC)),  # 23:30 local
+            dictation("late-yesterday", "x", when=datetime(2026, 11, 27, 7, 30, tzinfo=UTC)),  # 23:30 local time.
             dictation("today", "x", when=datetime(2026, 11, 27, 10, 42, tzinfo=PACIFIC)),
             dictation("undated", "x"),
             dictation("tuesday", "x", when=datetime(2026, 11, 25, 9, 0, tzinfo=PACIFIC)),
@@ -180,7 +180,7 @@ def test_the_recent_store_keeps_the_newest_with_text_and_their_fixed_words(tmp_p
         "Slack",
         datetime(2026, 11, 27, 10, 42, tzinfo=PACIFIC),
     )
-    recent.add(history.recent_entry(dictation("new", "")))  # no text: not kept
+    recent.add(history.recent_entry(dictation("new", "")))  # An entry with no text is not kept.
     recent.add(history.recent_entry(dictation("new", "the newest")))
     assert [e.id for e in recent.newest(2)] == ["new", "6"]
     recent.correct("new", history.recent_entry(dictation("new", "the newest one")))
@@ -258,8 +258,8 @@ def test_a_dictation_is_made_from_the_loops_own_record() -> None:
 
 
 def test_no_module_writes_a_flac_npy_or_jsonl_file() -> None:
-    """No plaintext on disk: audio and records live only in the encrypted history."""
-    bundled = {"librispeech-1089-134686-0014.flac"}  # the check's clip
+    """Check that no plaintext reaches disk, because audio and records live only in the encrypted history."""
+    bundled = {"librispeech-1089-134686-0014.flac"}  # The check's clip.
     for name, source in support.sources().items():
         nodes = ast.walk(ast.parse(source))
         strings = {n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)} - bundled

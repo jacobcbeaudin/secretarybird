@@ -1,4 +1,4 @@
-"""Touch ID or the login password (LAPolicyDeviceOwnerAuthentication) before the recovery key is shown again."""
+"""Ask for Touch ID or the login password (LAPolicyDeviceOwnerAuthentication) before showing the recovery key again."""
 
 from __future__ import annotations
 
@@ -18,12 +18,15 @@ class Asked(StrEnum):
 
 
 def ask(reason: str, answer: Callable[[Asked], None], on_main: Callable[[Callable[[], None]], None]) -> None:
-    """Show the sheet; `answer` is called once, on the main thread. Main thread only."""
+    """Show the authentication sheet and call `answer` once, on the main thread.
+
+    Call this only from the main thread.
+    """
     context = LocalAuthentication.LAContext.alloc().init()
     policy = LocalAuthentication.LAPolicyDeviceOwnerAuthentication
     can, _error = context.canEvaluatePolicy_error_(policy, None)
     if not can:
-        answer(Asked.UNAVAILABLE)  # no login password: the caller falls back to a plain alert
+        answer(Asked.UNAVAILABLE)  # The user has no login password, so the caller falls back to a plain alert.
         return
 
     def replied(passed: bool, _error: object) -> None:

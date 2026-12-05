@@ -1,4 +1,4 @@
-"""Every line the program writes: console lines in the terminal, JSON lines in the app's log."""
+"""Write every log line: console lines in the terminal and JSON lines in the app's log."""
 
 from __future__ import annotations
 
@@ -22,24 +22,25 @@ if TYPE_CHECKING:
 
     from structlog.typing import FilteringBoundLogger, Processor
 
-LOG_LEVEL = logging.INFO  # `debug` is not used
-LIBRARY_LEVEL = logging.WARNING  # app mode
-SCRUB_MIN_CHARS = 4  # so a dictated "ok" does not blank common words
+LOG_LEVEL = logging.INFO  # Nothing logs at `debug`.
+LIBRARY_LEVEL = logging.WARNING  # This level applies in app mode.
+SCRUB_MIN_CHARS = 4  # Shorter texts are not scrubbed, so a dictated "ok" does not blank common words.
 SCRUBBED = "<text>"
 WRITE_ERRORS = "backslashreplace"
 DEFAULT_ENCODING = "utf-8"
 TEXT_INDENT = "  "
 MAIN_THREAD = "main"
-HIDDEN = frozenset({"event", "level", "timestamp", "exception"})  # fields a plain line leaves out
+HIDDEN = frozenset({"event", "level", "timestamp", "exception"})  # A plain line leaves these fields out.
 
 log: FilteringBoundLogger = structlog.get_logger()
 
 
 class Scrub:
-    """The dictated texts in flight, blanked in every line: the log never holds dictated text."""
+    """Blank the dictated texts in flight in every line, so the log never holds dictated text."""
 
     def __init__(self) -> None:
-        self.texts: tuple[str, ...] = ()  # not a contextvar, which merge_contextvars would write into each line
+        # This is not a contextvar because merge_contextvars would write it into each line.
+        self.texts: tuple[str, ...] = ()
 
     def __call__(self, line: str) -> str:
         forms = {
@@ -48,7 +49,8 @@ class Scrub:
             if len(text) >= SCRUB_MIN_CHARS
             for form in (text, json.dumps(text)[1:-1], json.dumps(text, ensure_ascii=False)[1:-1], repr(text)[1:-1])
         }
-        for form in sorted(forms, key=len, reverse=True):  # longest first: one text may hold another
+        # Replace the longest first, because one text may contain another.
+        for form in sorted(forms, key=len, reverse=True):
             line = line.replace(form, SCRUBBED)
         return line
 
@@ -57,22 +59,25 @@ scrub = Scrub()
 
 
 class Lines:
-    """structlog's logger: each line scrubbed, in one write under one lock. `sys.stdout` is read at each write."""
+    """Act as structlog's logger, writing each scrubbed line in one write under one lock.
+
+    `sys.stdout` is looked up again at each write.
+    """
 
     def __init__(self) -> None:
         self.mode = Mode.TERMINAL
         self._lock = threading.Lock()
 
     def msg(self, line: str) -> None:
-        if not line:  # QUIET
+        if not line:  # A QUIET line is not written.
             return
-        with suppress(Exception):  # never raise: logging runs in finally blocks and on watchdogs
+        with suppress(Exception):  # Never raise, because logging runs in finally blocks and on watchdogs.
             self._write(scrub(line))
 
     debug = info = warning = warn = error = critical = exception = fatal = failure = log = msg
 
     def show_text(self, text: str) -> None:
-        """The text of a dictation that was not pasted, unscrubbed, under its line. Terminal only."""
+        """Write the unscrubbed text of a dictation that was not pasted under its line, in the terminal only."""
         if self.mode is Mode.APP:
             return
         with suppress(Exception):
@@ -99,11 +104,11 @@ TIMINGS = (
     ("transcription", "model"),
     ("release_to_text", "text"),
     ("release_to_paste", "paste"),
-)  # (field, short name), in path order
+)  # Each pair is (field, short name), in the order the dictation passes through them.
 
 
 def dictation_line(event: MutableMapping[str, Any]) -> str:
-    """One dictation's line: its outcome and why, then its timings."""
+    """Return a dictation's line, with its outcome and reason followed by its timings."""
     outcome, reason = str(event["outcome"]), str(event.get("reason") or "")
     head = f"{outcome}: {reason}" if reason else outcome
     if outcome == "copied":
@@ -138,13 +143,13 @@ PRESS_DROPPED = {
     "paused": "ignored a press while paused: resume from the menu bar",
     "loading": "ignored a press while the model loads: try again in a moment",
     "recovery": "ignored a press while the recovery key is shown: save it first, or close the window",
-}  # by loop.Why
+}  # The keys are `loop.Why` values.
 
-QUIET = ""  # a console line that is not written
+QUIET = ""  # The writer skips an empty console line.
 
 
 def restored_line(event: MutableMapping[str, Any]) -> str:
-    """A clipboard restore's line; QUIET when it was restored."""
+    """Return a clipboard restore's line, or QUIET when the clipboard was restored."""
     result = event["result"]
     if result == "changed":
         return "the clipboard changed after the paste, so the new contents are kept"
@@ -152,7 +157,12 @@ def restored_line(event: MutableMapping[str, Any]) -> str:
         return f"the clipboard was left as it is (its state could not be read: {event['error_type']})"
     if result == "failed":
         return f"the earlier clipboard could not be put back ({event['error_type']}); the text is left on it"
-    return QUIET
+    return QUIET  # The clipboard was restored, or it was emptied and `clipboard.left_empty` reports that.
+
+
+def left_empty_line(event: MutableMapping[str, Any]) -> str:
+    second = f", then {event['second_error_type']}" if event.get("second_error_type") else ""
+    return f"the clipboard is left empty: the {event['after']} failed ({event['error_type']}{second})"
 
 
 REQUEST_OUTCOMES = {
@@ -166,7 +176,7 @@ REQUEST_OUTCOMES = {
 
 
 def request_line(what: str, event: MutableMapping[str, Any]) -> str:
-    """A Paste last, Copy last or Recent request's line."""
+    """Return the line for a Paste last, Copy last or Recent request."""
     outcome = REQUEST_OUTCOMES.get(event["outcome"], event["outcome"])
     why = f" ({event['copied_why']})" if event.get("copied_why") else ""
     return f"{what}: {outcome}{why}"
@@ -184,6 +194,19 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
     "press.dropped": lambda e: PRESS_DROPPED.get(e["why"], f"ignored a press ({e['why']})"),
     "press.ignored_settings": lambda _e: "ignored a press made in Secretarybird's own Settings page",
     "clipboard.restored": restored_line,
+    "clipboard.left_empty": left_empty_line,
+    "clipboard.busy": lambda e: (
+        f"the clipboard was not given back: a clipboard call was still running after {e['waited_s']:g} s"
+    ),
+    "clipboard.count_failed": lambda e: (
+        f"the clipboard's change count could not be read ({e['error_type']}); it is saved afresh"
+    ),
+    "clipboard.access_failed": lambda e: (
+        f"the clipboard's access setting could not be read ({e['error_type']}); it is read as allowed"
+    ),
+    "paste.layout_unread": lambda e: (
+        f"the keyboard layout could not be read ({e['error_type']}); the paste uses the US position of V"
+    ),
     "microphone.refreshed": lambda e: (
         f"the input devices changed: PortAudio restarted in {e['portaudio_refresh_ms']:.0f} ms"
     ),
@@ -209,11 +232,7 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
     "dbkey.shown": lambda e: f"show the recovery key: {e['result']}",
     "dbkey.promoted": lambda _e: "the history's new key, left by a rotation, is now the key in the Keychain",
     "dbkey.pending_clear_failed": lambda e: f"a rotation's leftover key could not be deleted ({e['error_type']})",
-    "dbkey.rotated": lambda e: (
-        f"the history was re-encrypted under a new encryption key: {e['mb']:.1f} MB in {e['rekey_ms']:.0f} ms, "
-        f"checked in {e['check_ms']:.0f} ms"
-    ),
-    "dbkey.rotate_failed": lambda e: f"the encryption key was not changed: {e['step']} failed ({e['error_type']})",
+    "dbkey.start_failed": lambda e: f"the history could not be opened: an error in the app ({e['error_type']})",
     "history.set_aside": lambda e: f"the history's {e['files']} files were set aside, not deleted: it starts empty",
     "dbkey.restored": lambda e: (
         f"recovery key: {e['result']}" + (f" ({e['error_type']})" if e.get("error_type") else "")
@@ -245,7 +264,14 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
         if e["granted"]
         else "microphone: not allowed; System Settings > Privacy & Security > Microphone turns it on"
     ),
-    "tap.refused": lambda _e: "the key tap did not start again after a wake or a user switch: check Input Monitoring",
+    "tap.refused": lambda e: (
+        f"the key tap did not start again after a wake or a user switch; trying again in {e['retry_s']:.0f} s"
+    ),
+    "tap.lost": lambda e: (
+        f"the key tap did not start after {e['attempts']} tries: the key is not heard until the next wake; "
+        "check Input Monitoring"
+    ),
+    "tap.rebuilt": lambda _e: "the key tap started again: the key is heard",
     "app.error": lambda e: f"an error in the app ({e['where']}); it goes on",
     "ui.error": lambda e: f"an error in a window ({e['where']}: {e['error_type']}); it goes on",
     "ui.history_fix": lambda e: (
@@ -285,7 +311,10 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
 
 
 def shown(value: object) -> str:
-    """A value in a plain line: scalars and their lists and dicts as they are; else its type name."""
+    """Show a value in a plain line.
+
+    Scalars, and lists and dicts of them, are shown as they are. Anything else is shown by its type name.
+    """
     if isinstance(value, str | int | float | bool | type(None)):
         return str(value)
     if isinstance(value, list | tuple):
@@ -296,7 +325,7 @@ def shown(value: object) -> str:
 
 
 def plain(event: MutableMapping[str, Any]) -> str:
-    """`event key=value ...`, for an event without a line. Never calls repr."""
+    """Render an event that has no line as `event key=value ...`, without ever calling repr."""
     try:
         words = [shown(event.get("event")), *(f"{key}={shown(v)}" for key, v in event.items() if key not in HIDDEN)]
         return " ".join(words)
@@ -305,7 +334,7 @@ def plain(event: MutableMapping[str, Any]) -> str:
 
 
 def console(event: str, **fields: object) -> str:
-    """An event's console line, for a caller that also shows it elsewhere."""
+    """Return an event's console line, for a caller that also shows it elsewhere."""
     try:
         return LINES[event](dict(fields, event=event))
     except Exception:
@@ -313,10 +342,10 @@ def console(event: str, **fields: object) -> str:
 
 
 def human(_logger: object, _method: str, event: MutableMapping[str, Any]) -> str:
-    """The terminal's renderer: the event's line, then the exception's text."""
+    """Render an event for the terminal as its line followed by the exception's text."""
     try:
         line = LINES[event["event"]](event) if event.get("event") in LINES else plain(event)
-    except Exception:  # a missing or wrong-typed field
+    except Exception:  # A field is missing or has the wrong type.
         line = plain(event)
     exception = event.get("exception")
     if isinstance(exception, str) and exception:
@@ -325,7 +354,7 @@ def human(_logger: object, _method: str, event: MutableMapping[str, Any]) -> str
 
 
 def type_name(value: object) -> str:
-    """JSON's fallback: never the repr."""
+    """Serve as JSON's fallback for other values, returning the type name and never the repr."""
     return type(value).__name__
 
 
@@ -335,7 +364,7 @@ JSON = JSONRenderer(default=type_name)
 def json_line(logger: object, method: str, event: MutableMapping[str, Any]) -> str:
     try:
         return str(JSON(logger, method, event))
-    except Exception as error:  # a key JSON cannot take
+    except Exception as error:  # The event has a key that JSON cannot encode.
         return json.dumps(
             {key: shown(event.get(key)) for key in ("event", "level", "timestamp")} | {"render_error": type_name(error)}
         )
@@ -357,12 +386,15 @@ def never_raises(step: Processor) -> Processor:
 
 
 def crashed(kind: type[BaseException], error: BaseException, trace: TracebackType | None) -> None:
-    """sys.excepthook."""
+    """Log an uncaught exception on the main thread. This is installed as `sys.excepthook`."""
     log.error("crash", thread=MAIN_THREAD, exc_info=(kind, error, trace))
 
 
 def crashed_thread(args: threading.ExceptHookArgs) -> None:
-    """threading.excepthook; SystemExit stays quiet, as in Python's own."""
+    """Log an uncaught exception on another thread. This is installed as `threading.excepthook`.
+
+    SystemExit is not logged, as in Python's own hook.
+    """
     if args.exc_type is SystemExit:
         return
     name = args.thread.name if args.thread is not None else "unknown"
@@ -370,7 +402,7 @@ def crashed_thread(args: threading.ExceptHookArgs) -> None:
 
 
 class Forward(logging.Handler):
-    """App mode: standard-library log records as `library.log` events."""
+    """Forward standard-library log records as `library.log` events in app mode."""
 
     @override
     def emit(self, record: logging.LogRecord) -> None:
@@ -382,7 +414,7 @@ FORWARD = Forward()
 
 
 def library_output(mode: Mode) -> None:
-    """App mode: library logging and warnings go to the log; terminal mode: raw on stderr."""
+    """Route library logging and warnings to the log in app mode, and leave them raw on stderr in terminal mode."""
     root = logging.getLogger()
     root.removeHandler(FORWARD)
     if mode is Mode.APP:
@@ -392,17 +424,35 @@ def library_output(mode: Mode) -> None:
 
 
 def without_messages(_logger: Any, _method: str, event: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
-    """App mode: drop each exception's message and notes, which could quote text; keep type and frames."""
-    for stack in event.get("exception") or ():
-        if isinstance(stack, dict):
-            stack["exc_value"], stack["exc_notes"] = "", []
+    """Drop each exception's message and notes in app mode, because they could quote text.
+
+    The type and frames are kept.
+    """
+    _blank(event.get("exception"))
     return event
+
+
+def _blank(stacks: object) -> None:
+    """Blank the messages in a list of stacks, and in the members of each exception group among them."""
+    if not isinstance(stacks, list):
+        return
+    for stack in stacks:
+        if not isinstance(stack, dict):
+            continue
+        stack["exc_value"], stack["exc_notes"] = "", []
+        # A syntax error carries the line that failed to parse, which could be text given to a parser.
+        if isinstance(syntax := stack.get("syntax_error"), dict):
+            syntax["line"], syntax["msg"] = "", ""
+        # Each member of an exception group is its own list of stacks.
+        for member in stack.get("exceptions") or ():
+            _blank(member)
 
 
 def configure(mode: Mode) -> None:
     WRITER.mode = mode
     if mode is Mode.APP:
-        exceptions = ExceptionRenderer(ExceptionDictTransformer(show_locals=False, use_rich=False))  # no locals
+        # Locals are left out because they could hold dictated text.
+        exceptions = ExceptionRenderer(ExceptionDictTransformer(show_locals=False, use_rich=False))
         render: Processor = json_line
         scrubs: list[Processor] = [never_raises(without_messages)]
     else:
@@ -418,27 +468,30 @@ def configure(mode: Mode) -> None:
         ],
         wrapper_class=structlog.make_filtering_bound_logger(LOG_LEVEL),
         logger_factory=lambda *_args: WRITER,
-        cache_logger_on_first_use=False,  # so a test can configure again
+        cache_logger_on_first_use=False,  # Caching stays off so that a test can configure again.
     )
     sys.excepthook = crashed
     threading.excepthook = crashed_thread
     library_output(mode)
 
 
-# at import: structlog's default renderer would write a traceback's locals
+# Configure at import, because structlog's default renderer would write a traceback's locals.
 configure(Mode.TERMINAL)
 
 
 def report_error(where: str, error: BaseException) -> None:
-    """Log a view's caught error by its type only: not `log.exception`, whose message could quote text."""
+    """Log a view's caught error by its type only.
+
+    This avoids `log.exception`, whose message could quote text.
+    """
     log.error("ui.error", where=where, error_type=type(error).__name__)
 
 
 def guarded(where: str, work: Callable[[], object]) -> bool:
-    """Run `work`, reporting an error instead of letting it reach AppKit; whether it succeeded."""
+    """Run `work` and report an error instead of letting it reach AppKit. Return whether it succeeded."""
     try:
         work()
-    except Exception as error:  # a view must outlive a failed callback
+    except Exception as error:  # A view must outlive a failed callback.
         report_error(where, error)
         return False
     return True

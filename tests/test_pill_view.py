@@ -15,8 +15,8 @@ import Quartz
 
 from secretarybird.indicator import Guarded, Mark, State
 from secretarybird.macos.runloop import use_accessory_policy
+from secretarybird.pill import cards, view
 from secretarybird.pill import shape as pill_logic
-from secretarybird.pill import view
 from secretarybird.pill.shape import HOVER_SIZE, SIZES, SLOW_SIZE, Display, Size
 from secretarybird.pill.view import (
     GLASS,
@@ -43,9 +43,9 @@ if TYPE_CHECKING:
     from secretarybird.pill.hover import Point, Screen
 
 
-WINDOW_LIMIT_S = 2.0  # the window server shows a new frame within this
-SCALE = 2  # pixels per point, as on a Retina display
-MAIN_BUDGET_MS = 8  # no UI callback on the main thread runs longer
+WINDOW_LIMIT_S = 2.0  # The window server shows a new frame within this time.
+SCALE = 2  # Pixels per point, as on a Retina display.
+MAIN_BUDGET_MS = 8  # No UI callback on the main thread may run longer than this.
 CANVAS: Size = (160.0, 60.0)
 HEIGHTS = [0.2, 0.55, 0.95, 0.5, 0.85, 0.35, 0.7, 0.45, 0.2, 0.1]
 LOOKS = {
@@ -84,12 +84,14 @@ def test_each_state_draws_a_pill_of_its_size_at_the_bottom_centre(name: str) -> 
         png = rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, {})
         png.writeToFile_atomically_(str(Path(folder) / f"{name}@{SCALE}x.png"), True)
     w, h = look.size
-    row = round((CANVAS[1] - PILL_BOTTOM_PT - h / 2) * SCALE)  # the pill's middle; image rows run downward
+    # The pill's middle row. Image rows run downward.
+    row = round((CANVAS[1] - PILL_BOTTOM_PT - h / 2) * SCALE)
     column = round(CANVAS[0] / 2 * SCALE)
     solid_x = [x for x in range(rep.pixelsWide()) if rep.colorAtX_y_(x, row).alphaComponent() > 0.5]
     solid_y = [y for y in range(rep.pixelsHigh()) if rep.colorAtX_y_(column, y).alphaComponent() > 0.5]
     assert (max(solid_x) - min(solid_x) + 1) / SCALE == pytest.approx(w, abs=1)
-    assert (max(solid_y) - min(solid_y) + 1) / SCALE == pytest.approx(h, abs=1)  # the shadow is fainter than this
+    # The shadow is fainter than the solid threshold, so it does not add to the height.
+    assert (max(solid_y) - min(solid_y) + 1) / SCALE == pytest.approx(h, abs=1)
     assert (min(solid_x) + max(solid_x) + 1) / 2 / SCALE == pytest.approx(CANVAS[0] / 2, abs=0.5)
     assert CANVAS[1] - (max(solid_y) + 1) / SCALE == pytest.approx(PILL_BOTTOM_PT, abs=1)
 
@@ -119,7 +121,7 @@ def test_transcribing_differs_from_recording_at_zero_level() -> None:
 
 
 def test_the_starting_form_differs_from_transcribing_and_from_recording_at_zero_level() -> None:
-    """Dim round dots, orange bars and the collapsed row."""
+    """Starting draws dim round dots, recording draws orange bars, and transcribing draws the collapsed row."""
     zero = [0.0] * 10
     starting = render(LOOKS["starting"])
     recording = render(Look(State.RECORDING, hover=False, size=SIZES[State.RECORDING], heights=zero))
@@ -131,15 +133,16 @@ def test_the_ring_is_drawn_whole_inside_the_grown_pill_only_above_zero_opacity()
     without = render(Look(State.TRANSCRIBING, hover=False, size=SLOW_SIZE, heights=HEIGHTS, ring=0.0))
     with_ring = render(LOOKS["slow"])
     columns = changed_columns(without, with_ring)
-    assert columns  # the ring is there
+    assert columns  # The ring is there.
     right_edge = (CANVAS[0] + SLOW_SIZE[0]) / 2 * SCALE
-    assert max(columns) < right_edge - 4 * SCALE  # inside the pill with room to spare: never cut off by its edge
+    # The ring is inside the pill with room to spare, so the pill's edge never cuts it off.
+    assert max(columns) < right_edge - 4 * SCALE
 
 
-# resting pill contrast, WCAG 2, from rendered pixels
+# The tests below measure the resting pill's WCAG 2 contrast from rendered pixels.
 
-GREYS = range(0, 256, 5)  # the backdrop ramp, #000000 to #FFFFFF
-RIM_MIN = 3.0  # WCAG 2.2 SC 1.4.11, non-text contrast
+GREYS = range(0, 256, 5)  # The backdrop ramp, from #000000 to #FFFFFF.
+RIM_MIN = 3.0  # WCAG 2.2 SC 1.4.11, non-text contrast.
 DISPLAYS = {
     "plain": Display(),
     "increase-contrast": Display(increase_contrast=True),
@@ -149,7 +152,7 @@ DISPLAYS = {
 
 
 def luminance(rgb: tuple[int, int, int]) -> float:
-    """WCAG 2 relative luminance of an 8-bit sRGB colour."""
+    """Return the WCAG 2 relative luminance of an 8-bit sRGB colour."""
     lin = [c / 255 / 12.92 if c / 255 <= 0.04045 else math.pow((c / 255 + 0.055) / 1.055, 2.4) for c in rgb]
     return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
 
@@ -160,7 +163,7 @@ def contrast(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
 
 
 def resting_over(grey: int, shown: Display) -> dict[str, tuple[int, int, int]]:
-    """The resting pill over an opaque grey: its backdrop, hairline, edge and fill pixels."""
+    """Draw the resting pill over an opaque grey and return its backdrop, hairline, edge and fill pixels."""
     w, h = int(CANVAS[0] * SCALE), int(CANVAS[1] * SCALE)
     srgb = Quartz.CGColorSpaceCreateWithName(Quartz.kCGColorSpaceSRGB)
     context = Quartz.CGBitmapContextCreate(None, w, h, 8, w * 4, srgb, Quartz.kCGImageAlphaPremultipliedLast)
@@ -179,16 +182,17 @@ def resting_over(grey: int, shown: Display) -> dict[str, tuple[int, int, int]]:
     data = bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image)))
 
     def at(row: int) -> tuple[int, int, int]:
-        i = row * w * 4 + w // 2 * 4  # the centre column; rows run down from the top
+        i = row * w * 4 + w // 2 * 4  # Read the centre column. Rows run down from the top.
         return data[i], data[i + 1], data[i + 2]
 
-    top = round((CANVAS[1] - PILL_BOTTOM_PT - SIZES[State.REST][1]) * SCALE)  # the pill's top pixel row
+    # The pill's top pixel row.
+    top = round((CANVAS[1] - PILL_BOTTOM_PT - SIZES[State.REST][1]) * SCALE)
     step = round(HAIRLINE_PT * SCALE)
     return {"backdrop": at(4), "hairline": at(top), "edge": at(top + step), "fill": at(top + 2 * step + 1)}
 
 
 def rim_contrast(shown: Display) -> list[tuple[int, float, float, float]]:
-    """Per grey: the hairline's, edge's and fill's contrast with it."""
+    """Return, for each grey, the contrast of the hairline, the edge and the fill against it."""
     rows = []
     for grey in GREYS:
         px = resting_over(grey, shown)
@@ -199,12 +203,12 @@ def rim_contrast(shown: Display) -> list[tuple[int, float, float, float]]:
 
 @pytest.mark.parametrize("name", DISPLAYS)
 def test_the_resting_pills_two_tone_rim_reaches_3_to_1_over_every_grey(name: str) -> None:
-    """The light edge carries dark backdrops, the black hairline light ones."""
+    """The light edge carries dark backdrops, and the black hairline carries light ones."""
     rows = rim_contrast(DISPLAYS[name])
     best = {grey: max(hairline, edge) for grey, hairline, edge, _ in rows}
     worst = min(best, key=best.__getitem__)
     assert best[worst] >= RIM_MIN, f"{name}: {best[worst]:.2f}:1 over grey {worst}"
-    assert best[0] >= RIM_MIN  # and the ends of the ramp, where one tone alone must carry it
+    assert best[0] >= RIM_MIN  # Check the ends of the ramp too, where one tone alone must carry it.
     assert best[255] >= RIM_MIN
 
 
@@ -220,14 +224,14 @@ def test_the_resting_fill_is_80_percent_and_opaque_under_reduce_transparency() -
 
 
 def test_the_panel_never_takes_focus_and_lets_clicks_through() -> None:
-    panel = make_panel()  # never put on screen
+    panel = make_panel()  # Never put on screen.
     assert not panel.canBecomeKeyWindow()
     assert not panel.canBecomeMainWindow()
     assert panel.styleMask() & AppKit.NSWindowStyleMaskNonactivatingPanel
     assert panel.ignoresMouseEvents()
     assert not panel.isOpaque()
     assert not panel.hidesOnDeactivate()
-    assert not panel.canHide()  # hiding the app leaves the pill on screen
+    assert not panel.canHide()  # Hiding the app leaves the pill on screen.
     assert panel.level() == AppKit.NSScreenSaverWindowLevel
     assert panel.collectionBehavior() == behaviour_mask(PANEL_BEHAVIOURS)
 
@@ -242,12 +246,12 @@ def test_the_panel_joins_every_space_and_other_apps_full_screen_spaces() -> None
 
 @pytest.fixture
 def terminal_app() -> None:
-    """An accessory app, as terminal mode makes it."""
+    """Make this an accessory app, as terminal mode does."""
     use_accessory_policy()
 
 
 def window_info(pill: Pill) -> dict[str, Any]:
-    """The window server's record of the pill's window."""
+    """Return the window server's record of the pill's window."""
     listed = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID)
     ours = [w for w in listed if w[Quartz.kCGWindowOwnerPID] == os.getpid()]
     (info,) = [w for w in ours if w[Quartz.kCGWindowNumber] == pill.window.windowNumber()]
@@ -264,14 +268,14 @@ def pointer_on_main() -> Point:
 
 
 def bounds(pill: Pill) -> dict[str, float]:
-    """The window server's bounds for the window, or {} before it lists it."""
+    """Return the window server's bounds for the window, or {} before it lists the window."""
     listed = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID)
     ours = [w for w in listed if w[Quartz.kCGWindowNumber] == pill.window.windowNumber()]
     return dict(ours[0][Quartz.kCGWindowBounds]) if ours else {}
 
 
 def expected_bounds(size: Size) -> dict[str, float]:
-    """Bottom centre of the main display's usable area, in top-down coordinates."""
+    """Return the bottom centre of the main display's usable area, in top-down coordinates."""
     main = AppKit.NSScreen.screens()[0]
     area, full = main.visibleFrame(), main.frame()
     w, h = size
@@ -308,7 +312,8 @@ def test_the_window_sits_at_the_bottom_centre_above_everything_and_never_takes_f
         assert wait_until(lambda: pill._timer is None, WINDOW_LIMIT_S)
         from_worker(lambda: pill.show(State.TROUBLE))
         assert wait_until(lambda: pill.state is State.TROUBLE, WINDOW_LIMIT_S)
-        assert wait_until(lambda: pill.state is State.REST, WINDOW_LIMIT_S)  # Trouble gives way to rest by itself
+        # Trouble gives way to rest by itself.
+        assert wait_until(lambda: pill.state is State.REST, WINDOW_LIMIT_S)
         assert wait_until(lambda: bounds(pill) == expected_bounds(REST_WINDOW), WINDOW_LIMIT_S), bounds(pill)
         assert not pill.window.isKeyWindow()
         assert not AppKit.NSApplication.sharedApplication().isActive()
@@ -328,10 +333,10 @@ def test_on_screen_the_ring_comes_after_the_delay_and_grow_and_a_paste_removes_i
         assert pill.pill_rect()[2:] == SIZES[State.TRANSCRIBING]
         assert pill.view.look.ring == 0
         assert pill._timer is None
-        spin(0.5)  # past the delay, the grow and the fade: the wake timer brought them
+        spin(0.5)  # Wait past the delay, the grow and the fade. The wake timer brought them.
         assert pill.pill_rect()[2:] == SLOW_SIZE
         assert pill.view.look.ring == 1
-        from_worker(lambda: pill.show(State.REST))  # the paste
+        from_worker(lambda: pill.show(State.REST))  # The paste.
         spin(0.05)
         assert pill.view.look.ring == 0
     finally:
@@ -346,12 +351,12 @@ def test_on_screen_the_pill_follows_reduce_motion_and_reduce_transparency_as_the
     try:
         settings[0] = Display(reduce_motion=True, reduce_transparency=True)
         from_worker(lambda: pill.show(State.RECORDING))
-        spin(0.03)  # less than RESIZE_S: with Reduce Motion the size is already there
+        spin(0.03)  # This is less than RESIZE_S, but with Reduce Motion the size is already there.
         assert pill.pill_rect()[2:] == SIZES[State.RECORDING]
-        assert pill.blur.isHidden()  # no blur: the fill is opaque
+        assert pill.blur.isHidden()  # No blur, because the fill is opaque.
         assert pill.view.look.display == settings[0]
         settings[0] = Display()
-        spin(0.05)  # the frame timer reads the settings again
+        spin(0.05)  # The frame timer reads the settings again.
         assert not pill.blur.isHidden()
     finally:
         pill.close()
@@ -377,37 +382,73 @@ def test_on_screen_voiceover_reads_the_state_and_hears_only_copied_from_the_pill
 def test_while_macos_lists_no_display_the_pill_stays_on_the_last_one_listed() -> None:
     main = ((0.0, 0.0, 1512.0, 982.0), (0.0, 0.0, 1512.0, 950.0))
     lists: list[list[Screen]] = [[main], []]
-    seam = SimpleNamespace(screens=lambda: lists.pop(0), _on=None, _listed=())  # Pill.screen's own reads, no window
+    # Give `Pill.screen` only the attributes it reads, with no window.
+    seam = SimpleNamespace(screens=lambda: lists.pop(0), _on=None, _listed=())
     assert Pill.screen(seam) == main  # ty: ignore[invalid-argument-type]
     assert Pill.screen(seam) == main  # ty: ignore[invalid-argument-type]
+
+
+def test_a_pill_made_while_macos_lists_no_display_waits_for_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    main = real_screens()[0]
+    listed: list[Screen] = []
+    monkeypatch.setattr(view, "make_panel", unshown_panel)
+    pill = Pill(screens=lambda: listed, pointer_at=pointer_on_main)
+    try:
+        assert pill.screen() is None
+        assert pill.screen_frame() is None
+        pill.show(State.RECORDING)
+        settled()
+        pill.show(State.REST)  # This raises if the pill failed on the main thread.
+        listed.append(main)
+        pill.set_hover(False)
+        assert pill.screen() == main
+        assert pill.window.frame().origin.y == main[1][1]
+    finally:
+        pill.close()
+
+
+def test_the_front_window_is_unknown_while_macos_lists_no_display(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = SimpleNamespace(processIdentifier=os.getpid)
+    workspace = SimpleNamespace(sharedWorkspace=lambda: SimpleNamespace(frontmostApplication=lambda: app))
+    bounds = {"X": 0.0, "Y": 0.0, "Width": 800.0, "Height": 600.0}
+    monkeypatch.setattr(cards.desktop, "top_window", lambda _pid: {Quartz.kCGWindowBounds: bounds})
+    listed: list[Any] = []
+    monkeypatch.setattr(
+        cards, "AppKit", SimpleNamespace(NSWorkspace=workspace, NSScreen=SimpleNamespace(screens=lambda: listed))
+    )
+    assert cards.front_window() is None
+    listed.append(AppKit.NSScreen.screens()[0])
+    assert cards.front_window() is not None
 
 
 @screen
 @pytest.mark.usefixtures("terminal_app")
 def test_on_screen_the_pill_goes_to_the_pointers_display_when_it_leaves_rest_and_stays_there() -> None:
-    """The real main display and a stand-in one beside it."""
+    """Use the real main display and a stand-in display beside it."""
     first = real_screens()[0]
     side_x = first[0][0] + first[0][2]
-    second = ((side_x, 0.0, 1920.0, 1080.0), (side_x, 40.0, 1920.0, 1040.0))  # its Dock shown, 40 high
+    second = ((side_x, 0.0, 1920.0, 1080.0), (side_x, 40.0, 1920.0, 1040.0))  # Its Dock is shown, 40 points high.
     pointer = [(side_x + 100.0, 500.0)]
     pill = Pill(screens=lambda: [first, second], pointer_at=lambda: pointer[0])
     try:
         spin(0.1)
-        assert pill.screen() == first  # at start, before it ever left rest
+        assert pill.screen() == first  # At start, before the pill ever left rest.
         from_worker(lambda: pill.show(State.RECORDING))
         spin(0.1)
         assert pill.screen() == second
         x, y, w, _ = pill.pill_rect()
         assert (x + w / 2, y) == pytest.approx((side_x + 960.0, 40.0 + PILL_BOTTOM_PT), abs=0.5)
-        assert pill.screen_frame()[1] == 0.0  # the hover floor is this display's bottom edge
-        pointer[0] = (100.0, 100.0)  # the pointer moves back while recording: the pill stays
+        frame = pill.screen_frame()
+        assert frame is not None and frame[1] == 0.0  # The hover floor is this display's bottom edge.
+        pointer[0] = (100.0, 100.0)  # The pointer moves back while recording, and the pill stays.
         spin(0.05)
         assert pill.screen() == second
         from_worker(lambda: pill.show(State.REST))
         spin(0.2)
-        assert pill.screen() == second  # the resting pill stays where it was
+        assert pill.screen() == second  # The resting pill stays where it was.
         assert pill.window.frame().origin.x > side_x
-        from_worker(lambda: pill.show(State.RECORDING))  # the next dictation, the pointer now on the main display
+        # The next dictation, with the pointer now on the main display.
+        from_worker(lambda: pill.show(State.RECORDING))
         spin(0.1)
         assert pill.screen() == first
         assert dict(window_info(pill)[Quartz.kCGWindowBounds]) == expected_bounds(STAGE)
@@ -420,17 +461,17 @@ def test_on_screen_the_pill_goes_to_the_pointers_display_when_it_leaves_rest_and
 def test_on_screen_starting_shows_dots_until_the_first_frame() -> None:
     pill = Pill()
     try:
-        from_worker(lambda: pill.show(State.STARTING))  # the key-down
-        spin(0.15)  # past the 100 ms grow
+        from_worker(lambda: pill.show(State.STARTING))  # The key-down.
+        spin(0.15)  # Wait past the 100 ms grow.
         assert (pill.state, pill.view.look.starting) == (State.RECORDING, True)
         assert pill.view.accessibilityLabel() == pill_logic.LABELS[State.STARTING]
-        assert pill.slot.take(Mark.DOWN) is None  # not armed: only the loop's own show is stamped
+        assert pill.slot.take(Mark.DOWN) is None  # Not armed, because only the loop's own show is stamped.
         pill.slot.arm(Mark.DOWN)
         from_worker(lambda: pill.show(State.STARTING))
         spin(0.05)
-        assert pill.slot.take(Mark.DOWN) is not None  # the first draw of Starting after the arm
+        assert pill.slot.take(Mark.DOWN) is not None  # The first draw of Starting after the arm.
         assert pill.pill_rect()[2:] == SIZES[State.RECORDING]
-        from_worker(lambda: pill.show(State.RECORDING))  # the first audio frame
+        from_worker(lambda: pill.show(State.RECORDING))  # The first audio frame.
         spin(0.05)
         assert not pill.view.look.starting
         assert pill.view.accessibilityLabel() == pill_logic.LABELS[State.RECORDING]
@@ -468,14 +509,14 @@ def test_the_bars_are_drawn_at_their_opacity() -> None:
     lit = render(Look(State.RECORDING, hover=False, size=SIZES[State.RECORDING], heights=HEIGHTS))
     dim = render(Look(State.RECORDING, hover=False, size=SIZES[State.RECORDING], heights=HEIGHTS, bar_alpha=0.35))
     row = round((CANVAS[1] - PILL_BOTTOM_PT - SIZES[State.RECORDING][1] / 2) * SCALE)
-    column = round((CANVAS[0] / 2 - 3) * SCALE)  # the middle of bar 4: 3 pt left of the centre gap
+    column = round((CANVAS[0] / 2 - 3) * SCALE)  # The middle of bar 4, 3 pt left of the centre gap.
     assert dim.colorAtX_y_(column, row).redComponent() < lit.colorAtX_y_(column, row).redComponent()
 
 
 @screen
 @pytest.mark.usefixtures("terminal_app")
 def test_on_screen_a_frame_stays_inside_the_main_threads_budget() -> None:
-    """While recording, the busiest state."""
+    """Measure while recording, which is the busiest state."""
     pill = Pill()
     try:
         from_worker(lambda: pill.show(State.RECORDING))
@@ -495,7 +536,8 @@ def test_on_screen_a_frame_stays_inside_the_main_threads_budget() -> None:
 @screen
 @pytest.mark.usefixtures("terminal_app")
 def test_copied_rests_by_itself_with_no_frame_timer_and_a_new_state_cancels_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(pill_logic.HOLDS, State.COPIED, 0.4)  # a short hold, so the test waits on the real run loop
+    # Use a short hold, because the test waits on the real run loop.
+    monkeypatch.setitem(pill_logic.HOLDS, State.COPIED, 0.4)
     pill = Pill()
     try:
         from_worker(lambda: pill.show(State.COPIED))
@@ -507,7 +549,7 @@ def test_copied_rests_by_itself_with_no_frame_timer_and_a_new_state_cancels_it(m
         assert pill._wake is None
         from_worker(lambda: pill.show(State.COPIED))
         spin(0.1)
-        from_worker(lambda: pill.show(State.RECORDING))  # the next key-down
+        from_worker(lambda: pill.show(State.RECORDING))  # The next key-down.
         spin(0.5)
         assert pill.state is State.RECORDING
     finally:
@@ -520,11 +562,13 @@ def test_the_shown_window_is_on_screen_on_every_space_as_a_ui_element_app() -> N
     pill = Pill()
     try:
         spin(0.2)
-        assert window_info(pill)[Quartz.kCGWindowLayer] == AppKit.NSScreenSaverWindowLevel  # in the on-screen list
+        # The window is in the on-screen list.
+        assert window_info(pill)[Quartz.kCGWindowLayer] == AppKit.NSScreenSaverWindowLevel
         assert pill.window.collectionBehavior() == behaviour_mask(PANEL_BEHAVIOURS)
         assert pill.window.isOnActiveSpace()
         app = AppKit.NSApplication.sharedApplication()
-        assert app.activationPolicy() == AppKit.NSApplicationActivationPolicyAccessory  # needed over full screen
+        # The accessory policy is needed to show over full-screen apps.
+        assert app.activationPolicy() == AppKit.NSApplicationActivationPolicyAccessory
         assert not pill.window.canHide()
     finally:
         pill.close()
@@ -544,7 +588,7 @@ pill.close()
 
 @screen
 def test_the_pill_leaves_the_activation_policy_to_its_caller() -> None:
-    """In a fresh process, so the policy is the default and no other test's."""
+    """Run in a fresh process, so that the policy is the default and not one another test set."""
     result = subprocess.run(
         [sys.executable, "-c", LEAVES_POLICY], capture_output=True, text=True, timeout=10, check=True
     )
@@ -576,7 +620,7 @@ class SBUnshownPanel(AppKit.NSPanel):
 
 
 def unshown_panel() -> Any:
-    """A pill panel that never reaches the screen."""
+    """Make a pill panel that never reaches the screen."""
     style = AppKit.NSWindowStyleMaskBorderless | AppKit.NSWindowStyleMaskNonactivatingPanel
     return SBUnshownPanel.alloc().initWithContentRect_styleMask_backing_defer_(
         ((0, 0), REST_WINDOW), style, AppKit.NSBackingStoreBuffered, False
@@ -596,14 +640,14 @@ LONG_MIC = "Sam\u2019s AirPods Pro \u2013 Find My"
 
 
 def settled() -> None:
-    """Run the main loop until what the main queue holds now has run; it runs in order."""
+    """Run the main loop until everything the main queue holds now has run. The queue runs in order."""
     ran: list[bool] = []
     AppKit.NSOperationQueue.mainQueue().addOperationWithBlock_(lambda: ran.append(True))
     assert wait_until(lambda: ran, WINDOW_LIMIT_S)
 
 
 def tagged(pill: Pill, *calls: Callable[[], None]) -> list[str | None]:
-    """The tag's words after each call, None while hidden."""
+    """Return the tag's words after each call, or None while the tag is hidden."""
     seen = []
     for call in calls:
         call()
@@ -641,7 +685,7 @@ def test_an_unknown_microphone_shows_no_tag(unshown: Pill) -> None:
 def test_the_tag_sits_centred_just_above_the_pill(unshown: Pill) -> None:
     pill = unshown
     tagged(pill, lambda: pill.microphone(MIC), lambda: pill.show(State.RECORDING))
-    spin(0.2)  # the pill's grow from rest, which the tag follows
+    spin(0.2)  # Wait for the pill's grow from rest, which the tag follows.
     frame, stage = pill.tag.frame(), pill.stage.frame()
     assert frame.origin.x + frame.size.width / 2 == stage.size.width / 2
     assert frame.origin.y == PILL_BOTTOM_PT + SIZES[State.RECORDING][1] + view.TAG_GAP

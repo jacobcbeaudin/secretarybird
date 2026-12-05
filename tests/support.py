@@ -1,4 +1,4 @@
-"""Shared test helpers: the home-folder file guard, stand-ins, the screen-test mark and source scans."""
+"""Provide shared test helpers: the home-folder file guard, stand-ins, the screen-test mark and source scans."""
 
 from __future__ import annotations
 
@@ -33,10 +33,10 @@ REPO = PACKAGE.parent.parent
 HOME = os.path.realpath(Path.home())
 GUARDED_EVENTS = frozenset(
     {"open", "os.listdir", "os.scandir", "os.mkdir", "os.rename", "os.replace", "os.remove", "os.rmdir", "os.chmod"}
-)  # audit events whose first argument is a path
-BY_NAME = re.compile(r"secretarybird(\.\w+)+")  # a module named in full, imported by name
+)  # Audit events whose first argument is a path.
+BY_NAME = re.compile(r"secretarybird(\.\w+)+")  # Matches a module named in full, as when it is imported by name.
 
-RENDERS = "UI_RENDERS"  # set to a folder to keep the page tests' renders as PNGs
+RENDERS = "UI_RENDERS"  # Set this to a folder to keep the page tests' renders as PNGs.
 APPEARANCES = {"light": "NSAppearanceNameAqua", "dark": "NSAppearanceNameDarkAqua"}
 
 screen = pytest.mark.skipif(
@@ -66,15 +66,16 @@ def keep_render(view: Any, name: str) -> list[Path]:
     return kept
 
 
-def views_under(view: Any) -> list[Any]:  # an NSView
+def views_under(view: Any) -> list[Any]:  # `view` is an NSView.
     found = [view]
     for sub in view.subviews():
         found.extend(views_under(sub))
     return found
 
 
-def _on_window_colour(appkit: Any, rep: Any, appearance: Any) -> Any:  # NSBitmapImageReps, an NSAppearance
-    """The render over the window's background colour."""
+# `rep` is an NSBitmapImageRep and `appearance` is an NSAppearance.
+def _on_window_colour(appkit: Any, rep: Any, appearance: Any) -> Any:
+    """Return the render drawn over the window's background colour."""
     size = rep.size()
     alpha, planar = True, False
     out = appkit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(  # noqa: E501
@@ -89,7 +90,7 @@ def _on_window_colour(appkit: Any, rep: Any, appearance: Any) -> Any:  # NSBitma
         srgb = appkit.NSColorSpace.sRGBColorSpace()
         appkit.NSColor.windowBackgroundColor().colorUsingColorSpace_(srgb).setFill()
         appkit.NSBezierPath.fillRect_(((0, 0), size))
-        over = appkit.NSCompositingOperationSourceOver  # drawInRect_ alone copies, wiping the fill
+        over = appkit.NSCompositingOperationSourceOver  # drawInRect_ alone copies the pixels and wipes out the fill.
         whole = ((0, 0), size)
         rep.drawInRect_fromRect_operation_fraction_respectFlipped_hints_(whole, ((0, 0), (0, 0)), over, 1.0, True, None)
         appkit.NSGraphicsContext.restoreGraphicsState()
@@ -111,11 +112,11 @@ _installed = [False]
 
 
 def _outside(path: object) -> str | None:
-    """The path, when it is in the home folder outside the allowed roots."""
+    """Return the path when it is in the home folder but outside the allowed roots, else None."""
     if not isinstance(path, str | bytes | os.PathLike):
-        return None  # a file descriptor: its path was checked when it was opened
+        return None  # This is a file descriptor, whose path was checked when it was opened.
     try:
-        # no system call inside an audit hook, so not Path.resolve
+        # Path.resolve would make a system call, which an audit hook must not do.
         name = os.path.abspath(os.fsdecode(path))  # noqa: PTH100
     except (TypeError, ValueError):
         return None
@@ -146,7 +147,7 @@ def allowed_roots(*extra: Path) -> tuple[str, ...]:
 def only_tmp_files(tmp_path: Path) -> Generator[None]:
     """Refuse and record every touch of the home folder outside the repo, the env and the temporary folder."""
     if not _installed[0]:
-        sys.addaudithook(_hook)  # cannot be removed: off between tests
+        sys.addaudithook(_hook)  # A hook cannot be removed, so it is switched off between tests.
         _installed[0] = True
     _GUARD.allowed, _GUARD.seen, _GUARD.active = allowed_roots(tmp_path), [], True
     try:
@@ -157,7 +158,10 @@ def only_tmp_files(tmp_path: Path) -> Generator[None]:
 
 
 class Logged:
-    """The (level, event, fields) lines logged from here to the test's end; a second `Logged` shares them."""
+    """Collect the (level, event, fields) lines logged from here to the end of the test.
+
+    A second `Logged` shares the same lines.
+    """
 
     def __init__(self) -> None:
         processors = structlog.get_config()["processors"]
@@ -179,7 +183,10 @@ class Logged:
 
 
 class Clock:
-    """A stand-in clock in seconds, moved by hand; it counts milliseconds so whole-ms times stay exact."""
+    """Stand in for a clock in seconds that the test moves by hand.
+
+    It counts milliseconds, so times in whole milliseconds stay exact.
+    """
 
     def __init__(self, start_s: float = 0.0) -> None:
         self.now_ms = start_s * 1000
@@ -200,7 +207,7 @@ class Clock:
 
 
 def at_once(work: Callable[[], object]) -> None:
-    """A stand-in `on_main` or thread starter: run the work now."""
+    """Stand in for `on_main` or a thread starter by running the work now."""
     work()
 
 
@@ -213,7 +220,7 @@ def spin(seconds: float) -> None:
 def wait_until[T](
     condition: Callable[[], T], limit_s: float, step_s: float = 0.02, run: Callable[[float], None] = spin
 ) -> T:
-    """Run the main loop until `condition()` is true or `limit_s` passes; the last value."""
+    """Run the main loop until `condition()` is true or `limit_s` passes, and return its last value."""
     deadline = time.monotonic() + limit_s
     while not (value := condition()) and time.monotonic() < deadline:
         run(step_s)
@@ -228,25 +235,25 @@ def from_worker(work: Callable[[], object]) -> None:
 
 
 def module_name(path: Path) -> str:
-    """A file's dotted module name in the package: `ui/history.py` is `ui.history`."""
+    """Return a file's dotted module name in the package. For example, `ui/history.py` is `ui.history`."""
     parts = path.relative_to(PACKAGE).with_suffix("").parts
     return ".".join(parts[:-1] if parts[-1] == "__init__" and len(parts) > 1 else parts)
 
 
 def sources() -> dict[str, str]:
-    """Every module's source in the package, by dotted name."""
+    """Return every module's source in the package, keyed by dotted name."""
     return {module_name(path): path.read_text() for path in sorted(PACKAGE.rglob("*.py"))}
 
 
 def existing(names: set[str] | tuple[str, ...]) -> set[str]:
-    """The names, checked to be modules of the package, so a moved file fails a rule."""
+    """Return the names after checking that each is a module of the package, so a moved file fails a rule."""
     missing = set(names) - set(sources())
     assert not missing, f"not a module of the package: {sorted(missing)}"
     return set(names)
 
 
 def imported(source: str) -> set[str]:
-    """The package modules a source imports anywhere in the file, by dotted name."""
+    """Return the package modules a source imports anywhere in the file, by dotted name."""
     found: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.ImportFrom) and node.module == "secretarybird":
@@ -258,12 +265,12 @@ def imported(source: str) -> set[str]:
         elif isinstance(node, ast.Import):
             found |= {a.name.removeprefix("secretarybird.") for a in node.names if a.name.startswith("secretarybird.")}
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and BY_NAME.fullmatch(node.value):
-            found.add(node.value.removeprefix("secretarybird."))  # imported by name
+            found.add(node.value.removeprefix("secretarybird."))  # The module is imported by its name as a string.
     return found
 
 
 def imported_names(source: str) -> set[str]:
-    """Every top-level module a source imports anywhere in the file."""
+    """Return every top-level module a source imports anywhere in the file."""
     found: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -274,7 +281,7 @@ def imported_names(source: str) -> set[str]:
 
 
 def calls_named(source: str, names: set[str]) -> list[str]:
-    """Every call to an attribute in `names`, and every `exc_info=` keyword."""
+    """Find every call to an attribute in `names`, and every `exc_info=` keyword."""
     found = []
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call):
@@ -287,10 +294,10 @@ def calls_named(source: str, names: set[str]) -> list[str]:
 
 @dataclass
 class QueueWriter:
-    """A writer whose jobs wait until `run` runs them in order on the calling thread."""
+    """Hold a writer's jobs until `run` runs them in order on the calling thread."""
 
     jobs: list[tuple[Callable[[], object], Callable[[object], None]]] = field(default_factory=list)
-    answer: object | None = None  # when set, the next job answers this instead of running
+    answer: object | None = None  # When set, the next job returns this instead of running.
 
     def submit(self, job: Callable[[], object], done: Callable[[object], None]) -> None:
         answer, self.answer = self.answer, None
@@ -301,19 +308,19 @@ class QueueWriter:
             job, done = self.jobs.pop(0)
             try:
                 result = job()
-            except Exception as error:  # as the real writer
+            except Exception as error:  # The real writer does the same.
                 result = error
             done(result)
 
 
 class FakeKeychain:
-    """`macos/keychain`'s four calls on a dict, or on a JSON file that survives a killed child process."""
+    """Fake the four `macos/keychain` calls on a dict, or on a JSON file that survives a killed child process."""
 
     def __init__(self, path: Path | None = None, items: dict[str, str] | None = None) -> None:
         self.path = path
-        self.fail: dict[tuple[str, str], int] = {}  # (call, account) to the status it raises
+        self.fail: dict[tuple[str, str], int] = {}  # Maps (call, account) to the status that call raises.
         self.calls: list[tuple[str, str]] = []
-        self.writes = 0  # writes that changed something
+        self.writes = 0  # The number of writes that changed something.
         if items is not None or path is None or not path.exists():
             self._save({name: [value, FIRST_MDAT] for name, value in (items or {}).items()})
 
@@ -337,7 +344,7 @@ class FakeKeychain:
         return self._load()
 
     def value(self, account: str) -> str | None:
-        """The item's value, not counted as a call."""
+        """Return the item's value without counting it as a call."""
         found = self._load().get(account)
         return None if found is None else str(found[0])
 
@@ -370,7 +377,7 @@ class FakeKeychain:
             self.writes += 1
 
     @staticmethod
-    def _next(items: dict[str, list[Any]]) -> int:  # each write moves mdat on by a second
+    def _next(items: dict[str, list[Any]]) -> int:  # Each write moves mdat on by one second.
         return max((int(when) for _value, when in items.values()), default=FIRST_MDAT) + 1
 
 
@@ -379,18 +386,18 @@ ITEM_NOT_FOUND = -25300
 FIRST_MDAT = 1_800_000_000
 
 
-TEST_KEY = Key(bytes(range(32)))  # every test history's key, never the Keychain's
+TEST_KEY = Key(bytes(range(32)))  # The key for every test history, never the Keychain's key.
 
 
 def history_in(folder: Path) -> Saver:
-    """A writer for the history in `folder` under TEST_KEY, made if missing."""
+    """Return a writer for the history in `folder` under TEST_KEY, creating the history if it is missing."""
     if not store.db_path(folder).exists():
         store.create(folder, TEST_KEY)
     return Saver(folder, TEST_KEY)
 
 
 def records_in(folder: Path, *, text: bool = True) -> list[dict[str, object]]:
-    """The records in `folder`'s history, oldest first."""
+    """Return the records in `folder`'s history, oldest first."""
     if not store.db_path(folder).exists():
         return []
     db = store.connect(folder, TEST_KEY, write=False)
@@ -410,13 +417,16 @@ def audio_in(folder: Path, dictation_id: str) -> bytes | None:
 
 @dataclass
 class TimedModel:
-    """A model whose warm-up and call take set real time (the warm-up thread is off the FakeClock)."""
+    """Fake a model whose warm-up and call take a set amount of real time.
+
+    Real time is used because the warm-up thread does not run on the `FakeClock`.
+    """
 
     text: str = "Hello there."
     warm_s: float = 0.0
     call_s: float = 0.0
     warm_error: Exception | None = None
-    events: list[tuple[str, int]] = field(default_factory=list)  # ("call start", ns), ...
+    events: list[tuple[str, int]] = field(default_factory=list)  # Pairs such as ("call start", ns).
     overlapped: bool = False
     _running: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -441,5 +451,5 @@ class TimedModel:
         return self.text
 
     def at(self, name: str) -> int:
-        """When the first event `name` happened."""
+        """Return when the first event called `name` happened."""
         return next(t for event, t in self.events if event == name)

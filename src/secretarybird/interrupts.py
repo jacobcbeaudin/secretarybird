@@ -1,4 +1,4 @@
-"""Ctrl-C, SIGTERM and SIGHUP as one stop, and a watchdog for calls that could hang."""
+"""Treat Ctrl-C, SIGTERM and SIGHUP as one stop, and provide a watchdog for calls that could hang."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 @contextmanager
 def watchdog(limit_s: float, on_hang: Callable[[], None]) -> Generator[None]:
     """Run `on_hang` on a timer thread if the block has not finished within `limit_s`."""
-    # a copy of this context, so its lines name the dictation
+    # Run `on_hang` in a copy of this context so that its log lines name the dictation.
     timer = threading.Timer(limit_s, contextvars.copy_context().run, args=(on_hang,))
     timer.daemon = True
     timer.start()
@@ -32,15 +32,18 @@ class _PerThread(threading.local):
 
 
 class Interrupts:
-    """The first signal stops the program, a second kills it; after `hand_off` the worker raises at its next `check`."""
+    """Stop the program on the first signal and kill it on the second.
+
+    After `hand_off`, the worker thread raises at its next `check` instead of the main thread raising at once.
+    """
 
     SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
     def __init__(self, wake: Callable[[], None] = lambda: None) -> None:
         self.installed = False
-        self.on_main = True  # a signal raises on the main thread until `hand_off`
+        self.on_main = True  # A signal raises on the main thread until `hand_off`.
         self.stopping = threading.Event()
-        self.wake = wake  # ends the worker's wait for a key
+        self.wake = wake  # Ends the worker's wait for a key.
         self._here = _PerThread()
 
     def install(self) -> None:
@@ -49,7 +52,7 @@ class Interrupts:
         self.installed = True
 
     def hand_off(self) -> None:
-        """The work now runs on a worker thread: a signal only asks it to stop."""
+        """Record that the work now runs on a worker thread, so a signal only asks it to stop."""
         self.on_main = False
 
     def handle(self, _number: int, _frame: FrameType | None) -> None:
@@ -58,8 +61,12 @@ class Interrupts:
             self.check()
 
     def stop(self) -> None:
-        """Stop as a signal would, without raising: the app's quit. Main thread only."""
-        if self.installed:  # default handlers back, so a second signal ends the process even when stuck in C
+        """Stop as a signal would, but without raising.
+
+        The app's Quit uses this. Call it on the main thread only.
+        """
+        if self.installed:
+            # Restore the default handlers so that a second signal ends the process even when it is stuck in C.
             for number in self.SIGNALS:
                 signal.signal(number, signal.SIG_DFL)
         self.stopping.set()
@@ -84,4 +91,4 @@ class Interrupts:
         finally:
             here.shielded = outer
             if not outer:
-                self.check()  # the held stop, now that the step is done
+                self.check()  # Raise a stop that arrived during the shield, now that the step is done.

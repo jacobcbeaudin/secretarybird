@@ -1,4 +1,7 @@
-"""Real-Carbon tests register only an unused chord and post nothing to the system."""
+"""Test the hot keys with a stand-in Carbon and with the real one.
+
+The real-Carbon tests register only an unused chord and post nothing to the system.
+"""
 
 from __future__ import annotations
 
@@ -22,14 +25,13 @@ if TYPE_CHECKING:
 _files = support.only_tmp_files
 EXISTS = -9878  # eventHotKeyExistsErr
 NOTES = App("Notes", "com.apple.Notes")
-UNUSED = HotKey(
-    "test_only", 0x50, sum(hotkeys.CARBON_MODIFIERS.values()), RequestKind.PASTE
-)  # kVK_F19 with shiftKey and cmdKey too: nothing on this Mac uses it
+# kVK_F19 with shiftKey and cmdKey as well as controlKey and optionKey. Nothing on this Mac uses that chord.
+UNUSED = HotKey("test_only", 0x50, sum(hotkeys.CARBON_MODIFIERS.values()), RequestKind.PASTE)
 
 
 @dataclass
 class StandInCarbon:
-    """Records the calls; `statuses` gives a registration's status by key name."""
+    """Record the calls. `statuses` gives a registration's status by key name."""
 
     install_status: int = 0
     statuses: dict[str, int] = field(default_factory=dict)
@@ -70,7 +72,7 @@ def test_the_two_keys_are_ctrl_opt_v_and_ctrl_opt_x() -> None:
     assert (COPY_LAST.key_code, COPY_LAST.kind) == (0x07, RequestKind.COPY)  # kVK_ANSI_X
     assert PASTE_LAST.modifiers == COPY_LAST.modifiers == hotkeys.CONTROL_KEY | hotkeys.OPTION_KEY
     registered = [(k.name, k.key_code) for k in HOT_KEYS]
-    assert registered == [(c.name, c.key_code) for c in keys.CHORDS]  # one definition: the key table
+    assert registered == [(c.name, c.key_code) for c in keys.CHORDS]  # The key table is the single definition.
 
 
 def test_a_press_posts_a_hot_key_request_with_the_front_app_and_the_time() -> None:
@@ -80,7 +82,7 @@ def test_a_press_posts_a_hot_key_request_with_the_front_app_and_the_time() -> No
     assert carbon.calls == ["install", "register paste_last 1", "register copy_last 2"]
     carbon.pressed(1)
     carbon.pressed(2)
-    carbon.pressed(7)  # an id that is not ours is ignored
+    carbon.pressed(7)  # An id that is not ours is ignored.
     assert posted == [
         Request(RequestKind.PASTE, NOTES, 12.5, Via.HOTKEY, None),
         Request(RequestKind.COPY, NOTES, 12.5, Via.HOTKEY, None),
@@ -107,7 +109,7 @@ def clocked() -> tuple[StandInCarbon, list[Request], Clock]:
 def test_a_held_key_is_one_request_however_long_its_repeats_last() -> None:
     carbon, posted, clock = clocked()
     carbon.pressed(1)
-    for _ in range(10):  # the first repeat after the repeat delay, then at the repeat rate
+    for _ in range(10):  # The first repeat comes after the repeat delay, the rest at the repeat rate.
         clock.at += 0.5
         carbon.pressed(1)
     carbon.released(1)
@@ -126,7 +128,7 @@ def test_two_presses_with_a_release_between_are_two_requests() -> None:
 
 def test_a_press_after_a_lost_release_and_the_gap_is_a_new_request() -> None:
     carbon, posted, clock = clocked()
-    carbon.pressed(1)  # its release never comes
+    carbon.pressed(1)  # Its release never comes.
     clock.at += hotkeys.REPEAT_GAP_S + 0.1
     carbon.pressed(1)
     assert [r.t for r in posted] == [100.0, 100.0 + hotkeys.REPEAT_GAP_S + 0.1]
@@ -138,9 +140,9 @@ def test_a_release_ends_the_repeats_and_holds_only_its_own_key() -> None:
     carbon.pressed(2)
     carbon.released(1)
     clock.at += 0.5
-    carbon.pressed(2)  # still held: a repeat
+    carbon.pressed(2)  # Key 2 is still held, so this is a repeat.
     carbon.released(2)
-    carbon.released(2)  # a second release does nothing
+    carbon.released(2)  # A second release does nothing.
     assert [r.kind for r in posted] == [RequestKind.PASTE, RequestKind.COPY]
 
 
@@ -193,11 +195,11 @@ def test_the_unavailable_line_names_the_key_and_the_status() -> None:
     assert line == "the paste_last hot key could not be registered (status -9878): its menu item shows no key"
 
 
-# real Carbon, in this process only
+# The tests below use the real Carbon, in this process only.
 
 
 def _carbon_event(ident: int, kind: int = hotkeys.HOT_KEY_PRESSED) -> ctypes.c_void_p:
-    """A hot-key Carbon event of this kind for our signature and this id."""
+    """Make a hot-key Carbon event of this kind for our signature and this id."""
     lib = hotkeys.carbon_library()
     lib.CreateEvent.argtypes = (
         ctypes.c_void_p,
@@ -226,7 +228,7 @@ def _carbon_event(ident: int, kind: int = hotkeys.HOT_KEY_PRESSED) -> ctypes.c_v
 
 @pytest.fixture
 def real_keys() -> Any:
-    AppKit.NSApplication.sharedApplication()  # dispatch_events sends events once NSApp exists
+    AppKit.NSApplication.sharedApplication()  # `dispatch_events` sends events only once NSApp exists.
     posted: list[Request] = []
     log = support.Logged()
     keys = HotKeys(posted.append, frontmost=lambda: NOTES, now=lambda: 1.0, keys=(UNUSED, UNUSED))
@@ -239,7 +241,7 @@ def real_keys() -> Any:
 
 def test_real_carbon_refuses_the_second_registration_of_one_key(real_keys: Any) -> None:
     keys, _posted, log = real_keys
-    assert keys.unavailable == {"test_only"}  # the first registration holds the key; the second is refused
+    assert keys.unavailable == {"test_only"}  # The first registration holds the key, so the second is refused.
     assert log.lines == [("warning", "ui.hotkey_unavailable", {"shortcut": "test_only", "status": EXISTS})]
 
 
@@ -250,7 +252,7 @@ def test_real_carbon_hands_a_queued_press_to_the_handler_through_dispatch_events
 
 
 def test_real_carbon_hands_a_release_to_the_handler_so_the_next_press_counts(real_keys: Any) -> None:
-    _keys, posted, _log = real_keys  # the clock stands still: only a release lets the second press through
+    _keys, posted, _log = real_keys  # The clock stands still, so only a release lets the second press through.
     for kind in (hotkeys.HOT_KEY_PRESSED, hotkeys.HOT_KEY_RELEASED, hotkeys.HOT_KEY_PRESSED):
         _dispatch(_carbon_event(1, kind))
     assert len(posted) == 2
@@ -264,7 +266,8 @@ def _dispatch(event: ctypes.c_void_p) -> None:
     lib.IsEventInQueue.restype = ctypes.c_bool
     queue = lib.GetMainEventQueue()
     assert lib.PostEventToQueue(queue, event, 1) == 0  # kEventPriorityStandard
-    try:  # earlier events in the queue go first
+    # Earlier events in the queue go first, so keep dispatching until this one has left it.
+    try:
         assert support.wait_until(
             lambda: not lib.IsEventInQueue(queue, event), 2.0, run=lambda _s: runloop.dispatch_events()
         )

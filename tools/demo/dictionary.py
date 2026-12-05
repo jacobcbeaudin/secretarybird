@@ -1,4 +1,4 @@
-"""Made-up dictionary and past dictations for the Dictionary page demo."""
+"""Provide a made-up dictionary and past dictations for the Dictionary page demo."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ DEMO_TEXTS = (
 
 class DemoReader(history.Reader):
     def __init__(self, folder: Path, texts: Sequence[str]) -> None:
-        super().__init__(folder, dbkey.Key.new())  # never opened
+        super().__init__(folder, dbkey.Key.new())  # The demo never opens this history.
         self.texts = tuple(texts)
 
     @override

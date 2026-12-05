@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import os
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -16,15 +17,38 @@ if TYPE_CHECKING:
     from parakeet_mlx import ParakeetTDT
 from secretarybird.standins import dictate_clip
 
+MISSING = "Parakeet v2 at the pinned revision is not on this Mac"
 
-@pytest.fixture(scope="module")
-def model() -> ParakeetTDT:
-    """Parakeet v2 at full precision, or a skip without the checkpoint."""
+
+def need_checkpoint() -> None:
+    """Skip when the checkpoint is not on this Mac, or fail when SECRETARYBIRD_MODEL_TESTS=1 asked for the tests."""
     try:
         engine.snapshot()
     except engine.ModelError:
-        pytest.skip("Parakeet v2 at the pinned revision is not on this Mac")
+        if os.environ.get("SECRETARYBIRD_MODEL_TESTS") == "1":
+            pytest.fail(MISSING)  # Without this, `pixi run test-model` would exit 0 having run nothing.
+        pytest.skip(MISSING)
+
+
+@pytest.fixture(scope="module")
+def model() -> ParakeetTDT:
+    """Load Parakeet v2 at full precision."""
+    need_checkpoint()
     return engine.load("float32")
+
+
+def no_checkpoint() -> None:
+    raise engine.ModelError
+
+
+def test_a_missing_checkpoint_skips_the_model_tests_unless_they_were_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine, "snapshot", no_checkpoint)
+    monkeypatch.delenv("SECRETARYBIRD_MODEL_TESTS", raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        need_checkpoint()
+    monkeypatch.setenv("SECRETARYBIRD_MODEL_TESTS", "1")
+    with pytest.raises(pytest.fail.Exception):
+        need_checkpoint()
 
 
 @pytest.mark.model
@@ -33,7 +57,7 @@ def test_the_bundled_clip_is_transcribed_and_pasted(model: ParakeetTDT) -> None:
     entry = dictate_clip(
         samples, functools.partial(engine.transcribe, model), functools.partial(engine.warm, model), Settings()
     )
-    # the release tail's silence adds the full stop
+    # The silence in the release tail adds the full stop.
     assert entry.text == "He tried to think how it could be."
     assert entry.outcome == "pasted"
     assert {"warm_up", "warm_wait"} <= set(entry.timings_ms)

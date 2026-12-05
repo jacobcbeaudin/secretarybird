@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import stat
 import subprocess
@@ -9,9 +10,11 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import AppKit
+import objc
 import pytest
 import Quartz
 
+from secretarybird import keys
 from secretarybird.keys import FLAGS_CHANGED, KEY_DOWN
 from secretarybird.macos import desktop, grants, runloop
 from tests import support
@@ -22,7 +25,7 @@ if TYPE_CHECKING:
 
 
 class Quit:
-    """Stand-ins for `quit_later`: a clock, a timer ticked by hand, the reply, and what happened."""
+    """Stand in for what `quit_later` uses: a clock, a timer ticked by hand, and the reply. Record what happened."""
 
     def __init__(self) -> None:
         self.now = 0.0
@@ -55,7 +58,7 @@ def test_the_quit_waits_for_the_stop_then_cleans_up_and_only_then_replies() -> N
     quit_ = Quit()
     assert quit_.start() == AppKit.NSTerminateLater
     assert quit_.intervals == [runloop.QUIT_POLL_S]
-    assert quit_.tick() is False  # the stop has not finished
+    assert quit_.tick() is False  # The stop has not finished.
     quit_.now = runloop.QUIT_LIMIT_S / 2
     assert quit_.tick() is False
     assert quit_.happened == []
@@ -86,7 +89,8 @@ def test_a_cleanup_that_raises_is_logged_and_the_reply_still_comes(capsys: pytes
     assert quit_.tick() is True
     assert quit_.happened == ["cleanup", "reply"]
     out = capsys.readouterr().out
-    assert out == "the clean-up before the quit failed (RuntimeError); the app quits anyway\n"  # never the message
+    # The line never includes the error's message.
+    assert out == "the clean-up before the quit failed (RuntimeError); the app quits anyway\n"
 
 
 def test_the_reply_comes_once_even_if_the_timer_fires_again() -> None:
@@ -103,7 +107,7 @@ PROMPT = "AXTrustedCheckOptionPrompt"
 
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
-    """Recorded stand-ins for the grant calls and for opening a URL."""
+    """Replace the grant calls and URL opening with stand-ins that record each call."""
     made: list[tuple[str, Any]] = []
 
     def record(name: str, answer: object) -> Any:
@@ -145,7 +149,7 @@ def test_each_grant_opens_its_own_privacy_pane(calls: list[tuple[str, Any]]) -> 
 def test_accessibility_is_asked_for_with_the_prompt_option_and_its_pane_opens_while_it_is_off(
     calls: list[tuple[str, Any]],
 ) -> None:
-    assert grants.request_accessibility() is False  # not trusted until the user turns the switch on
+    assert grants.request_accessibility() is False  # Not trusted until the user turns the switch on.
     assert calls == [
         ("AXIsProcessTrustedWithOptions", ({PROMPT: True},)),
         ("openURL_", (f"NSURL {grants.settings_url(grants.Grant.ACCESSIBILITY)}",)),
@@ -153,7 +157,7 @@ def test_accessibility_is_asked_for_with_the_prompt_option_and_its_pane_opens_wh
 
 
 def test_input_monitoring_is_asked_for_with_the_listen_request(calls: list[tuple[str, Any]]) -> None:
-    assert grants.request_input_monitoring() is True  # granted: no pane opens
+    assert grants.request_input_monitoring() is True  # Granted, so no pane opens.
     assert calls == [("CGRequestListenEventAccess", ())]
 
 
@@ -184,7 +188,7 @@ class Device:
 
 
 class MicRequest:
-    """Stand-ins for `request_microphone`."""
+    """Stand in for what `request_microphone` uses."""
 
     def __init__(self, access: Access | None) -> None:
         self.access = access
@@ -208,16 +212,16 @@ Access = grants.MicrophoneAccess
 
 def test_the_microphone_not_asked_yet_is_requested_and_the_answer_reaches_the_main_thread() -> None:
     mic = MicRequest(Access.NOT_ASKED)
-    assert mic.request() is False  # the answer comes later, to the handler
+    assert mic.request() is False  # The answer comes later, to the handler.
     assert mic.device is not None
     assert mic.device.asked == [grants.AUDIO_MEDIA]
     assert mic.panes == []
     handler = mic.device.handler
     assert handler is not None
-    handler(True)  # AVFoundation's BOOL, as it would call it on a thread of its own
-    assert mic.answers == []  # nothing runs on the handler's thread
+    handler(True)  # Pass AVFoundation's BOOL, as AVFoundation would on a thread of its own.
+    assert mic.answers == []  # Nothing runs on the handler's thread.
     (work,) = mic.queued
-    work()  # the main queue runs it
+    work()  # Run it as the main queue would.
     assert mic.answers == [True]
 
 
@@ -264,7 +268,7 @@ def test_a_request_that_raises_opens_the_pane(capsys: pytest.CaptureFixture[str]
     assert mic.panes == [grants.Grant.MICROPHONE]
     out = capsys.readouterr().out
     assert "an error in the app (microphone_request)" in out
-    assert "no such selector" not in out  # the type only, never the message
+    assert "no such selector" not in out  # The log gives the type only, never the message.
 
 
 def test_the_microphone_answer_is_logged(capsys: pytest.CaptureFixture[str]) -> None:
@@ -281,7 +285,7 @@ def test_the_request_selector_resolves_with_its_block_shape_and_is_not_called() 
     assert device is not None
     assert device.respondsToSelector_(grants.REQUEST_ACCESS)
     method = device.pyobjc_classMethods.requestAccessForMediaType_completionHandler_
-    block = method.__metadata__()["arguments"][3]  # looked up only: calling it would prompt
+    block = method.__metadata__()["arguments"][3]  # Only look it up, because calling it would prompt.
     assert block["type"] == b"@?"
     assert block["callable"]["retval"]["type"] == b"v"
     assert [argument["type"] for argument in block["callable"]["arguments"]] == [b"^v", b"Z"]
@@ -290,10 +294,11 @@ def test_the_request_selector_resolves_with_its_block_shape_and_is_not_called() 
 @pytest.mark.parametrize(
     ("here", "fresh", "answer", "fresh_read"),
     [
-        (Access.GRANTED, Access.DENIED, Access.GRANTED, False),  # granted here is taken as it is
-        (Access.NOT_ASKED, Access.GRANTED, Access.GRANTED, True),  # granted by Core Audio's prompt: stale here
-        (Access.DENIED, Access.NOT_ASKED, Access.NOT_ASKED, True),  # the fresh answer wins
-        (Access.NOT_ASKED, None, Access.NOT_ASKED, True),  # the fresh read failed: the answer here stands
+        (Access.GRANTED, Access.DENIED, Access.GRANTED, False),  # Granted here is taken as it is.
+        # Core Audio's prompt granted access, so the answer here is stale.
+        (Access.NOT_ASKED, Access.GRANTED, Access.GRANTED, True),
+        (Access.DENIED, Access.NOT_ASKED, Access.NOT_ASKED, True),  # The fresh answer wins.
+        (Access.NOT_ASKED, None, Access.NOT_ASKED, True),  # The fresh read failed, so the answer here stands.
         (None, Access.DENIED, Access.DENIED, True),
         (None, None, None, True),
     ],
@@ -336,9 +341,9 @@ def test_the_fresh_read_takes_the_status_the_new_process_prints() -> None:
 @pytest.mark.parametrize(
     "run",
     [
-        finished("", returncode=1),  # osascript failed
+        finished("", returncode=1),  # osascript failed.
         finished("execution error\n"),
-        finished("7\n"),  # a status this module does not know
+        finished("7\n"),  # A status this module does not know.
         raises(subprocess.TimeoutExpired(grants.FRESH_READ, grants.FRESH_READ_LIMIT_S)),
         raises(FileNotFoundError("/usr/bin/osascript")),
     ],
@@ -348,23 +353,24 @@ def test_a_fresh_read_that_fails_is_unread(run: Callable[..., subprocess.Complet
 
 
 def test_the_microphone_status_is_read_here_and_afresh_without_asking() -> None:
-    here = grants.microphone_access_here()  # AVCaptureDevice's status only: nothing is requested
+    here = grants.microphone_access_here()  # Read AVCaptureDevice's status only. Nothing is requested.
     assert here in {*Access, None}
-    # from a terminal, macOS answers for the terminal app both times
+    # From a terminal, macOS answers for the terminal app both times.
     assert grants.microphone_access_fresh() in {here, None}
 
 
 def test_an_unbundled_process_has_no_bundle_id() -> None:
-    assert runloop.own_bundle_id() is None  # pytest runs from the environment's bin folder, not an app
+    assert runloop.own_bundle_id() is None  # pytest runs from the environment's bin folder, not from an app.
 
 
 class Relaunch:
-    """Stand-ins for `relaunch`: a clock, the spawner and a counter in a temporary folder."""
+    """Stand in for what `relaunch` uses: a clock, the spawner and a counter in a temporary folder."""
 
     def __init__(self, folder: Path) -> None:
         self.now = 1_000_000.0
-        self.counter = folder / "Secretarybird" / "relaunches"  # its folder does not exist yet
-        self.app = folder / "Secretary bird's.app"  # a space and a quote, to be quoted for the shell
+        self.counter = folder / "Secretarybird" / "relaunches"  # Its folder does not exist yet.
+        # The name has a space and a quote, which must be quoted for the shell.
+        self.app = folder / "Secretary bird's.app"
         self.spawned: list[list[str]] = []
 
     def __call__(self, app: Path | None = None, *, counted: bool = True) -> str | None:
@@ -388,9 +394,9 @@ def test_three_relaunches_in_the_window_are_made_and_a_fourth_is_refused(
     assert made == [1_000_001.0, 1_000_002.0, 1_000_003.0]
     relaunch.now += 1.0
     refused = "relaunch refused: 3 relaunches in the last 600 s (limit 3)"
-    assert relaunch() == refused  # for the hub's note
-    assert len(relaunch.spawned) == runloop.RELAUNCH_LIMIT  # no waiter
-    assert relaunch.recorded() == made  # a refused relaunch is not counted
+    assert relaunch() == refused  # The hub shows this as its note.
+    assert len(relaunch.spawned) == runloop.RELAUNCH_LIMIT  # No waiter was spawned.
+    assert relaunch.recorded() == made  # A refused relaunch is not counted.
     assert said()[0] == "relaunching Secretary bird's.app once this process exits (1 of 3 in 600 s)"
     assert said()[-1] == refused
 
@@ -398,8 +404,8 @@ def test_three_relaunches_in_the_window_are_made_and_a_fourth_is_refused(
 def test_the_top_window_is_the_apps_first_normal_window_front_to_back(monkeypatch: pytest.MonkeyPatch) -> None:
     pid, number, owner, layer = 41, Quartz.kCGWindowNumber, Quartz.kCGWindowOwnerPID, Quartz.kCGWindowLayer
     listed = [
-        {owner: 7, layer: 0, number: 1},  # another app's window in front
-        {owner: pid, layer: 25, number: 2},  # its menu, above the windows
+        {owner: 7, layer: 0, number: 1},  # Another app's window is in front.
+        {owner: pid, layer: 25, number: 2},  # The app's menu, above its windows.
         {owner: pid, layer: 0, number: 3},
         {owner: pid, layer: 0, number: 4},
     ]
@@ -409,7 +415,7 @@ def test_the_top_window_is_the_apps_first_normal_window_front_to_back(monkeypatc
 
 
 class Taps:
-    """Stand-ins for Quartz's tap calls and the workspace's notification center; no tap is made."""
+    """Stand in for Quartz's tap calls and the workspace's notification center. No tap is made."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.refuse = False
@@ -430,6 +436,8 @@ class Taps:
             CFRunLoopRemoveSource=lambda *_args: None,
             CGEventTapEnable=self.enable,
             CFMachPortInvalidate=self.invalidate,
+            CGEventGetIntegerValueField=Quartz.CGEventGetIntegerValueField,
+            CGEventGetFlags=Quartz.CGEventGetFlags,
         )
         center = SimpleNamespace(
             addObserverForName_object_queue_usingBlock_=self.watch, removeObserver_=self.removed.append
@@ -472,7 +480,7 @@ class Taps:
 
 def test_the_tap_is_made_again_after_a_wake_and_a_user_switch_and_stops_once(monkeypatch: pytest.MonkeyPatch) -> None:
     taps = Taps(monkeypatch)
-    tap = desktop.KeyTap(lambda *_event: None)
+    tap = desktop.KeyTap(lambda *_event: None, Retries())
     assert tap.start()
     assert taps.masks == [Quartz.CGEventMaskBit(KEY_DOWN) | Quartz.CGEventMaskBit(FLAGS_CHANGED)]
     assert set(taps.watched) == {
@@ -489,17 +497,79 @@ def test_the_tap_is_made_again_after_a_wake_and_a_user_switch_and_stops_once(mon
     assert sorted(taps.removed) == sorted(taps.watched)
 
 
-def test_a_tap_refused_after_a_wake_is_logged_and_the_stop_still_works(
-    monkeypatch: pytest.MonkeyPatch, said: Callable[[], list[str]]
-) -> None:
-    taps = Taps(monkeypatch)
-    tap = desktop.KeyTap(lambda *_event: None)
+class Retries:
+    """Fake `timers.after`. The test fires each retry by hand."""
+
+    def __init__(self) -> None:
+        self.waits: list[float] = []
+        self.pending: list[Callable[[], None]] = []
+        self.cancelled = 0
+
+    def __call__(self, delay_s: float, work: Callable[[], None]) -> object:
+        self.waits.append(delay_s)
+        self.pending.append(work)
+        return SimpleNamespace(cancel=self.cancel)
+
+    def cancel(self) -> None:
+        self.cancelled += 1
+        self.pending.clear()
+
+    def fire(self) -> None:
+        self.pending.pop()()
+
+
+def refused_tap(monkeypatch: pytest.MonkeyPatch) -> tuple[Taps, desktop.KeyTap, Retries, list[bool]]:
+    taps, retries = Taps(monkeypatch), Retries()
+    heard: list[bool] = []
+    tap = desktop.KeyTap(lambda *_event: None, retries, heard.append)
     assert tap.start()
     taps.refuse = True
     taps.watched[AppKit.NSWorkspaceDidWakeNotification](None)
-    assert said() == ["the key tap did not start again after a wake or a user switch: check Input Monitoring"]
+    return taps, tap, retries, heard
+
+
+def test_a_tap_refused_after_a_wake_is_tried_again_a_few_times_then_says_the_key_is_not_heard(
+    monkeypatch: pytest.MonkeyPatch, said: Callable[[], list[str]]
+) -> None:
+    taps, tap, retries, heard = refused_tap(monkeypatch)
+    while retries.pending:
+        assert heard == []
+        retries.fire()
+    assert retries.waits == list(desktop.RETRY_S)
+    assert sum(desktop.RETRY_S) <= 90
+    assert heard == [False]
+    assert not tap.listening
+    lines = said()
+    assert lines[0] == "the key tap did not start again after a wake or a user switch; trying again in 2 s"
+    assert lines[-1].startswith("the key tap did not start after 5 tries: the key is not heard until the next wake")
     tap.stop()
     assert taps.invalidated == ["tap 0"]
+
+
+def test_a_retry_that_works_makes_the_tap_again_and_shows_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    taps, tap, retries, heard = refused_tap(monkeypatch)
+    taps.refuse = False
+    retries.fire()
+    assert (tap.listening, taps.made, retries.pending, heard) == (True, ["tap 0", "tap 1"], [], [])
+
+
+def test_a_wake_after_the_retries_gave_up_makes_the_tap_and_says_the_key_is_heard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    taps, tap, retries, heard = refused_tap(monkeypatch)
+    while retries.pending:
+        retries.fire()
+    taps.refuse = False
+    taps.watched[AppKit.NSWorkspaceSessionDidBecomeActiveNotification](None)
+    assert (tap.listening, heard) == (True, [False, True])
+
+
+def test_a_wake_or_a_stop_cancels_a_retry_still_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    taps, tap, retries, _heard = refused_tap(monkeypatch)
+    taps.watched[AppKit.NSWorkspaceDidWakeNotification](None)
+    assert (retries.cancelled, retries.waits) == (1, [desktop.RETRY_S[0]] * 2)
+    tap.stop()
+    assert (retries.cancelled, retries.pending) == (2, [])
 
 
 @pytest.mark.parametrize("disabled", desktop.TAP_DISABLED)
@@ -508,17 +578,173 @@ def test_a_tap_macos_disabled_is_enabled_again_and_its_event_is_not_handled(
 ) -> None:
     taps = Taps(monkeypatch)
     heard: list[object] = []
-    assert desktop.KeyTap(lambda *event: heard.append(event)).start()
+    assert desktop.KeyTap(lambda *event: heard.append(event), Retries()).start()
     taps.enabled.clear()
     assert taps.callbacks[0](None, disabled, "the event", None) == "the event"
     assert taps.enabled == [("tap 0", True)]
     assert heard == []
 
 
+def posted_paste(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Return the events `post_paste` makes, without posting them."""
+    events: list[Any] = []
+    monkeypatch.setattr(Quartz, "CGEventPost", lambda _tap, event: events.append(event))
+    monkeypatch.setattr(desktop, "KEY_EVENT_GAP_S", 0.0)
+    desktop.post_paste()
+    return events
+
+
+def heard_by_the_tap(monkeypatch: pytest.MonkeyPatch, events: list[tuple[int, Any]]) -> list[tuple[int, int, int, int]]:
+    """Return what the tap's handler gets for each real (event type, event)."""
+    taps = Taps(monkeypatch)
+    heard: list[tuple[int, int, int, int]] = []
+    assert desktop.KeyTap(lambda *event: heard.append(event), Retries()).start()
+    for event_type, event in events:
+        assert taps.callbacks[0](None, event_type, event, None) is event
+    return heard
+
+
+def test_the_tap_reads_a_real_key_event_from_the_keyboard_driver(monkeypatch: pytest.MonkeyPatch) -> None:
+    key = keys.DICTATION_KEYS["right_option"]
+    source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
+    event = Quartz.CGEventCreateKeyboardEvent(source, key.keycode, True)
+    Quartz.CGEventSetType(event, FLAGS_CHANGED)
+    Quartz.CGEventSetFlags(event, keys.OPTION | key.mask)
+    heard = heard_by_the_tap(monkeypatch, [(FLAGS_CHANGED, event)])
+    assert heard == [(FLAGS_CHANGED, key.keycode, keys.OPTION | key.mask, keys.HID_SYSTEM_STATE)]
+    assert keys.classify(*heard[0], key) is keys.KeyKind.DOWN
+
+
+def test_the_tap_hears_the_apps_own_paste_from_another_source_so_it_is_no_chord(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = keys.DICTATION_KEYS["right_option"]
+    monkeypatch.setattr(desktop, "PASTE_KEY", desktop.PasteKey(lambda: {}))
+    posted = posted_paste(monkeypatch)
+    heard = heard_by_the_tap(monkeypatch, [(int(Quartz.CGEventGetType(event)), event) for event in posted])
+    command = int(Quartz.kCGEventFlagMaskCommand)
+    assert [(kind, code, flags & command) for kind, code, flags, _ in heard] == [
+        (FLAGS_CHANGED, desktop.COMMAND_KEY, command),
+        (KEY_DOWN, desktop.V_KEY, command),
+        (keys.KEY_UP, desktop.V_KEY, command),
+        (FLAGS_CHANGED, desktop.COMMAND_KEY, 0),
+    ]
+    # macOS gives a private source an arbitrary id, so only the keyboard driver's id can be told apart.
+    assert all(source != keys.HID_SYSTEM_STATE for *_, source in heard)
+    assert [keys.classify(*event, key) for event in heard] == [None] * 4
+
+
+DVORAK = {0x09: "k", 0x0B: "x", 0x2F: "v"}  # On Dvorak the US V key types K, and the US full stop key types V.
+
+
+@pytest.mark.parametrize(
+    ("typed", "code"),
+    [
+        ({0x09: "v", 0x0B: "b"}, 0x09),
+        (DVORAK, 0x2F),
+        ({0x02: "v", 0x09: "V", 0x2F: "v"}, 0x09),  # The US position wins when several keys type V.
+        ({0x2F: "v", 0x0B: "V"}, 0x0B),  # Otherwise the lowest key code wins, so the choice is the same every time.
+        ({0x09: "м"}, desktop.V_KEY),  # No key types V, so the paste keeps the US position.
+        ({}, desktop.V_KEY),
+    ],
+)
+def test_the_paste_key_is_the_one_that_types_v_in_the_layout(typed: dict[int, str], code: int) -> None:
+    assert desktop.paste_key(lambda: typed) == code
+
+
+def test_a_layout_that_cannot_be_read_pastes_with_the_us_key_and_logs_only_the_error_type() -> None:
+    logged = support.Logged()
+
+    def unreadable() -> dict[int, str]:
+        raise OSError("secret words")
+
+    assert desktop.paste_key(unreadable) == desktop.V_KEY
+    assert logged.lines == [("warning", "paste.layout_unread", {"error_type": "OSError"})]
+
+
+def layout_name() -> str:
+    """Return the id of this Mac's current keyboard layout, such as com.apple.keylayout.US."""
+    carbon, core = desktop._layout_libraries()
+    source = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+    try:
+        key = ctypes.c_void_p.in_dll(carbon, "kTISPropertyInputSourceID")
+        return str(objc.objc_object(c_void_p=carbon.TISGetInputSourceProperty(source, key)))
+    finally:
+        core.CFRelease(source)
+
+
+def test_this_macs_layout_is_read_and_its_paste_key_types_v() -> None:
+    typed = desktop.layout_letters()
+    assert set(typed) <= set(desktop.LAYOUT_KEYS)
+    assert sum(len(text) == 1 for text in typed.values()) >= 26
+    code = desktop.paste_key()
+    if any(text.lower() == "v" for text in typed.values()):
+        assert typed[code].lower() == "v"
+    else:
+        assert code == desktop.V_KEY
+    if layout_name() in ("com.apple.keylayout.US", "com.apple.keylayout.ABC"):
+        # With Command held these layouts type plain lower-case letters. Shift or Option would give others.
+        assert (typed[0x09], typed[0x07], code) == ("v", "x", 0x09)
+        assert set("abcdefghijklmnopqrstuvwxyz") <= set(typed.values())
+
+
+def test_a_desktop_made_off_the_main_thread_leaves_the_layout_to_the_main_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read_on: list[bool] = []
+
+    def read() -> dict[int, str]:
+        read_on.append(bool(AppKit.NSThread.isMainThread()))
+        return DVORAK
+
+    paste_key = desktop.PasteKey(read)
+    queued: list[Any] = []
+    monkeypatch.setattr(desktop, "PASTE_KEY", paste_key)
+    monkeypatch.setattr(desktop.runloop, "on_main_queue", queued.append)
+    monkeypatch.setattr(Quartz, "CFNotificationCenterAddObserver", lambda *_args: None)
+    thread = threading.Thread(target=desktop.desktop)
+    thread.start()
+    thread.join()
+    assert (read_on, paste_key.code, len(queued)) == ([], desktop.V_KEY, 1)
+    queued[0]()
+    assert (read_on, paste_key.code) == ([True], 0x2F)
+
+
+def test_the_paste_presses_the_layouts_v_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    paste_key = desktop.PasteKey(lambda: DVORAK)
+    paste_key.refresh()
+    monkeypatch.setattr(desktop, "PASTE_KEY", paste_key)
+    codes = [
+        int(Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode))
+        for event in posted_paste(monkeypatch)
+    ]
+    assert codes == [desktop.COMMAND_KEY, 0x2F, 0x2F, desktop.COMMAND_KEY]
+
+
+def test_the_paste_key_is_looked_up_with_the_desktop_and_again_when_the_layout_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    layout = {0x09: "v"}
+    paste_key = desktop.PasteKey(lambda: layout)
+    watched: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(desktop, "PASTE_KEY", paste_key)
+    monkeypatch.setattr(Quartz, "CFNotificationCenterAddObserver", lambda *args: watched.append(args))
+    desktop.desktop()
+    assert paste_key.code == 0x09
+    layout = DVORAK
+    desktop.desktop()  # A second desktop adds no second observer.
+    (_center, _observer, callback, name, _object, behaviour) = watched[0]
+    assert len(watched) == 1
+    assert (name, behaviour) == (desktop.LAYOUT_CHANGED, Quartz.CFNotificationSuspensionBehaviorDeliverImmediately)
+    paste_key.code = desktop.V_KEY
+    callback(None, None, desktop.LAYOUT_CHANGED, None, None)
+    assert paste_key.code == 0x2F
+
+
 def test_a_refused_tap_watches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     taps = Taps(monkeypatch)
     taps.refuse = True
-    assert not desktop.KeyTap(lambda *_event: None).start()
+    assert not desktop.KeyTap(lambda *_event: None, Retries()).start()
     assert taps.watched == {}
 
 
@@ -546,10 +772,11 @@ def test_relaunches_the_user_clicked_leave_a_hangs_relaunch_arranged(tmp_path: P
     relaunch = Relaunch(tmp_path)
     for n in range(runloop.RELAUNCH_LIMIT + 1):
         relaunch.now += 1.0
-        assert relaunch(counted=False) is None, n  # a click is not a hang loop: never limited, never counted
+        # A click is not a hang loop, so it is never limited and never counted.
+        assert relaunch(counted=False) is None, n
     assert not relaunch.counter.exists()
     relaunch.now += 1.0
-    assert relaunch() is None  # the hang's
+    assert relaunch() is None  # The relaunch after a hang.
     assert relaunch.recorded() == [relaunch.now]
     assert len(relaunch.spawned) == runloop.RELAUNCH_LIMIT + 2
 
@@ -559,15 +786,15 @@ def test_a_relaunch_older_than_the_window_no_longer_counts(tmp_path: Path) -> No
     for _ in range(runloop.RELAUNCH_LIMIT):
         relaunch.now += 1.0
         relaunch()
-    relaunch.now = 1_000_001.0 + runloop.RELAUNCH_WINDOW_S  # the first has just left the window
+    relaunch.now = 1_000_001.0 + runloop.RELAUNCH_WINDOW_S  # The first relaunch has just left the window.
     assert relaunch() is None
-    assert relaunch.recorded() == [1_000_002.0, 1_000_003.0, relaunch.now]  # only the last RELAUNCH_LIMIT kept
+    assert relaunch.recorded() == [1_000_002.0, 1_000_003.0, relaunch.now]  # Only the last RELAUNCH_LIMIT are kept.
 
 
 def test_a_damaged_counter_is_read_for_what_it_holds(tmp_path: Path) -> None:
     relaunch = Relaunch(tmp_path)
     relaunch.counter.parent.mkdir(parents=True)
-    later = relaunch.now + 5.0  # a time after now (the clock went back) does not count
+    later = relaunch.now + 5.0  # A time after now, from a clock that went back, does not count.
     relaunch.counter.write_text(f"garbage\n{relaunch.now - 1.0}\n{later}\n")
     assert runloop.recent_relaunches(relaunch.counter, lambda: relaunch.now) == [relaunch.now - 1.0]
 
@@ -583,7 +810,7 @@ def test_the_waiter_waits_for_this_process_and_then_opens_the_app_quoted(tmp_pat
 
 def test_an_unbundled_process_is_never_relaunched(tmp_path: Path, said: Callable[[], list[str]]) -> None:
     relaunch = Relaunch(tmp_path)
-    assert runloop.own_app_path() is None  # pytest is not an app
+    assert runloop.own_app_path() is None  # pytest is not an app.
     refused = runloop.relaunch(counter=relaunch.counter, spawn=relaunch.spawned.append)
     assert refused == "relaunch refused: not running as an app"
     assert relaunch.spawned == []
@@ -591,8 +818,8 @@ def test_an_unbundled_process_is_never_relaunched(tmp_path: Path, said: Callable
     assert said() == [refused]
 
 
-WAIT_S = 0.5  # the stand-in process that the real waiter waits for lives this long
-WAITER_LIMIT_S = 5.0  # the waiter acts within a few polls of the exit; this long means it did not
+WAIT_S = 0.5  # The stand-in process that the real waiter waits for lives this long.
+WAITER_LIMIT_S = 5.0  # The waiter acts within a few polls of the exit, so this long means it did not.
 
 
 def test_a_real_detached_waiter_acts_only_after_the_process_exits(tmp_path: Path) -> None:
@@ -601,8 +828,8 @@ def test_a_real_detached_waiter_acts_only_after_the_process_exits(tmp_path: Path
     shell, flag, script = runloop.waiter(process.pid, marker)
     runloop.spawn_detached([shell, flag, script.replace(f"exec {runloop.OPEN} -g", "exec /usr/bin/touch")])
     time.sleep(WAIT_S / 2)
-    assert not marker.exists()  # the process is still running
-    process.wait()  # reaped: a zombie would still answer kill -0
+    assert not marker.exists()  # The process is still running.
+    process.wait()  # Reap it, because a zombie would still answer kill -0.
     end = time.monotonic() + WAITER_LIMIT_S
     while not marker.exists() and time.monotonic() < end:
         time.sleep(runloop.RELAUNCH_POLL_S)
@@ -612,7 +839,7 @@ def test_a_real_detached_waiter_acts_only_after_the_process_exits(tmp_path: Path
 def test_the_clipboard_calls_round_trip_on_a_private_pasteboard_for_this_mac_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """On a pasteboard of its own, so no test touches the user's clipboard."""
+    """Use a pasteboard of its own, so that no test touches the user's clipboard."""
     board = AppKit.NSPasteboard.pasteboardWithUniqueName()
     prepared: list[int] = []
     prepare = desktop._prepare
@@ -633,10 +860,10 @@ def test_the_clipboard_calls_round_trip_on_a_private_pasteboard_for_this_mac_onl
         assert desktop.clipboard_concealed(saved)
         ours = desktop.clipboard_write("the text", transient=False)
         assert ours == desktop.clipboard_count()
-        assert not desktop.clipboard_concealed(desktop.clipboard_save())  # an ordinary copy carries no marker
+        assert not desktop.clipboard_concealed(desktop.clipboard_save())  # An ordinary copy carries no marker.
         desktop.clipboard_restore(saved)
         assert str(board.stringForType_(AppKit.NSPasteboardTypeString)) == "a password"
-        assert prepared == [1, 1]  # the write and the restore both cleared for this Mac only
+        assert prepared == [1, 1]  # The write and the restore were both cleared for this Mac only.
         desktop.clipboard_clear()
         assert board.stringForType_(AppKit.NSPasteboardTypeString) is None
         assert desktop.clipboard_access() in {0, 1, 2, 3}

@@ -1,10 +1,11 @@
 #!/bin/bash
-# Build Secretarybird.app, a signed launcher that points at the repo's pixi env (a Python change needs no rebuild).
+# Build Secretarybird.app, a signed launcher that points at the repo's pixi env, so a Python change needs no rebuild.
 #
 #   pixi run build-app
-#       Local build, only from ../secretarybird-app; signed by $SECRETARYBIRD_SIGN_IDENTITY, installed to ~/Applications.
+#       Local build. It runs only from ../secretarybird-app, is signed by $SECRETARYBIRD_SIGN_IDENTITY
+#       and is installed to ~/Applications.
 #   pixi run build-app --dev <out dir> [--repo-path <path>] [-- <python args>...]
-#       Ad-hoc signed dev build in <out dir>, no Dock icon, no alert, never installed.
+#       Ad-hoc signed dev build in <out dir>. It has no Dock icon, shows no alert and is never installed.
 set -euo pipefail
 
 APP_NAME=Secretarybird
@@ -15,10 +16,10 @@ ADHOC_IDENTITY=-
 INSTALL_DIR="$HOME/Applications"
 LOCAL_LOG="$HOME/Library/Logs/Secretarybird/secretarybird.log"
 DEV_LOG_NAME=secretarybird.log
-DEFAULT_PYTHON_ARGS=(-P -s -m secretarybird app)  # -P: repo root off sys.path; -s: no user site
+DEFAULT_PYTHON_ARGS=(-P -s -m secretarybird app)  # -P keeps the repo root off sys.path and -s skips the user site.
 MIN_MACOS=14.0
-PYTHON_DYLIB=.pixi/envs/default/lib/libpython3.12.dylib  # matches the launcher's PYTHON
-EX_USAGE=64  # sysexits.h
+PYTHON_DYLIB=.pixi/envs/default/lib/libpython3.12.dylib  # Must match PYTHON in the launcher.
+EX_USAGE=64  # Exit codes from sysexits.h.
 EX_CONFIG=78
 
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -31,7 +32,7 @@ fail() {
 }
 
 dev=false
-custom=false  # --repo-path or python args given
+custom=false  # Set when --repo-path or python args are given.
 out_dir=
 repo_path=$repo
 python_args=("${DEFAULT_PYTHON_ARGS[@]}")
@@ -113,7 +114,7 @@ done
 /usr/bin/plutil -lint -s "$plist"
 ! /usr/bin/grep -q '@[A-Z_]*@' "$plist" || fail "a placeholder is left in Info.plist"
 
-# no hardened runtime: the launcher loads the env's libpython, signed by someone else
+# Sign without the hardened runtime, because the launcher loads the env's libpython, which someone else signed.
 /usr/bin/xattr -cr "$app"
 /usr/bin/codesign --force --sign "$identity" "$app"
 /usr/bin/codesign --verify --strict "$app"

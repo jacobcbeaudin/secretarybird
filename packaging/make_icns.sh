@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build AppIcon.icns from an SVG master with sips and iconutil (no Xcode).
-#   packaging/make_icns.sh <master.svg> <out.icns>
+# Build AppIcon.icns from an SVG master with sips and iconutil, without Xcode.
+# Usage: packaging/make_icns.sh <master.svg> <out.icns>
 set -euo pipefail
 
 MASTER_PX=1024
@@ -18,7 +18,7 @@ out=$2
 work=$(mktemp -d "${TMPDIR:-/tmp}/secretarybird-icon.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-# sips exits 0 when it cannot read its input, so check its output
+# sips exits 0 even when it cannot read its input, so check that it wrote a file.
 /usr/bin/sips -s format png -z "$MASTER_PX" "$MASTER_PX" "$svg" --out "$work/master.png" >/dev/null 2>&1 || true
 if [[ ! -s "$work/master.png" ]]; then
     echo "$0: sips could not render $svg" >&2

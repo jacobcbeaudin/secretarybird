@@ -7,12 +7,12 @@ import sys
 from tests import support
 
 HARNESS_LIBRARIES = {"jiwer", "pyarrow", "wordfreq", "marimo", "whisper_normalizer", "mlx_audio", "transformers"}
-# llvmlite's JIT dies under the hardened runtime
+# The tool must not load these, because llvmlite's JIT dies under the hardened runtime.
 LIBROSA = {"librosa", "numba", "llvmlite", "scipy", "sklearn"}
 
 
 def imports() -> dict[str, set[str]]:
-    """Each package module, by dotted name, and the package modules it imports."""
+    """Map each package module, by dotted name, to the package modules it imports."""
     return {name: support.imported(source) for name, source in support.sources().items()}
 
 
@@ -47,9 +47,9 @@ PYOBJC = {"AppKit", "ApplicationServices", "Foundation", "LocalAuthentication", 
 PLATFORM = ("macos", "pill", "ui")
 ROOTS = {"__init__", "__main__", "cli", "startup", "app", "check", "standins"}
 PYOBJC_ROOTS = {"app"}
-# core is every top-level module but the roots; the roots may import anything
+# The core layer is every top-level module except the roots. The roots may import anything.
 MAY_NOT_IMPORT = {"core": set(PLATFORM), "macos": {"pill", "ui"}, "pill": {"ui"}, "ui": set(), "root": set()}
-EXCEPTION_LOGGERS = {"app", "logs"}  # the crash hooks
+EXCEPTION_LOGGERS = {"app", "logs", "dbkey"}  # The crash hooks, and dbkey.start, which never sees dictated text.
 
 
 def layer(module: str) -> str:
@@ -60,7 +60,7 @@ def layer(module: str) -> str:
 
 
 def pyobjc(source: str) -> set[str]:
-    """The PyObjC modules a source imports, plainly or by name."""
+    """Return the PyObjC modules that a source imports, either with an import statement or by name in a string."""
     found: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -89,7 +89,7 @@ def test_only_the_platform_packages_and_app_modes_roots_import_pyobjc() -> None:
 
 
 def test_only_the_keychain_module_imports_security() -> None:
-    """So the test guard on `keychain.security` covers every Keychain call."""
+    """Check this so that the test guard on `keychain.security` covers every Keychain call."""
     found = {name for name, source in support.sources().items() if "Security" in support.imported_names(source)}
     assert found == {"macos.keychain"}
 
@@ -98,7 +98,7 @@ NETWORK = ("urllib.request", "urllib.error", "http", "socket", "ssl", "truststor
 
 
 def network_imports(source: str) -> set[str]:
-    """The modules a source imports that can reach the network (urllib.parse cannot)."""
+    """Return the modules that a source imports that can reach the network. urllib.parse cannot."""
     names: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -114,7 +114,7 @@ def test_only_the_model_download_imports_anything_that_reaches_the_network() -> 
 
 
 def test_every_package_file_is_a_docstring_only() -> None:
-    """No re-exports, so a test's stand-in lands on the module that reads the name."""
+    """Allow no re-exports, so that a test's stand-in replaces the name in the module that reads it."""
     packages = [name for name in support.sources() if name in PLATFORM]
     assert sorted(packages) == sorted(PLATFORM)
     for name in packages:
@@ -124,7 +124,7 @@ def test_every_package_file_is_a_docstring_only() -> None:
 
 
 def test_no_module_logs_an_exceptions_message() -> None:
-    """An error's message can quote dictated text: log type names only."""
+    """An error's message can quote dictated text, so modules must log only type names."""
     found = {
         name: support.calls_named(source, {"exception"})
         for name, source in support.sources().items()

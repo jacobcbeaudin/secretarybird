@@ -1,4 +1,4 @@
-"""The encryption key in the login Keychain: one generic password per account. Never logs a value."""
+"""Keep the encryption key in the login Keychain as one generic password per account. No value is ever logged."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ import Security
 from secretarybird.dbkey import Item, KeychainError
 
 KEY_SERVICE = "Secretarybird encryption key"
-ENCODING = "ascii"  # the value is hex
+ENCODING = "ascii"  # The value is hex.
 
 
 def security() -> Any:
-    """The only way to the Keychain, so tests can refuse it."""
+    """Return the Security module. This is the only way to the Keychain, so tests can refuse it."""
     return Security
 
 
@@ -25,7 +25,7 @@ def _query(account: str) -> dict[Any, Any]:
         sec.kSecClass: sec.kSecClassGenericPassword,
         sec.kSecAttrService: KEY_SERVICE,
         sec.kSecAttrAccount: account,
-        sec.kSecAttrSynchronizable: False,  # never synced to iCloud
+        sec.kSecAttrSynchronizable: False,  # The item is never synced to iCloud.
     }
 
 
@@ -47,7 +47,7 @@ def read(account: str) -> Item | None:
     try:
         value = data.decode(ENCODING)
     except UnicodeDecodeError:
-        value = ""  # not a Secretarybird key: dbkey names it so
+        value = ""  # The item is not a Secretarybird key, and dbkey reports it as such.
     return Item(value, None if when is None else _datetime(when))
 
 
@@ -56,7 +56,7 @@ def _datetime(when: Any) -> datetime:
 
 
 def add(account: str, value: str) -> None:
-    """Add the item; an existing one raises `errSecDuplicateItem` and keeps its value."""
+    """Add the item. If one already exists, this raises `errSecDuplicateItem` and the item keeps its value."""
     sec = security()
     status, _ = sec.SecItemAdd({**_query(account), sec.kSecValueData: _value(value)}, None)
     if status != 0:

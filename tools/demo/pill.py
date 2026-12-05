@@ -19,10 +19,10 @@ from secretarybird.pill.cards import attach
 from secretarybird.pill.shape import SIZES, Display
 from secretarybird.pill.view import Look, Pill, paint, paint_tag, tag_frame, tag_text, tag_width
 
-LEVEL_S = 0.04  # the microphone's block rate
+LEVEL_S = 0.04  # Matches the microphone's block rate.
 MICROPHONE = "MacBook Pro Microphone"
-SHOTS = {"short": MICROPHONE, "long": "Sam\u2019s AirPods Pro \u2013 Find My"}  # stand-in names
-BACKGROUNDS = {"light": 0.93, "dark": 0.14}  # grey behind the pill
+SHOTS = {"short": MICROPHONE, "long": "Sam\u2019s AirPods Pro \u2013 Find My"}  # Made-up microphone names.
+BACKGROUNDS = {"light": 0.93, "dark": 0.14}  # The grey level behind the pill.
 CANVAS, SCALE = (300.0, 100.0), 2
 HEIGHTS = (0.2, 0.55, 0.95, 0.5, 0.85, 0.35, 0.7, 0.45, 0.2, 0.1)
 SCRIPT: tuple[tuple[str, float], ...] = (
@@ -36,7 +36,7 @@ SCRIPT: tuple[tuple[str, float], ...] = (
 
 
 def voice(t: float) -> float:
-    """A made-up voice level that rises and falls like speech."""
+    """Return a made-up voice level that rises and falls like speech."""
     return max(0.0, 0.55 + 0.45 * math.sin(7.0 * t) * math.sin(1.9 * t))
 
 
@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def shot(name: str, grey: float) -> Any:
-    """Recording with the tag over a plain grey, drawn offscreen at 2x."""
+    """Draw the Recording state with its tag over a plain grey, offscreen at 2x."""
     w, h = CANVAS
     rep = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(  # noqa: E501
         None, int(w * SCALE), int(h * SCALE), 8, 4, True, False, AppKit.NSDeviceRGBColorSpace, 0, 0
@@ -95,7 +95,7 @@ def shot(name: str, grey: float) -> Any:
 
 
 def snapshot(folder: Path) -> list[Path]:
-    """PNGs of the tag, short and long, over light and dark; no window."""
+    """Write PNGs of the short and long tag over light and dark backgrounds, without a window."""
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
     for kind, name in SHOTS.items():

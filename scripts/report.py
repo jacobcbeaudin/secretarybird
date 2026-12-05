@@ -1,4 +1,4 @@
-"""Usage report from the dictation records and the app's JSON log; never the dictated text.
+"""Print a usage report from the dictation records and the app's JSON log, without the dictated text.
 
 Usage: pixi run python scripts/report.py [--data-folder DIR] [--log FILE ...] [--since DATE] [--compare A B]
 
@@ -29,36 +29,36 @@ if TYPE_CHECKING:
 NO_HISTORY = "History: none yet (Secretarybird.app makes it at its first start)."
 LOG_FILES = (
     Path("~/Library/Logs/Secretarybird/secretarybird.log").expanduser(),
-    Path("~/Library/Logs/Secretarybird/secretarybird.log.1").expanduser(),  # the launcher's one rotated copy
+    Path("~/Library/Logs/Secretarybird/secretarybird.log.1").expanduser(),  # The launcher keeps one rotated copy.
 )
-DROPPED_KEY = "text"  # dictated text: dropped as each JSON object is built, never kept or printed
-UNSTAMPED = "unstamped"  # the version of a record from before the run stamp
+DROPPED_KEY = "text"  # The dictated text is dropped as each JSON object is built and is never kept or printed.
+UNSTAMPED = "unstamped"  # Version label for a record from before the run stamp.
 SHORT_COMMIT = 7
-SPAN_ENDS = 2  # (start, end)
+SPAN_ENDS = 2  # A span is a (start, end) pair.
 
-IDLE_THRESHOLD_S = 20.0  # after 20 s of quiet the model's memory leaves residency
-FLOW_LIMIT_MS = 1000.0  # service level: share of release to paste under this
+IDLE_THRESHOLD_S = 20.0  # After 20 s of quiet, the model's memory leaves residency.
+FLOW_LIMIT_MS = 1000.0  # The service level is the share of release-to-paste times under this.
 RING_DELAY_S = 0.5
 RING_FLOOR_S = 0.5
 RING_STEP_MS = 50.0
 LONG_HOLD_MS = 20_000.0
-REDICTATION_S = 15.0  # same app this soon after the previous dictation
+REDICTATION_S = 15.0  # A dictation into the same app this soon after the previous one is a re-dictation.
 WORDS_PER = 100
 
 Z_95 = 1.959964
 CONFIDENCE = 0.95
 BOOTSTRAP_RESAMPLES = 10_000
-BOOTSTRAP_CHUNK = 1_000  # so a large arm does not need one huge array
-BOOTSTRAP_SEED = 0  # same data, same intervals
-QUANTILE_METHOD = "inverted_cdf"  # nearest rank, as dictation.summary
+BOOTSTRAP_CHUNK = 1_000  # Resample in chunks so a large arm does not need one huge array.
+BOOTSTRAP_SEED = 0  # A fixed seed gives the same intervals for the same data.
+QUANTILE_METHOD = "inverted_cdf"  # Nearest rank, as in dictation.summary.
 P50, P90, P95 = 0.5, 0.9, 0.95
 
-XMR_FACTOR = 2.66  # limits: centre +/- this many mean moving ranges
-XMR_RUN = 8  # points in a row on one side that flag a shift
+XMR_FACTOR = 2.66  # The limits are the centre +/- this many mean moving ranges.
+XMR_RUN = 8  # This many points in a row on one side of the centre flag a shift.
 XMR_MIN_POINTS = 2
 XMR_LISTED = 5
 
-# reasons in `dictation` events for a press that was not a dictation (dictation.hold)
+# Reasons that `dictation` events give for a press that was not a dictation (see dictation.hold).
 TAP_REASON = "too short to be a dictation"
 CHORD_REASON = "another key was pressed with it"
 IGNORED = "ignored"
@@ -84,7 +84,7 @@ def parse(line: str) -> dict[str, Any] | None:
 
 
 def moment(value: object) -> datetime | None:
-    """An ISO time as an aware datetime (a naive one is local time), or None."""
+    """Parse an ISO time as an aware datetime, or return None. A naive time is taken as local time."""
     if not isinstance(value, str):
         return None
     try:
@@ -103,15 +103,15 @@ def numbers(value: object) -> dict[str, float]:
 @dataclass(frozen=True)
 class Record:
     id: str
-    down: datetime  # the key-down, to the second
+    down: datetime  # Time of the key-down, to the second.
     outcome: str
     version: str
     commit: str | None
     app_version: str | None
-    app: str  # bundle id or name; empty when unknown
-    duration_ms: float  # the audio's length
+    app: str  # Bundle id or name, or empty when unknown.
+    duration_ms: float  # Length of the audio.
     timings: dict[str, float]
-    span_end_ms: float | None  # last span's end from the key-down
+    span_end_ms: float | None  # End of the last span, measured from the key-down.
     words: int | None
 
     @property
@@ -128,7 +128,7 @@ def string(value: object) -> str | None:
 
 
 def version_label(version: object) -> tuple[str, str | None, str | None]:
-    """(label, commit, app version)."""
+    """Return (label, commit, app version) for a record's version stamp."""
     if not isinstance(version, dict):
         return UNSTAMPED, None, None
     commit, app = string(version.get("commit")), string(version.get("app"))
@@ -143,7 +143,7 @@ def version_label(version: object) -> tuple[str, str | None, str | None]:
 
 
 def to_record(found: dict[str, Any]) -> Record | None:
-    """A parsed line as a Record, or None without an id or a readable time."""
+    """Build a Record from a parsed line, or return None if it has no id or no readable time."""
     down = moment(found.get("time"))
     if down is None or not isinstance(found.get("id"), str):
         return None
@@ -203,10 +203,10 @@ class Read:
 
 
 def read(records: Iterable[Mapping[str, Any]], log_files: Iterable[Path]) -> Read:
-    """A missing log is no lines."""
+    """Read the records and the log files. A missing log file counts as having no lines."""
     got = Read()
     for kept in records:
-        found = parse(json.dumps(kept))  # through the same hook
+        found = parse(json.dumps(kept))  # Pass the record through the same hook so its text is dropped too.
         record = to_record(found) if found is not None else None
         if record is None:
             got.bad_records += 1
@@ -232,12 +232,12 @@ def read(records: Iterable[Mapping[str, Any]], log_files: Iterable[Path]) -> Rea
 
 
 def idle_gaps(records: Sequence[Record], events: Sequence[Event]) -> dict[str, float | None]:
-    """Each record's idle gap in seconds since the last press ended; None for the first."""
+    """Return each record's idle gap in seconds since the last press ended, or None for the first record."""
     ends = sorted([r.end for r in records] + [e.at for e in events if e.name == "dictation"])
     gaps: dict[str, float | None] = {}
     before: datetime | None = None
     i = 0
-    for record in records:  # both in time order
+    for record in records:  # Records and ends are both in time order.
         while i < len(ends) and ends[i] < record.down:
             before = ends[i]
             i += 1
@@ -254,7 +254,7 @@ def quantile(values: Sequence[float], q: float) -> float:
 
 
 def wilson(hits: int, n: int) -> tuple[float, float]:
-    """95% Wilson score interval."""
+    """Return the 95% Wilson score interval."""
     p = hits / n
     centre = (p + Z_95**2 / (2 * n)) / (1 + Z_95**2 / n)
     half = Z_95 * math.sqrt(p * (1 - p) / n + Z_95**2 / (4 * n * n)) / (1 + Z_95**2 / n)
@@ -262,19 +262,19 @@ def wilson(hits: int, n: int) -> tuple[float, float]:
 
 
 def share_under(limit: float) -> Callable[[np.ndarray], np.ndarray]:
-    """Each row's share of values under `limit`."""
+    """Return a statistic that gives each row's share of values under `limit`."""
     return lambda rows: (rows < limit).mean(axis=1)
 
 
 def quantile_of(q: float) -> Callable[[np.ndarray], np.ndarray]:
-    """Each row's q quantile."""
+    """Return a statistic that gives each row's q quantile."""
     return lambda rows: np.quantile(rows, q, axis=1, method=QUANTILE_METHOD)
 
 
 def resampled(
     values: Sequence[float], statistic: Callable[[np.ndarray], np.ndarray], rng: np.random.Generator
 ) -> np.ndarray:
-    """The statistic over BOOTSTRAP_RESAMPLES resamples with replacement."""
+    """Compute the statistic over BOOTSTRAP_RESAMPLES resamples with replacement."""
     data = np.asarray(values, dtype=float)
     out = [
         statistic(rng.choice(data, size=(min(BOOTSTRAP_CHUNK, BOOTSTRAP_RESAMPLES - done), len(data))))
@@ -296,33 +296,33 @@ def bootstrap(values: Sequence[float], statistic: Callable[[np.ndarray], np.ndar
 def bootstrap_difference(
     a: Sequence[float], b: Sequence[float], statistic: Callable[[np.ndarray], np.ndarray]
 ) -> tuple[float, float]:
-    """Interval of statistic(B) - statistic(A), each arm resampled on its own."""
+    """Return the interval of statistic(B) - statistic(A), resampling each arm on its own."""
     rng = np.random.default_rng(BOOTSTRAP_SEED)
     return interval(resampled(b, statistic, rng) - resampled(a, statistic, rng))
 
 
 @dataclass(frozen=True)
 class Chart:
-    """An XmR chart on log milliseconds, limits back in milliseconds."""
+    """XmR chart computed on log milliseconds, with the limits converted back to milliseconds."""
 
     centre_ms: float
     lower_ms: float
     upper_ms: float
-    outside: list[str]  # ids
-    runs: int  # runs of XMR_RUN on one side of the centre
+    outside: list[str]  # Ids of the points outside the limits.
+    runs: int  # Number of runs of XMR_RUN points on one side of the centre.
 
 
 def xmr(points: Sequence[tuple[str, float]]) -> Chart | None:
-    """The chart for (id, ms) points in time order, or None."""
+    """Build the chart for (id, ms) points in time order, or return None if there are too few."""
     if len(points) < XMR_MIN_POINTS:
         return None
-    x = np.log(np.asarray([max(ms, 1.0) for _, ms in points]))  # 0 ms counts as 1 ms
+    x = np.log(np.asarray([max(ms, 1.0) for _, ms in points]))  # Count 0 ms as 1 ms so the log is defined.
     centre = float(x.mean())
     spread = XMR_FACTOR * float(np.abs(np.diff(x)).mean())
     lower, upper = centre - spread, centre + spread
     outside = [pid for (pid, _), v in zip(points, x, strict=True) if v < lower or v > upper]
     runs, length, side = 0, 0, 0.0
-    for now in np.sign(x - centre).tolist():  # a point on the centre ends a run
+    for now in np.sign(x - centre).tolist():  # A point on the centre ends a run.
         length = length + 1 if now == side else 1
         side = now
         if now != 0 and length == XMR_RUN:
@@ -331,7 +331,7 @@ def xmr(points: Sequence[tuple[str, float]]) -> Chart | None:
 
 
 def suggested_ring_delay(warm_p90_ms: float) -> float:
-    """Warm p90 rounded up to RING_STEP_MS, in seconds, at least RING_FLOOR_S."""
+    """Round the warm p90 up to RING_STEP_MS and return it in seconds, but at least RING_FLOOR_S."""
     return max(RING_FLOOR_S, math.ceil(warm_p90_ms / RING_STEP_MS) * RING_STEP_MS / 1000)
 
 
@@ -340,7 +340,10 @@ def day(value: str) -> date | None:
 
 
 def selector(token: str) -> Callable[[Record], bool]:
-    """A --compare arm: `START..END` (inclusive, either end open), `unstamped`, a commit prefix or an app version."""
+    """Return the filter for a --compare arm.
+
+    An arm is `START..END` (inclusive, either end open), `unstamped`, a commit prefix or an app version.
+    """
     if ".." in token:
         start, end = (day(part) for part in token.split("..", 1))
         return lambda r: (start is None or r.down.date() >= start) and (end is None or r.down.date() <= end)
@@ -350,7 +353,7 @@ def selector(token: str) -> Callable[[Record], bool]:
 
 
 def since_time(value: str) -> datetime:
-    """--since: a date (from its local midnight) or a time."""
+    """Parse --since, which is a date (counted from its local midnight) or a time."""
     found = moment(value if "T" in value else f"{value}T00:00:00")
     if found is None:
         raise argparse.ArgumentTypeError(f"not an ISO date or time: {value!r}")
@@ -366,7 +369,7 @@ def pct(value: float) -> str:
 
 
 def paste_times(records: Iterable[Record]) -> list[tuple[str, float]]:
-    """(id, release to paste) for each pasted dictation with the timing."""
+    """Return (id, release to paste) for each pasted dictation that has the timing."""
     return [
         (r.id, r.timings["release_to_paste"])
         for r in records
@@ -531,7 +534,7 @@ def compare_section(records: Sequence[Record], gaps: dict[str, float | None], ar
 
 
 def report(got: Read, since: datetime | None = None, compare: tuple[str, str] | None = None) -> str:
-    """Every section as text. Strata come from all records, before the --since cut."""
+    """Return every section as text. The strata come from all records, before the --since cut."""
     gaps = idle_gaps(got.records, got.events)
     records = [r for r in got.records if since is None or r.down >= since]
     events = [e for e in got.events if since is None or e.at >= since]
@@ -566,7 +569,10 @@ def report(got: Read, since: datetime | None = None, compare: tuple[str, str] | 
 
 
 def history(folder: Path, keychain: dbkey.Keychain) -> list[dict[str, Any]] | str:
-    """Read-only, without the text; a str is why they could not be read."""
+    """Read the history records read-only and without the text.
+
+    Return a str with the reason instead if they cannot be read.
+    """
     if not store.db_path(folder).exists():
         return []
     started = dbkey.start(folder, keychain, app=False)

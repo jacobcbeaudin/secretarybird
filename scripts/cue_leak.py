@@ -1,7 +1,7 @@
-"""Did a cue reach the recording? Estimate a cue's level in a saved dictation's FLAC.
+"""Estimate whether a cue reached a saved dictation's FLAC recording, and how loud it is there.
 
 Usage: pixi run python scripts/cue_leak.py FLAC --cue start|stop|problem [--at SECONDS] [--window SECONDS]
-Matched filter at every lag; prints one JSON object of numbers, never the audio.
+The script runs a matched filter at every lag and prints one JSON object of numbers, never the audio.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ import soxr
 
 from secretarybird.sounds import CUES, Cue
 
-Z_HEARD = 10.0  # noise alone reached 7.6 in synthetic trials
-CORRELATION_HEARD = 0.15  # noise alone reached 0.13
+Z_HEARD = 10.0  # Noise alone reached 7.6 in synthetic trials.
+CORRELATION_HEARD = 0.15  # Noise alone reached 0.13.
 MAD_TO_SIGMA = 1.4826
 FLOOR = 1e-12
 
@@ -27,10 +27,10 @@ FLOOR = 1e-12
 class Leak:
     heard: bool
     at_s: float
-    gain_db: float  # against the cue file's own level
+    gain_db: float  # Relative to the cue file's own level.
     peak_dbfs: float
     correlation: float
-    z: float  # robust z (median and MAD) of the correlation against the other lags
+    z: float  # Robust z-score of the correlation, from the median and MAD of the other lags.
 
 
 def load_cue(cue: Cue, rate: int, folder: Path = CUES) -> np.ndarray:
@@ -41,7 +41,10 @@ def load_cue(cue: Cue, rate: int, folder: Path = CUES) -> np.ndarray:
 def estimate(
     recording: np.ndarray, rate: int, cue: np.ndarray, at_s: float | None = None, window_s: float = 0.3
 ) -> Leak:
-    """Find `cue` in `recording` (both mono at `rate`), near `at_s` when given, and how loud it is."""
+    """Find `cue` in `recording` and measure how loud it is there.
+
+    Both arrays are mono at `rate`. When `at_s` is given, search only near it.
+    """
     n = len(cue)
     first = 0 if at_s is None else max(0, round((at_s - window_s) * rate))
     last = len(recording) - n if at_s is None else min(len(recording) - n, round((at_s + window_s) * rate))

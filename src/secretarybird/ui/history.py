@@ -1,4 +1,7 @@
-"""The History page: dictations by day, search, copy, delete, and Fix, which teaches the dictionary a misheard term."""
+"""The History page, which lists dictations by day and offers search, copy, delete and Fix.
+
+Fix teaches the dictionary a term that the model misheard.
+"""
 
 from __future__ import annotations
 
@@ -28,23 +31,23 @@ if TYPE_CHECKING:
     from secretarybird.ui.shell import PageFactory, Shell
 
 
-LOADING_SPINNER_DELAY_S = 0.5  # so a quick read never flashes the spinner
+LOADING_SPINNER_DELAY_S = 0.5  # This delay keeps a quick read from flashing the spinner.
 COPIED_CHECK_S = 1.0
-MATCH_DEBOUNCE_S = 0.25  # recount matches after the last keystroke
+MATCH_DEBOUNCE_S = 0.25  # Recount matches this long after the last keystroke.
 MATCHES_SHOWN = 5
-MATCH_CONTEXT_CHARS = 24  # either side of the change
+MATCH_CONTEXT_CHARS = 24  # Characters shown on either side of the change.
 READ_THREAD = "history read"
-LIST_MIN_PT = 296.0  # with DETAIL_MIN_PT and the divider, fits a 560 pt content
+LIST_MIN_PT = 296.0  # With DETAIL_MIN_PT and the divider, this fits 560 pt of content.
 DETAIL_MIN_PT = 260.0
 GROUP_ROW_PT = 28.0
 COPY_BUTTON_PT = 28.0
 PREVIEW_LINES = 2
 POPOVER_FIELD_PT = 220.0
 WRITING_TOOLS_NONE = -1  # NSWritingToolsBehaviorNone
-RETURN_KEYS = (36, 76)  # Return and the keypad's Enter
-DELETE_KEYS = (51, 117)  # Delete and Forward Delete
+RETURN_KEYS = (36, 76)  # Return and the keypad's Enter.
+DELETE_KEYS = (51, 117)  # Delete and Forward Delete.
 ROW_TIME_FORMAT = "%H:%M"
-DETAIL_DAY_FORMAT = "%a %-d %b"  # "Tue 24 Nov"
+DETAIL_DAY_FORMAT = "%a %-d %b"  # For example, "Tue 24 Nov".
 
 EMPTY_SYMBOL = "waveform"
 NOTHING_HEARD = "Nothing heard"
@@ -81,7 +84,8 @@ DELETE_LINE = "Its text and audio are removed from this Mac."
 NOT_DELETED = "The dictation could not be deleted."
 DICTIONARY_REFUSED = "The dictionary was not changed: {why}"
 BADGES = {"copied": "Copied", "empty": "No text", "failed": "Failed"}
-BADGE_SYMBOLS = {"copied": "doc.on.doc", "empty": "waveform.slash"}  # not problems: no SIGNAL colour
+# These outcomes are not problems, so they get no SIGNAL colour.
+BADGE_SYMBOLS = {"copied": "doc.on.doc", "empty": "waveform.slash"}
 OUTCOME_WORDS = {"pasted": "Pasted", **BADGES}
 
 
@@ -95,7 +99,7 @@ class State(StrEnum):
 
 @dataclass(frozen=True)
 class Item:
-    """One dictation as the page shows it, with the folded text search reads."""
+    """One dictation as the page shows it, with the case-folded text that search reads."""
 
     dictation: Dictation
     fixed: Fixed
@@ -119,14 +123,14 @@ def make_item(dictation: Dictation, fixes: Iterable[Correction], day: str) -> It
 
 @dataclass(frozen=True)
 class Header:
-    """A day's floating group row."""
+    """A floating group row for one day."""
 
     label: str
 
 
 @dataclass(frozen=True)
 class Loaded:
-    """The items newest first, the corrections by dictation, and the lines that could not be used."""
+    """Hold the items newest first, the corrections by dictation, and the lines that could not be used."""
 
     items: tuple[Item, ...] = ()
     fixes: dict[str, list[Correction]] = field(default_factory=dict)
@@ -134,7 +138,7 @@ class Loaded:
 
 
 def load(reader: history.Reader, today: date) -> Loaded:
-    """Read the history into items, newest first in day groups. Off the main thread."""
+    """Read the history into items, newest first in day groups. Run this off the main thread."""
     read, fixes = reader.dictations(), reader.corrections()
     by_id = history.by_dictation(fixes.items)
     items = tuple(
@@ -146,7 +150,7 @@ def load(reader: history.Reader, today: date) -> Loaded:
 
 
 class HistoryModel:
-    """The page in plain Python: items, search, table rows, selection and state."""
+    """Model the page in plain Python, including its items, search, table rows, selection and state."""
 
     def __init__(self, today: Callable[[], date] = date.today) -> None:
         self.today = today
@@ -169,7 +173,7 @@ class HistoryModel:
         self._refilter()
 
     def drop(self) -> None:
-        """Forget every text; the next show reads again."""
+        """Forget every text so that the next show reads the history again."""
         self.items, self.fixes, self.problems, self.rows = [], {}, (), []
         self.selected, self.query, self.state = None, "", State.LOADING
 
@@ -182,7 +186,7 @@ class HistoryModel:
         self.items.insert(0, make_item(dictation, (), day))
 
     def deleted(self, ident: str) -> None:
-        """Drop a deleted dictation; the selection moves to the row below, or above."""
+        """Drop a deleted dictation and move the selection to the row below, or to the row above if there is none."""
         shown = [row.id for row in self.rows if isinstance(row, Item)]
         if self.selected == ident and ident in shown:
             n = shown.index(ident)
@@ -192,7 +196,7 @@ class HistoryModel:
         self._refilter()
 
     def corrected(self, fix: Correction) -> Item | None:
-        """Apply a saved fix; the changed item, or None if it is not shown."""
+        """Apply a saved fix and return the changed item, or None if the item is not shown."""
         self.fixes.setdefault(fix.id, []).append(fix)
         for n, item in enumerate(self.items):
             if item.id == fix.id:
@@ -245,7 +249,10 @@ class HistoryModel:
         return f"{total} {noun}"
 
     def problem_line(self) -> str:
-        """The first unusable line and how many more; line numbers, never what a line holds."""
+        """Return the first unusable line and how many more there are.
+
+        The problems give line numbers and never what a line holds.
+        """
         if not self.problems:
             return ""
         more = len(self.problems) - 1
@@ -253,20 +260,20 @@ class HistoryModel:
 
 
 def row_time(moment: datetime | None) -> str:
-    """Local time ("10:42"), or ""."""
+    """Return the local time, such as "10:42", or "" when there is no time."""
     if moment is None:
         return ""
     return (moment.astimezone() if moment.tzinfo is not None else moment).strftime(ROW_TIME_FORMAT)
 
 
 def badge(item: Item) -> str:
-    """The outcome badge; "" for a pasted dictation."""
+    """Return the outcome badge, or "" for a pasted dictation."""
     outcome = item.dictation.outcome
     return BADGES.get(outcome, outcome.capitalize() if outcome and outcome != "pasted" else "")
 
 
 def detail_header(item: Item) -> tuple[str, str]:
-    """The app, then day, time and words: ("Xcode", "Tue 24 Nov, 10:29 · 10 words")."""
+    """Return the app, then the day, time and word count, such as ("Xcode", "Tue 24 Nov, 10:29 · 10 words")."""
     moment = item.dictation.time
     when = ""
     if moment is not None:
@@ -276,7 +283,7 @@ def detail_header(item: Item) -> tuple[str, str]:
 
 
 def meta_line(item: Item) -> str:
-    """The outcome and its reason ("Copied: the app changed.")."""
+    """Return the outcome and its reason, such as "Copied: the app changed."."""
     d = item.dictation
     if d.outcome == "pasted" and not d.reason and d.app:
         return PASTED_INTO.format(app=d.app)
@@ -289,7 +296,7 @@ def to_utf16(text: str, index: int) -> int:
 
 
 def from_utf16(text: str, offset: int) -> int:
-    """A UTF-16 offset as a str index; inside a surrogate pair rounds up."""
+    """Convert a UTF-16 offset to a str index. An offset inside a surrogate pair rounds up."""
     units = 0
     for index, char in enumerate(text):
         if units >= offset:
@@ -312,13 +319,13 @@ class Target:
 
 @dataclass(frozen=True)
 class Refused:
-    """Why Cmd-D does not open the popover; "" when nothing is selected."""
+    """Explain why Cmd-D does not open the popover. `why` is "" when nothing is selected."""
 
     why: str = ""
 
 
 def fix_target(item: Item, start: int, end: int) -> Target | Refused:
-    """The selection snapped out to whole words, as a fix of the model's text, or why not."""
+    """Snap the selection out to whole words and return it as a fix of the model's text, or say why it cannot be."""
     shown = item.fixed.text
     touched = [(m.start(), m.end()) for m in WORD.finditer(shown) if m.start() < end and start < m.end()]
     if not touched or end <= start:
@@ -340,12 +347,12 @@ def fix_target(item: Item, start: int, end: int) -> Target | Refused:
 
 
 def tidy(text: str) -> str:
-    """Collapse whitespace, as the dictionary keeps a written form."""
+    """Collapse whitespace the same way the dictionary does when it keeps a written form."""
     return " ".join(text.split())
 
 
 def edit_size(heard: str, wanted: str) -> int:
-    """Levenshtein distance."""
+    """Return the Levenshtein distance between `heard` and `wanted`."""
     previous: list[int] = list(range(len(wanted) + 1))
     for i, a in enumerate(heard, start=1):
         current: list[int] = [i]
@@ -357,7 +364,7 @@ def edit_size(heard: str, wanted: str) -> int:
 
 @dataclass(frozen=True)
 class Match:
-    """A past dictation the entry would change, around the first change."""
+    """An excerpt of a past dictation that the entry would change, taken around the first change."""
 
     before: str = field(repr=False)
     after: str = field(repr=False)
@@ -375,7 +382,7 @@ def _excerpt(text: str, start: int, end: int) -> str:
 
 
 def matches(term: Term, texts: Iterable[str]) -> Matches:
-    """How many of the model's `texts` the entry alone would change, and the first few."""
+    """Count how many of the model's `texts` the entry alone would change, and keep the first few."""
     alone = dictionary.check([term])
     count, shown = 0, []
     for text in texts:
@@ -409,11 +416,11 @@ class FixDraft:
 
     @property
     def casing_only(self) -> bool:
-        """The written words differ from the heard ones only in case and spaces."""
+        """Return whether the written words differ from the heard ones only in case and spaces."""
         return "".join(dictionary.words(self.target.heard)) == "".join(dictionary.words(self.written))
 
     def entry(self, current: dictionary.Dictionary) -> Term:
-        """The term as it would be after the save."""
+        """Return the term as it would be after the save."""
         existing = current.find(self.written)
         forms = existing.heard if existing is not None else ()
         if not self.casing_only and self.target.heard not in forms:
@@ -422,7 +429,7 @@ class FixDraft:
         return Term(self.written, forms, replace_common=replace_common)
 
     def guard_title(self, current: dictionary.Dictionary) -> str:
-        """The guard box's title when the guard would hold the entry; "" for no box."""
+        """Return the guard box's title when the guard would hold back the entry, or "" when there is no box."""
         if not self.written or self.problem():
             return ""
         existing = current.find(self.written)
@@ -435,7 +442,7 @@ class FixDraft:
         return GUARD_CASING if one_ordinary_word else GUARD_HEARD
 
     def problem(self) -> str:
-        """Why the entry cannot be saved, naming no text; "" otherwise."""
+        """Return why the entry cannot be saved without naming any text, or "" when it can be."""
         if not self.written or self.written == tidy(self.target.heard):
             return ""
         try:
@@ -448,11 +455,11 @@ class FixDraft:
         return bool(self.written) and self.written != tidy(self.target.heard) and not self.problem()
 
     def base_term(self, current: dictionary.Dictionary) -> Term:
-        """The entry alone, for `matches`."""
+        """Return the entry alone, for `matches`."""
         return self.entry(current)
 
     def change(self, current: dictionary.Dictionary) -> dictionary.Dictionary:
-        """The dictionary after the save."""
+        """Return the dictionary as it would be after the save."""
         if self.casing_only:
             return dictionary.add_term(current, self.written, replace_common=self.replace_common)
         changed = dictionary.add_heard(current, self.written, self.target.heard)
@@ -468,9 +475,9 @@ class FixDraft:
 
 
 def save_fix(terms: dictionary.DictionaryFile, reader: history.Reader, text: str, draft: FixDraft) -> bool:
-    """Save the dictionary, then the correction, on the file writer; True when the term was new."""
+    """Save the dictionary, then the correction, on the file writer. Return True when the term was new."""
     fix = draft.correction()
-    store.check(text, fix)  # before any write, so a bad fix changes neither file
+    store.check(text, fix)  # Check before any write so that a bad fix changes neither file.
     made: list[bool] = []
 
     def change(current: dictionary.Dictionary) -> dictionary.Dictionary:
@@ -485,8 +492,12 @@ def save_fix(terms: dictionary.DictionaryFile, reader: history.Reader, text: str
 def delete_dictation(
     reader: history.Reader, saver: store.Saver | None, recent: history.Recent | None, dictation_id: str
 ) -> bool:
-    """Delete from memory and the history, so neither a retry nor Paste last brings it back; whether it was there."""
-    if recent is not None:  # first: a failed delete must not leave it in Paste last
+    """Delete a dictation from memory and from the history, so that neither a retry nor Paste last brings it back.
+
+    Return whether the dictation was there.
+    """
+    # Forget it in `recent` first, so that a failed delete cannot leave it in Paste last.
+    if recent is not None:
         recent.forget(dictation_id)
     held = saver.forget(dictation_id) if saver is not None else False
     return reader.delete_dictation(dictation_id) or held
@@ -500,12 +511,12 @@ def delete_alert() -> Any:
     cancel = alert.addButtonWithTitle_(CANCEL)
     delete.setHasDestructiveAction_(True)
     delete.setKeyEquivalent_("")
-    cancel.setKeyEquivalent_("\r")  # Return cancels
+    cancel.setKeyEquivalent_("\r")  # Return chooses Cancel.
     return alert
 
 
 def ask_in_sheet(window: Any, then: Callable[[], None]) -> None:
-    """The delete alert as a sheet on `window`; `then` once Delete is chosen."""
+    """Show the delete alert as a sheet on `window`, and call `then` once Delete is chosen."""
 
     def answered(response: int) -> None:
         if int(response) == AppKit.NSAlertFirstButtonReturn:
@@ -516,16 +527,16 @@ def ask_in_sheet(window: Any, then: Callable[[], None]) -> None:
 
 @dataclass(frozen=True)
 class Parts:
-    """What the page needs from the app or the demo."""
+    """Hold what the page needs from the app or the demo."""
 
     reader: history.Reader
-    store: dictionary.DictionaryFile  # file writer's thread only
-    writer: Submit  # the one file writer
-    run: Submit  # a short-lived worker per read
-    copy: Callable[[str], object]  # to the clipboard
+    store: dictionary.DictionaryFile  # Use only on the file writer's thread.
+    writer: Submit  # The single file writer.
+    run: Submit  # Runs each read on its own short-lived worker.
+    copy: Callable[[str], object]  # Copies text to the clipboard.
     key: KeyName
-    recent: history.Recent | None = None  # told of a fix or a delete, so Paste last pastes the right text
-    saver: store.Saver | None = None  # its unsaved dictations, which a delete lets go
+    recent: history.Recent | None = None  # Told of each fix and delete, so that Paste last pastes the right text.
+    saver: store.Saver | None = None  # Holds unsaved dictations, which a delete releases.
     ask: Callable[[Any, Callable[[], None]], None] = ask_in_sheet
     clock: Callable[[], float] = time.monotonic
     today: Callable[[], date] = date.today
@@ -536,7 +547,7 @@ def factory(parts: Parts) -> PageFactory:
 
 
 class SBHistoryTarget(AppKit.NSObject):
-    """Data source, delegate and target for the table, text view, buttons and popover."""
+    """Act as data source, delegate and target for the table, text view, buttons and popover."""
 
     page: HistoryPage
 
@@ -602,7 +613,10 @@ class SBHistoryTarget(AppKit.NSObject):
 
 
 class SBHistoryTable(AppKit.NSTableView):
-    """The list: Return focuses the detail text; Delete asks to delete; Cmd-C copies the selected dictation."""
+    """Show the list of dictations.
+
+    Return focuses the detail text, Delete asks to delete, and Cmd-C copies the selected dictation.
+    """
 
     page: HistoryPage
 
@@ -614,7 +628,7 @@ class SBHistoryTable(AppKit.NSTableView):
         if code in DELETE_KEYS and self.page.model.selected_item() is not None:
             self.page.guard("history.delete_ask", self.page.ask_delete)
             return
-        AppKit.NSTableView.keyDown_(self, event)  # PyObjC super
+        AppKit.NSTableView.keyDown_(self, event)  # Call the superclass method, as PyObjC requires.
 
     def copy_(self, _sender: object) -> None:
         self.page.guard("history.copy", lambda: self.page.copy_selected(words=False))
@@ -622,11 +636,11 @@ class SBHistoryTable(AppKit.NSTableView):
     def validateMenuItem_(self, item: Any) -> bool:
         if str(item.action()) == "copy:":
             return self.page.model.selected_item() is not None
-        return True  # NSTableView has no validateMenuItem: to call
+        return True  # NSTableView has no validateMenuItem: of its own to call.
 
 
 class SBDetailText(AppKit.NSTextView):
-    """The dictation's text: selectable, not editable, with only Copy and Add to Dictionary."""
+    """Show the dictation's text, which is selectable but not editable, with only Copy and Add to Dictionary."""
 
     page: HistoryPage
 
@@ -646,7 +660,7 @@ class SBDetailText(AppKit.NSTextView):
 
 
 class SBDayRowView(AppKit.NSTableRowView):
-    """A floating day row: opaque, so rows scroll under it, with no rule."""
+    """Draw a floating day row with no rule. It is opaque so that rows scroll under it."""
 
     def drawBackgroundInRect_(self, rect: Any) -> None:
         AppKit.NSColor.windowBackgroundColor().setFill()
@@ -657,12 +671,12 @@ class SBDayRowView(AppKit.NSTableRowView):
 
 
 class SBHistoryCell(AppKit.NSTableCellView):
-    """A row: time, app, badge, two lines of text, and a copy button on hover."""
+    """Show a row with the time, app, badge, two lines of text, and a copy button on hover."""
 
     badge: Any
     badge_symbol: Any
     copy_button: Any
-    signal = False  # Failed: tint the badge SIGNAL
+    signal = False  # For Failed, tint the badge with SIGNAL.
 
     def setBackgroundStyle_(self, style: int) -> None:
         AppKit.NSTableCellView.setBackgroundStyle_(self, style)
@@ -698,14 +712,14 @@ class SBHistoryCell(AppKit.NSTableCellView):
 
 
 class SBCopyButton(AppKit.NSButton):
-    """A row's copy button, with an image view for the symbol, since only an NSImageView animates one."""
+    """A row's copy button. It uses an image view for the symbol, because only an NSImageView animates one."""
 
     symbol: Any
 
 
 @dataclass
 class _Fix:
-    """The open Fix popover and its controls."""
+    """Hold the open Fix popover and its controls."""
 
     draft: FixDraft
     popover: Any
@@ -724,7 +738,7 @@ class _Fix:
 
 
 class HistoryPage(Page):
-    """The list and the detail, built on the first `view()`."""
+    """Show the list and the detail. The views are built on the first call to `view()`."""
 
     searchable = True
     can_add = False
@@ -737,7 +751,7 @@ class HistoryPage(Page):
         self.display = design.read_display()
         self.fix: _Fix | None = None
         self.message = ""
-        self._generation = 0  # drops a stale read
+        self._generation = 0  # The page uses this to ignore a stale read.
         self._reading = False
         self._pending: list[Dictation] = []
         self._focus_pending = False
@@ -797,7 +811,7 @@ class HistoryPage(Page):
 
     @override
     def hidden(self) -> None:
-        """Drop every text; a running read is ignored."""
+        """Drop every text. A read that is still running is ignored."""
         self.close_fix()
         self._generation += 1
         self._reading, self._pending, self._focus_pending, self.message = False, [], False, ""
@@ -815,7 +829,7 @@ class HistoryPage(Page):
 
     @override
     def add_to_dictionary(self) -> None:
-        """Cmd-D: the Fix popover for the selected words, or why not."""
+        """Handle Cmd-D by opening the Fix popover for the selected words, or by saying why it cannot open."""
         item = self.model.selected_item()
         if item is None or self.text is None:
             return
@@ -836,7 +850,7 @@ class HistoryPage(Page):
     @property
     @override
     def can_fix(self) -> bool:
-        """At least one word of the shown dictation is selected."""
+        """Return whether at least one word of the shown dictation is selected."""
         item = self.model.selected_item()
         if item is None or self.text is None:
             return False
@@ -844,7 +858,7 @@ class HistoryPage(Page):
         return not (isinstance(found := fix_target(item, start, end), Refused) and not found.why)
 
     def dictated(self, dictation: Dictation) -> None:
-        """A dictation the loop finished; held for a running read."""
+        """Add a dictation that the loop finished, or hold it while a read is running."""
         if self._reading:
             self._pending.append(dictation)
         elif self.model.state is not State.LOADING:
@@ -867,7 +881,7 @@ class HistoryPage(Page):
         store = self.parts.store
 
         def warm() -> object:
-            dictionary.ordinary_words()  # load off the main thread
+            dictionary.ordinary_words()  # Load these off the main thread.
             return store.reload()
 
         self.parts.writer(
@@ -903,7 +917,7 @@ class HistoryPage(Page):
             self.spinner.startAnimation_(None)
 
     def open_newest(self) -> None:
-        """Select the newest dictation and focus its text, ready for select, Cmd-D."""
+        """Select the newest dictation and focus its text, ready for a selection and Cmd-D."""
         if self.model.state is not State.LIST:
             return
         first = next((row for row in self.model.rows if isinstance(row, Item)), None)
@@ -927,7 +941,7 @@ class HistoryPage(Page):
             self._draw_detail()
 
     def menu_chose(self, then: Callable[..., object], **given: object) -> None:
-        """A row menu item: on the clicked row, which it selects first."""
+        """Run a row menu item on the clicked row, selecting that row first."""
         clicked = int(self.table.clickedRow())
         if clicked >= 0 and not self.is_header(clicked) and clicked != self.model.row_of(self.model.selected):
             self.table_selected(clicked)
@@ -943,7 +957,10 @@ class HistoryPage(Page):
         return from_utf16(shown, int(location)), from_utf16(shown, int(location + length))
 
     def copy_selected(self, *, words: bool = True) -> None:
-        """The selected words, or the whole fixed text; from the list (`words` False) always the whole."""
+        """Copy the selected words, or the whole fixed text.
+
+        From the list, where `words` is False, always copy the whole text.
+        """
         item = self.model.selected_item()
         if item is None:
             return
@@ -980,7 +997,7 @@ class HistoryPage(Page):
         design.set_symbol(view, design.symbol(name, description), animate=not self.display.reduce_motion)
 
     def say(self, line: str) -> None:
-        """A line under the detail's buttons, cleared when the selection changes."""
+        """Show a line under the detail's buttons. The line is cleared when the selection changes."""
         self.message = line
         if self.status is not None:
             self.status.setStringValue_(line)
@@ -1001,7 +1018,8 @@ class HistoryPage(Page):
             fix.field.window().makeFirstResponder_(fix.field)
             fix.field.selectText_(None)
 
-    def _rect_of(self, item: Item, found: Target) -> Any:  # in the text view's coordinates
+    def _rect_of(self, item: Item, found: Target) -> Any:
+        """Return the rectangle of `found` in the text view's coordinates."""
         start = to_utf16(item.fixed.text, found.shown_start)
         length = to_utf16(item.fixed.text, found.shown_end) - start
         manager, container = self.text.layoutManager(), self.text.textContainer()
@@ -1076,13 +1094,13 @@ class HistoryPage(Page):
         fix.show_button.setHidden_(True)
 
     def save_fix(self) -> None:
-        """Return in the popover: save on the file writer."""
+        """Handle Return in the popover by saving on the file writer."""
         fix = self.fix
         item = self.model.item(fix.draft.target.dictation_id) if fix is not None else None
         if fix is None or item is None or not fix.draft.can_save():
             return
         draft = replace(fix.draft)
-        fix.save.setEnabled_(False)  # one save per popover
+        fix.save.setEnabled_(False)  # Allow one save per popover.
         terms, reader, text = self.parts.store, self.parts.reader, item.dictation.text
         self.parts.writer(
             lambda: save_fix(terms, reader, text, draft),
@@ -1129,7 +1147,7 @@ class HistoryPage(Page):
             self.close_fix()
 
     def ask_delete(self) -> None:
-        """Delete or the row menu: the in-app alert, then the delete."""
+        """Handle Delete or the row menu by showing the in-app alert, then deleting."""
         item = self.model.selected_item()
         window = self.table.window() if self.table is not None else None
         if item is None or window is None:
@@ -1138,7 +1156,7 @@ class HistoryPage(Page):
         self.parts.ask(window, self.later("history.delete", lambda: self.delete(ident)))
 
     def delete(self, ident: str) -> None:
-        """Delete on the file writer, after any fix it is saving."""
+        """Delete on the file writer, after any fix that the writer is saving."""
         reader, saver, recent = self.parts.reader, self.parts.saver, self.parts.recent
         self.parts.writer(
             lambda: delete_dictation(reader, saver, recent, ident),
@@ -1215,7 +1233,7 @@ class HistoryPage(Page):
         scroll.setDrawsBackground_(False)
         self.table = table
         problem = design.label("", Style.CALLOUT, secondary=True, wrapping=True)
-        problem.setSelectable_(True)  # a line number can be copied
+        problem.setSelectable_(True)  # Let the user copy a line number.
         self.problem = problem
         pane = design.vertical([problem, scroll], spacing=SPACE_S)
         pane.setEdgeInsets_(AppKit.NSEdgeInsets(0.0, 0.0, 0.0, 0.0))
@@ -1246,7 +1264,7 @@ class HistoryPage(Page):
         text.setRichText_(False)
         text.setDrawsBackground_(False)
         text.setUsesFindBar_(False)
-        text.setUsesFindPanel_(False)  # no Find, and no Use Selection for Find
+        text.setUsesFindPanel_(False)  # Turn off Find, including Use Selection for Find.
         text.setAllowsUndo_(False)
         if text.respondsToSelector_(b"setWritingToolsBehavior:"):
             text.setWritingToolsBehavior_(WRITING_TOOLS_NONE)
@@ -1289,7 +1307,7 @@ class HistoryPage(Page):
         spinner = AppKit.NSProgressIndicator.alloc().init()
         spinner.setStyle_(AppKit.NSProgressIndicatorStyleSpinning)
         spinner.setDisplayedWhenStopped_(False)
-        spinner.setHidden_(True)  # only after LOADING_SPINNER_DELAY_S
+        spinner.setHidden_(True)  # Shown only after LOADING_SPINNER_DELAY_S.
         spinner.setAccessibilityLabel_("Loading the dictations")
         self.spinner = spinner
         key_line = design.horizontal(
@@ -1433,7 +1451,8 @@ class HistoryPage(Page):
             return
         self.copy_button.setEnabled_(self.model.selected_item() is not None)
         self.fix_button.setEnabled_(self.can_fix)
-        item = self.model.selected_item()  # hint while no word is selected
+        # Show the hint while no word is selected.
+        item = self.model.selected_item()
         start, end = self._selection(item) if item is not None and self.text is not None else (0, 1)
         self.fix_hint.setHidden_(start != end)
 
@@ -1516,7 +1535,7 @@ class HistoryPage(Page):
         cell.textField().setStringValue_(item.fixed.text if heard else NOTHING_HEARD)
         cell.textField().setTextColor_(AppKit.NSColor.labelColor() if heard else AppKit.NSColor.tertiaryLabelColor())
         cell.copy_button.setIdentifier_(item.id)
-        cell.copy_button.setHidden_(True)  # shows on hover
+        cell.copy_button.setHidden_(True)  # The button shows on hover.
         cell.setAccessibilityLabel_(", ".join(p for p in (time_text, item.dictation.app, marked, item.fixed.text) if p))
         return cell
 
@@ -1534,7 +1553,7 @@ class HistoryPage(Page):
                 AppKit.NSFontTextStyleSubheadline, AppKit.NSImageSymbolScaleSmall
             )
         )
-        badge_symbol.setAccessibilityElement_(False)  # the badge's word says it
+        badge_symbol.setAccessibilityElement_(False)  # The badge's word already says it.
         top = design.horizontal([time_label, app_label, badge_symbol, marked], spacing=SPACE_S)
         top.setCustomSpacing_afterView_(SPACE_XS / 2, badge_symbol)
         app_label.setContentCompressionResistancePriority_forOrientation_(
@@ -1543,7 +1562,7 @@ class HistoryPage(Page):
         text = design.label("", Style.BODY, wrapping=True)
         text.setMaximumNumberOfLines_(PREVIEW_LINES)
         text.setLineBreakMode_(AppKit.NSLineBreakByWordWrapping)
-        text.cell().setTruncatesLastVisibleLine_(True)  # the second line ends in an ellipsis
+        text.cell().setTruncatesLastVisibleLine_(True)  # The second line ends in an ellipsis.
         text.setContentCompressionResistancePriority_forOrientation_(
             AppKit.NSLayoutPriorityDefaultLow, AppKit.NSLayoutConstraintOrientationHorizontal
         )

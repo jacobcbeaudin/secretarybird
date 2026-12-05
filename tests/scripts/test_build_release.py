@@ -1,4 +1,4 @@
-"""build_release.sh's refusals, against a scratch repository; nothing is built."""
+"""Test the cases where build_release.sh refuses to build, using a scratch repository so nothing is built."""
 
 from __future__ import annotations
 

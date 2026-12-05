@@ -10,18 +10,19 @@ from secretarybird import cli
 from tests import support
 
 LAUNCHER = "packaging/launcher.swift"
-LAUNCH_ARGS = re.compile(r"\"SBPythonArgs\"\] as\? \[String\] \?\? \[([^\]]*)\]")  # the launcher's default args
+# Matches the launcher's default args.
+LAUNCH_ARGS = re.compile(r"\"SBPythonArgs\"\] as\? \[String\] \?\? \[([^\]]*)\]")
 
 
 def pixi_commands() -> list[list[str]]:
-    """The arguments of each pixi task that runs `secretarybird`."""
+    """Return the arguments of each pixi task that runs `secretarybird`."""
     tasks = tomllib.loads((support.REPO / "pyproject.toml").read_text())["tool"]["pixi"]["tasks"]
     found = [shlex.split(task["cmd"]) for task in tasks.values()]
     return [argv[1:] for argv in found if argv[0] == "secretarybird"]
 
 
 def launcher_command() -> list[str]:
-    """The launcher's default arguments after `-m secretarybird`."""
+    """Return the launcher's default arguments after `-m secretarybird`."""
     (listed,) = LAUNCH_ARGS.findall((support.REPO / LAUNCHER).read_text())
     argv: list[str] = [part.strip().strip('"') for part in listed.split(",")]
     return argv[argv.index("secretarybird") + 1 :]
@@ -41,7 +42,7 @@ def test_no_launch_lets_the_user_site_or_an_inherited_python_setting_into_the_lo
     (listed,) = LAUNCH_ARGS.findall(source)
     assert '"-P"' in listed
     assert '"-s"' in listed
-    assert '("PYTHONNOUSERSITE", "1")' in source  # a release build's own args may leave out -s
+    assert '("PYTHONNOUSERSITE", "1")' in source  # A release build's own args may leave out -s.
     build_app = (support.REPO / "packaging" / "build_app.sh").read_text()
     assert re.search(r"^DEFAULT_PYTHON_ARGS=\(-P -s -m secretarybird app\)", build_app, re.MULTILINE)
     tasks = tomllib.loads((support.REPO / "pyproject.toml").read_text())["tool"]["pixi"]["tasks"]

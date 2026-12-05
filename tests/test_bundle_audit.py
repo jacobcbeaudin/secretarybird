@@ -19,7 +19,7 @@ def release_module(name: str) -> Any:
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
+    sys.modules[spec.name] = module  # dataclasses look up their module by name.
     spec.loader.exec_module(module)
     return module
 
@@ -43,7 +43,7 @@ def test_a_load_that_climbs_out_of_the_bundle_does_not_resolve_though_the_file_i
 
 
 def refused(*args: str) -> tuple[int, str]:
-    """build_release.sh's exit status and line for arguments it refuses before it builds."""
+    """Return build_release.sh's exit status and error line for arguments it refuses before it builds."""
     done = subprocess.run(
         ["/bin/bash", str(REPO / "packaging" / "release" / "build_release.sh"), *args],
         capture_output=True,
@@ -77,13 +77,13 @@ def test_credits_name_the_model_its_licence_the_main_libraries_and_every_package
     assert "Acknowledgements.md" in page
     assert "<td>odd&lt;name&gt;</td><td>1.0</td><td>BSD &amp; co</td>" in page
     assert "<td>python</td><td>3.12.13</td><td>Python-2.0</td>" in page
-    assert "none in the wheel" not in page  # the paths stay in Acknowledgements.md
-    assert "\u2014" not in page  # no em dash in what a user reads
+    assert "none in the wheel" not in page  # The paths stay in Acknowledgements.md.
+    assert "\u2014" not in page  # No em dash appears in text a user reads.
     (tmp_path / "Credits.html").write_text(page)
     shown = runloop.credits_text(tmp_path / "Credits.html")
     assert "CC BY 4.0" in str(shown.string())
     color = shown.attribute_atIndex_effectiveRange_(AppKit.NSForegroundColorAttributeName, 0, None)[0]
-    assert color == AppKit.NSColor.labelColor()  # it reads in Dark Mode too
+    assert color == AppKit.NSColor.labelColor()  # The text reads in Dark Mode too.
     assert runloop.credits_text(tmp_path / "missing.html") is None
 
 
@@ -92,9 +92,10 @@ def test_the_release_note_covers_what_a_user_needs_and_never_asks_for_dictated_w
     for needed in ("macOS 14", "Apple silicon", "2.5 GB", "recovery key", "Show Log in Finder", "DiagnosticReports"):
         assert needed in note, needed
     assert "never your dictated words" in note
-    assert "Secretarybird encryption key" in note  # the Keychain item, in the uninstall steps
+    assert "Secretarybird encryption key" in note  # The uninstall steps name the Keychain item.
     assert "—" not in note
-    assert "Read Me.txt" in (REPO / "packaging" / "release" / "build_release.sh").read_text()  # it goes in the DMG
+    # The read-me goes in the DMG.
+    assert "Read Me.txt" in (REPO / "packaging" / "release" / "build_release.sh").read_text()
 
 
 def test_each_pyobjc_wheel_with_no_licence_file_points_at_cocoas_the_projects_one_licence() -> None:
@@ -104,7 +105,7 @@ def test_each_pyobjc_wheel_with_no_licence_file_points_at_cocoas_the_projects_on
         for d in notices.importlib.metadata.distributions(path=[str(site)])
     }
     bare = {name for name, dist in dists.items() if name.startswith("pyobjc") and not notices.licence_files(dist)}
-    assert bare <= set(notices.SHARED_LICENCES)  # else the bundle's acknowledgements list it as missing
+    assert bare <= set(notices.SHARED_LICENCES)  # Otherwise the bundle's acknowledgements list it as missing.
 
 
 def test_the_audit_names_each_image_whose_minos_is_newer_than_the_release_target(tmp_path: Path) -> None:

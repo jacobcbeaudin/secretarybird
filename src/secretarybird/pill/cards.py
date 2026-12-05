@@ -1,4 +1,7 @@
-"""The pill's hint and notice card; mouse buttons are polled, not AppKit events, so hover.py decides a click."""
+"""Draw the pill's hint and notice card.
+
+The mouse buttons are polled instead of read from AppKit events, so hover.py decides what counts as a click.
+"""
 
 from __future__ import annotations
 
@@ -42,16 +45,17 @@ if TYPE_CHECKING:
     from secretarybird.keys import KeyName
     from secretarybird.pill.view import Pill
 
-LEFT_BUTTON = 1  # in NSEvent.pressedMouseButtons
+LEFT_BUTTON = 1  # The left button's bit in NSEvent.pressedMouseButtons.
 
 HINT_WORDS, HINT_CANCEL = "Dictate", "Another key cancels"
 HINT_H, HINT_PAD, HINT_GAP = 28.0, 12.0, 8.0
-HINT_FILL = (14 / 255, 14 / 255, 17 / 255)  # solid, darker than the glass
-ABOVE_PT = 8.0  # gap above the pill
+HINT_FILL = (14 / 255, 14 / 255, 17 / 255)  # A solid fill, darker than the glass.
+ABOVE_PT = 8.0  # The gap above the pill.
 CARD_W, CARD_PAD, CARD_RADIUS, CARD_GAP = 232.0, (14.0, 12.0), 16.0, 8.0
 TITLE_PT = 13.0
-SHADOW: dict[str, tuple[float, float, float]] = {"hint": (0.24, 20.0, 8.0), "card": (0.30, 30.0, 12.0)}  # a, blur, drop
-MARGIN = 44.0  # room for the shadows
+# Each shadow is (alpha, blur, drop).
+SHADOW: dict[str, tuple[float, float, float]] = {"hint": (0.24, 20.0, 8.0), "card": (0.30, 30.0, 12.0)}
+MARGIN = 44.0  # Leaves room for the shadows.
 WRAP = AppKit.NSStringDrawingUsesLineFragmentOrigin
 
 
@@ -84,7 +88,7 @@ def hint_width(parts: tuple[Any, Any, Any]) -> float:
 
 
 class SBHintView(AppKit.NSView):
-    """The hint: "Dictate", the key in a cap and "Another key cancels". Set `parts` first."""
+    """Draw the hint: "Dictate", the key in a cap, and "Another key cancels". Set `parts` first."""
 
     def drawRect_(self, _dirty: object) -> None:
         _colour(HINT_FILL).set()
@@ -102,15 +106,15 @@ class SBHintView(AppKit.NSView):
 
 
 class SBCardView(AppKit.NSView):
-    """The notice card: title and detail on dark glass. Set `display` first."""
+    """Draw the notice card, with its title and detail on dark glass. Set `display` first."""
 
-    parts: tuple[tuple[Any, float], ...] | list[tuple[Any, float]] = ()  # AppKit may draw before the first notice
+    parts: tuple[tuple[Any, float], ...] | list[tuple[Any, float]] = ()  # AppKit may draw before the first notice.
 
     def drawRect_(self, _dirty: object) -> None:
         h = self.bounds().size.height - 2 * MARGIN
         _colour(GLASS, OPAQUE if self.display.reduce_transparency else TROUBLE_GLASS_ALPHA).set()
         _shadowed("card", _box(MARGIN, MARGIN, CARD_W, h, CARD_RADIUS))
-        shine = _box(MARGIN, MARGIN, CARD_W, h, CARD_RADIUS)  # crescent along the top
+        shine = _box(MARGIN, MARGIN, CARD_W, h, CARD_RADIUS)  # A crescent of shine along the top edge.
         shine.appendBezierPath_(_box(MARGIN, MARGIN - EDGE_PT, CARD_W, h, CARD_RADIUS))
         shine.setWindingRule_(AppKit.NSWindingRuleEvenOdd)
         _colour(WHITE, SHINE_ALPHA).set()
@@ -127,7 +131,7 @@ class SBCardView(AppKit.NSView):
 
 
 def card_parts(title: str, detail: str) -> list[tuple[Any, float]]:
-    """The title and detail, each with its wrapped height."""
+    """Return the title and detail, each with its wrapped height."""
     parts = [_words(title, _font(TITLE_PT, "Medium")), _words(detail, _font(TEXT_PT, "Regular"), DETAIL_RGB)]
     wrap = (CARD_W - 2 * CARD_PAD[0], 1e4)
     return [(part, float(part.boundingRectWithSize_options_(wrap, WRAP).size.height)) for part in parts]
@@ -142,7 +146,7 @@ def hint_parts(key: str) -> tuple[Any, Any, Any]:
 
 
 def front_window() -> Rect | None:
-    """The front app's top window bounds, in AppKit coordinates."""
+    """Return the bounds of the front app's top window, in AppKit coordinates."""
     quartz: Any = importlib.import_module("Quartz")
     app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
     if app is None:
@@ -150,7 +154,10 @@ def front_window() -> Rect | None:
     info = desktop.top_window(int(app.processIdentifier()))
     if info is None:
         return None
-    main = AppKit.NSScreen.screens()[0].frame().size.height
+    listed = AppKit.NSScreen.screens()
+    if not listed:  # While displays change, macOS can list none for a moment.
+        return None
+    main = listed[0].frame().size.height
     b = info.get(quartz.kCGWindowBounds)
     return flipped((float(b["X"]), float(b["Y"]), float(b["Width"]), float(b["Height"])), float(main))
 
@@ -164,13 +171,13 @@ def present(panel: Any, on: bool) -> None:
 
 
 def pointer() -> tuple[float, float, bool]:
-    """The pointer in screen points, and whether the primary button is down."""
+    """Return the pointer's position in screen points, and whether the primary button is down."""
     at = AppKit.NSEvent.mouseLocation()
     return float(at.x), float(at.y), bool(AppKit.NSEvent.pressedMouseButtons() & LEFT_BUTTON)
 
 
 class Overlay:
-    """The hint, the notice card and the pointer poll on one pill. Main thread only."""
+    """Manage the hint, the notice card and the pointer poll for one pill. Use it on the main thread only."""
 
     def __init__(
         self,
@@ -187,8 +194,8 @@ class Overlay:
         self._pill, self._pointer, self._holds = pill, pointer, set[str]()
         self._timer: timers.Timer | None = None
         self._display, self._front_window, self._present = display, front_window, present
-        self._on: Screen | None = None  # chosen when the notice arrives
-        self._up = False  # card panel on screen
+        self._on: Screen | None = None  # Chosen when the notice arrives.
+        self._up = False  # True while the card panel is on screen.
         self.panel = make_panel()
         self.hover, self.notice = Hover(clock, lambda: display().reduce_motion), Notice(clock)
         self.hint, self.card = SBHintView.alloc().init(), SBCardView.alloc().init()
@@ -199,7 +206,7 @@ class Overlay:
         self.hint.setAccessibilityLabel_(f"{HINT_WORDS}: hold {key.spoken}. {HINT_CANCEL}.")
         self.card.setAccessibilityElement_(True)
         self.card.setAccessibilityRole_(AppKit.NSAccessibilityStaticTextRole)
-        self.hint.setWantsLayer_(True)  # so its opacity applies
+        self.hint.setWantsLayer_(True)  # A layer makes its opacity apply.
         self.blur = glass_backdrop(CARD_RADIUS, display())
         self.hint.setHidden_(True)
         pill.stage.addSubview_(self.hint)
@@ -218,7 +225,7 @@ class Overlay:
             self._on = self._card_screen()
             self.card.parts = card_parts(title, detail)
             self.card.setAccessibilityLabel_(f"{title}. {detail}")
-            if kind in ANNOUNCED_NOTICES:  # a refused press or a note is shown, not spoken
+            if kind in ANNOUNCED_NOTICES:  # A refused press or a note is shown but not spoken.
                 announce(f"{title}. {detail}")
             self.tick()
 
@@ -226,7 +233,7 @@ class Overlay:
         self.tick()
 
     def card_rect(self) -> Rect | None:
-        """The card's glass on screen while the notice shows."""
+        """Return the screen rectangle of the card's glass while the notice shows, otherwise None."""
         if self.notice.words() is None:
             return None
         r = self.panel.convertRectToScreen_(self.blur.frame())
@@ -236,7 +243,8 @@ class Overlay:
         """Place the card, read the pointer, apply it, and schedule the next read."""
         self._card()
         x, y, pressed = self._pointer()
-        floor = self._pill.screen_frame()[1] + REACH_FLOOR_PT
+        frame = self._pill.screen_frame()
+        floor = (0.0 if frame is None else frame[1]) + REACH_FLOOR_PT
         seen = self.hover.read((x, y), self._pill.pill_rect(), self.card_rect(), pressed=pressed, floor=floor)
         if seen.click == "card":
             self.notice.dismiss()
@@ -272,8 +280,8 @@ class Overlay:
     def _middle(self) -> float:
         return float(self._pill.stage.bounds().size.width / 2)
 
-    def _card_screen(self) -> Screen:
-        """The front app's top window's screen, else the pill's."""
+    def _card_screen(self) -> Screen | None:
+        """Return the screen of the front app's top window, or the pill's screen, or None if no display is listed."""
         front = self._front_window()
         on = None if front is None else screen_of(front, self._pill.screens())
         return self._pill.screen() if on is None else on
@@ -284,7 +292,7 @@ class Overlay:
             self._present(self.panel, on)
 
     def _card(self) -> None:
-        """Show the card while the notice lasts, above the pill's place on its screen; else hide it."""
+        """Show the card above the pill's place on its screen while the notice lasts, and hide it otherwise."""
         shown = self.notice.words() is not None
         self.card.display = settings = self._display()
         self.blur.setHidden_(settings.reduce_transparency)

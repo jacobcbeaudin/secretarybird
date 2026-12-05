@@ -1,4 +1,4 @@
-"""Main run loop timers in every common mode, so they still fire while a menu is open or a window is dragged."""
+"""Run timers on the main run loop in every common mode, so they fire while a menu is open or a window is dragged."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 
 class Timer:
-    """Make, fire and cancel on the main thread."""
+    """Wrap an `NSTimer`. Create, fire and cancel it on the main thread."""
 
     def __init__(self, interval_s: float, fire: Callable[[], None], *, repeats: bool) -> None:
         def block(_timer: Any) -> None:

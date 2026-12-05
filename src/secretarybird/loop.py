@@ -1,4 +1,4 @@
-"""The dictation loop: wait for a key-down, dictate, serve the requests between dictations, repeat."""
+"""Run the dictation loop, which waits for a key-down, dictates, and serves requests between dictations."""
 
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ if TYPE_CHECKING:
     from secretarybird.settings import Settings
 
 
-IDLE_POLL_S = 0.25  # so Ctrl-C is never kept waiting
-REQUEST_LATE_S = 1.0  # a later Paste last is copied, not pasted
-MENU_WAIT_S = 2.0  # for the menu to close, then copy
-HOTKEY_RELEASE_WAIT_S = 0.5  # for Control and Option to go up
-PASTE_LAST_MAX_AGE_S = 600.0  # the hot key refuses an older one
+IDLE_POLL_S = 0.25  # Short, so Ctrl-C is never kept waiting.
+REQUEST_LATE_S = 1.0  # A Paste last that arrives later than this is copied, not pasted.
+MENU_WAIT_S = 2.0  # How long to wait for the menu to close before copying instead.
+HOTKEY_RELEASE_WAIT_S = 0.5  # How long to wait for Control and Option to be released.
+PASTE_LAST_MAX_AGE_S = 600.0  # The hot key refuses to paste a dictation older than this.
 REQUEST_POLL_S = 0.02
 CLOCK_FORMAT = "%H:%M"
 UNREAD = ("The clipboard is not put back", "Allow pasting from other apps in Privacy & Security.")
@@ -34,13 +34,13 @@ UNREAD = ("The clipboard is not put back", "Allow pasting from other apps in Pri
 class Why(StrEnum):
     """Why a key-down was refused, in `press.dropped`."""
 
-    BUSY = "busy"  # released before the loop was free
+    BUSY = "busy"  # The key was released before the loop was free.
     PAUSED = "paused"
     LOADING = "loading"
-    RECOVERY = "recovery"  # the recovery window is open
+    RECOVERY = "recovery"  # The recovery window is open.
 
 
-REFUSED: dict[Why, tuple[str, str]] = {  # (what happened, what to do)
+REFUSED: dict[Why, tuple[str, str]] = {  # Each value is (what happened, what to do).
     Why.BUSY: ("Still finishing the last dictation", "Hold the key again."),
     Why.PAUSED: ("Paused", "Resume from the menu bar."),
     Why.LOADING: ("Loading the speech model", "Try again in a moment."),
@@ -49,19 +49,26 @@ REFUSED: dict[Why, tuple[str, str]] = {  # (what happened, what to do)
 
 
 def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entry]) -> None:
-    """Wait for a key-down, dictate, repeat, until a stop raises KeyboardInterrupt. One thing at a time."""
+    """Wait for a key-down and dictate, repeating until a stop raises KeyboardInterrupt.
+
+    The loop does one thing at a time.
+    """
     out.indicator.show(State.REST)
+    out.presses.attach(out.indicator)  # A key-down during a request can come before the first dictation.
     told_unread = told_unsaved = False
     kept: KeyEvent | None = None
     join: dictation.Join | None = None
-    busy: tuple[int, int] | None = None  # last key-down to its paste: a request then is dropped
+    busy: tuple[int, int] | None = None  # From the last key-down to its paste. A request in that span is dropped.
     try:
         while True:
             out.check_stop()
             out.clipboard.poll()
             while kept is None and (request := out.next_request()) is not None:
+                # Serving can wait up to 2.5 s for the menu and the modifiers, so a key-down in that time waits too.
+                out.presses.busy(on=True)
                 serve_request(request, out, settings, busy)
                 join = None
+                kept = waiting(out, join)
             if kept is None:
                 refreshed = refresh(out)
                 down = out.next_key(min(IDLE_POLL_S, out.clipboard.due_in() or IDLE_POLL_S))
@@ -69,17 +76,26 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
                     join.saw(down)
                 if down is None or down.kind is not KeyKind.DOWN or ignored(out):
                     continue
-                free_at = refreshed if refreshed is not None and down.t < refreshed else None  # waited for the refresh
+                # A key-down before the refresh ended had to wait for it.
+                free_at = refreshed if refreshed is not None and down.t < refreshed else None
             else:
-                down, kept, free_at = kept, None, out.now()
+                down, kept = kept, None
                 if ignored(out):
                     continue
+                refresh(out)  # A device change while the loop was busy leaves PortAudio's device list stale.
+                free_at = out.now()
             out.presses.busy(on=True)
-            entry = dictation.dictate(down, out, settings, alone=False, free_at=free_at, join=join)
+            begun: list[dictation.Entry] = []
+            try:
+                dictation.dictate(down, out, settings, alone=False, free_at=free_at, join=join, begun=begun.append)
+            finally:  # Count the dictation unless a stop interrupted it.
+                for entry in begun:
+                    if not entry.stopped:
+                        entries.append(entry)
+                        dictation.report(entry, out, settings)
+            [entry] = begun
             join = dictation.Join.after(entry)
             busy = (down.t, entry.posted_ns or out.now())
-            entries.append(entry)
-            dictation.report(entry, out, settings)
             if entry.unread and not told_unread:
                 told_unread = True
                 out.indicator.notice(*UNREAD, NoticeKind.GRANT)
@@ -89,12 +105,16 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
             kept = waiting(out, join)
     finally:
         out.presses.busy(on=False)
-        out.wait(min(out.clipboard.due_in() or 0.0, settings.restore_delay_s))  # a slow app still reads the paste
+        # Give a slow app time to read the paste before the clipboard is restored.
+        out.wait(min(out.clipboard.due_in() or 0.0, settings.restore_delay_s))
         out.clipboard.restore_now()
 
 
 def refresh(out: dictation.Outside) -> int | None:
-    """Restart PortAudio if its device list went stale, under a watchdog; when it ended, or None."""
+    """Restart PortAudio under a watchdog if its device list went stale.
+
+    Return the time the restart ended, or None if there was no restart.
+    """
     limit_s = dictation.MIC_OPEN_LIMIT_S
     with watchdog(limit_s, dictation.hung(out, "restarting PortAudio", limit_s)):
         took = out.refresh_mic()
@@ -105,7 +125,10 @@ def refresh(out: dictation.Outside) -> int | None:
 
 
 def ignored(out: dictation.Outside) -> bool:
-    """Whether a key-down starts nothing: paused, the recovery window open, or our own Settings page in front."""
+    """Return whether a key-down should start nothing.
+
+    That is the case when dictation is paused, the recovery window is open, or our own Settings page is in front.
+    """
     if out.paused():
         refuse(Why.PAUSED, out.indicator)
         return True
@@ -122,7 +145,10 @@ def ignored(out: dictation.Outside) -> bool:
 
 
 def waiting(out: dictation.Outside, join: dictation.Join | None) -> KeyEvent | None:
-    """The key-down that came while busy, if its key is still down; others are refused, chords dropped quietly."""
+    """Return the key-down that came during a dictation or a request, if its key is still down.
+
+    Other key-downs are refused, and chords are dropped quietly.
+    """
     candidate: KeyEvent | None = None
     while (event := out.next_key(0)) is not None:
         if join is not None:
@@ -145,14 +171,14 @@ def waiting(out: dictation.Outside, join: dictation.Join | None) -> KeyEvent | N
 class CopiedWhy(StrEnum):
     """Why a request copied rather than pasted."""
 
-    ASKED = "asked"  # Copy last
+    ASKED = "asked"  # The user chose Copy last.
     LATE = "late"
-    MENU = "menu"  # the menu stayed open
-    NOT_PASTED = "not_pasted"  # paste.why_not_paste
+    MENU = "menu"  # The menu stayed open.
+    NOT_PASTED = "not_pasted"  # `paste.why_not_paste` gave a reason not to paste.
 
 
 def serve_request(request: Request, out: dictation.Outside, settings: Settings, busy: tuple[int, int] | None) -> None:
-    """One Paste last, Copy last or Recent request, with the same paste as a dictation."""
+    """Serve one Paste last, Copy last or Recent request, pasting the same way a dictation does."""
     if request.kind in {RequestKind.COPY_SECRET, RequestKind.COPY_TEXT}:
         copy_secret(request, out)
         return
@@ -171,14 +197,14 @@ def serve_request(request: Request, out: dictation.Outside, settings: Settings, 
         out.indicator.notice(*old_card(found.time), NoticeKind.DROPPED)
         tell_request(request, dictation=found.id, seconds=age, outcome="refused", copied_why="")
         return
-    late = (out.now() - asked) / NS_PER_S > REQUEST_LATE_S  # before the waits, which do not count
+    late = (out.now() - asked) / NS_PER_S > REQUEST_LATE_S  # Measured before the waits, which do not count.
     why = CopiedWhy.ASKED if not paste_asked else CopiedWhy.LATE if late else None
     scrub.texts = (found.text,)
     try:
         if why is None and not wait_for(lambda: not out.menu_open(), MENU_WAIT_S, out):
             why = CopiedWhy.MENU
         if why is None and request.via is Via.HOTKEY:
-            wait_for(lambda: not out.modifiers_down(), HOTKEY_RELEASE_WAIT_S, out)  # then pastes either way
+            wait_for(lambda: not out.modifiers_down(), HOTKEY_RELEASE_WAIT_S, out)  # Paste even if they stay down.
         pasted = out.clipboard.paste(
             found.text,
             request.target,
@@ -196,7 +222,7 @@ def serve_request(request: Request, out: dictation.Outside, settings: Settings, 
 
 
 def copy_secret(request: Request, out: dictation.Outside) -> None:
-    """A window's Copy: the recovery key concealed, any other text as it is."""
+    """Handle a window's Copy. Copy the recovery key concealed, and any other text as it is."""
     scrub.texts = (request.secret,)
     try:
         copy = out.clipboard.copy_concealed if request.kind is RequestKind.COPY_SECRET else out.clipboard.copy
@@ -216,7 +242,7 @@ def tell_request(request: Request, **fields: object) -> None:
 
 
 def wait_for(done: Callable[[], bool], limit_s: float, out: dictation.Outside) -> bool:
-    """Whether `done` came within `limit_s`."""
+    """Return whether `done` became true within `limit_s`."""
     deadline = out.now() + round(limit_s * NS_PER_S)
     while not done():
         if out.now() >= deadline:
@@ -230,7 +256,7 @@ def old_card(when: datetime) -> tuple[str, str]:
 
 
 def refuse(why: Why, indicator: Indicator) -> None:
-    """Refuse a key-down with its card. Any thread."""
+    """Refuse a key-down and show its card. Any thread may call this."""
     indicator.show(State.REST)
     indicator.notice(*REFUSED[why], NoticeKind.DROPPED)
     log.info("press.dropped", why=str(why))

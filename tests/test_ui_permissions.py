@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 _files = support.only_tmp_files
 COMMAND, SHIFT = 1 << 20, 1 << 17  # NSEventModifierFlagCommand, NSEventModifierFlagShift
-SCREEN_S = 0.6  # long enough for the poll timer to fire at least once
+SCREEN_S = 0.6  # Long enough for the poll timer to fire at least once.
 WAIT_S = 2.0
 
 
@@ -37,7 +37,7 @@ def no_real_requests(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class Stand:
-    """A page on stand-ins, with the worker's starts held."""
+    """Build a page on stand-ins, holding the worker's starts instead of running them."""
 
     def __init__(self, found: dict[Grant, Read] | None = None, **kwargs: Any) -> None:
         self.clicks, self.queue, self.log = Clicks(), Queue(), support.Logged()
@@ -60,7 +60,7 @@ class Stand:
         return {**self.page.parts[grant], "view": made.view, "name": made.name, "line": made.line}
 
 
-def key_event(characters: str, flags: int) -> Any:  # an NSEvent, never posted
+def key_event(characters: str, flags: int) -> Any:  # Make an NSEvent that is never posted.
     return AppKit.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(  # noqa: E501
         AppKit.NSEventTypeKeyDown,
         (0, 0),
@@ -70,7 +70,7 @@ def key_event(characters: str, flags: int) -> Any:  # an NSEvent, never posted
         None,
         characters,
         characters,
-        False,  # not a repeat
+        False,  # Not a repeat.
         0,
     )
 
@@ -102,7 +102,7 @@ def test_each_card_is_one_group_named_by_its_grant_read_in_order() -> None:
         card = stand.row(grant)["view"]
         assert card.isAccessibilityElement()
         assert card.accessibilityRole() == AppKit.NSAccessibilityGroupRole
-        assert card.accessibilityLabel() == str(grant)  # the name only: the children say the rest once
+        assert card.accessibilityLabel() == str(grant)  # Only the name, since the children say the rest once.
     card = stand.row(Grant.ACCESSIBILITY)["view"]
     said = [
         str(c.accessibilityValue() or c.accessibilityTitle() or c.accessibilityLabel() or "") for c in elements(card)
@@ -118,7 +118,7 @@ def test_each_card_is_one_group_named_by_its_grant_read_in_order() -> None:
 
 
 def elements(view: Any) -> list[Any]:
-    """The visible VoiceOver elements under a group, in reading order."""
+    """Return the visible VoiceOver elements under a group, in reading order."""
     found = []
     for child in view.accessibilityChildren() or []:
         if child.respondsToSelector_(b"isHiddenOrHasHiddenAncestor") and child.isHiddenOrHasHiddenAncestor():
@@ -141,7 +141,7 @@ def test_a_poll_that_changes_nothing_redraws_no_card(monkeypatch: pytest.MonkeyP
     stand.page.poll()
     assert drawn == []
     stand.page.delivered(all_reads(microphone=Read.ON))
-    assert drawn == [Grant.MICROPHONE, Grant.ACCESSIBILITY]  # the mic, and the prominence moving on
+    assert drawn == [Grant.MICROPHONE, Grant.ACCESSIBILITY]  # The mic card, then the card the prominence moves on to.
 
 
 def test_a_grant_that_comes_on_is_announced() -> None:
@@ -151,7 +151,7 @@ def test_a_grant_that_comes_on_is_announced() -> None:
 
 
 def test_the_badge_follows_whether_a_grant_is_missing_and_is_set_only_on_a_change() -> None:
-    stand = Stand({**ALL_OFF, Grant.INPUT_MONITORING: Read.ON})  # Input Monitoring seen off would need a relaunch
+    stand = Stand({**ALL_OFF, Grant.INPUT_MONITORING: Read.ON})  # Input Monitoring seen off would need a relaunch.
     stand.page.delivered(ALL_OFF | {Grant.INPUT_MONITORING: Read.ON})
     stand.page.delivered(ALL_ON)
     assert stand.badge == [True, False]
@@ -197,16 +197,16 @@ def test_the_help_opens_for_a_stale_grant_with_its_command_and_closes_when_all_a
     assert stand.page.note_label.stringValue() == ui_permissions.COMMAND_COPIED
     stand.page.delivered(all_reads(accessibility=Read.ON))
     assert stand.page.fold.isHidden()
-    assert stand.page.add_step.isHidden()  # all on: nothing to add
+    assert stand.page.add_step.isHidden()  # All grants are on, so there is nothing to add.
 
 
 def test_with_all_grants_on_a_click_opens_the_help_and_the_next_poll_keeps_it_open() -> None:
-    # a redraw once closed the help while all grants were on
+    # A redraw used to close the help while all grants were on.
     stand = Stand(ALL_ON)
     stand.page.disclosure.setState_(1)
     stand.page.target.fold_(stand.page.disclosure)
     assert not stand.page.fold.isHidden()
-    stand.page.delivered(ALL_ON)  # the twice-a-second poll
+    stand.page.delivered(ALL_ON)  # The twice-a-second poll.
     assert not stand.page.fold.isHidden()
     stand.page.disclosure.setState_(0)
     stand.page.target.fold_(stand.page.disclosure)
@@ -223,7 +223,7 @@ def test_the_add_step_shows_the_path_and_copy_path_copies_it() -> None:
 
 def test_the_copy_buttons_have_cmd_shift_keys_named_in_their_tooltips() -> None:
     stand = Stand(ALL_ON, seen_on={Grant.ACCESSIBILITY})
-    stand.page.delivered(all_reads(accessibility=Read.OFF))  # stale: the help has its command
+    stand.page.delivered(all_reads(accessibility=Read.OFF))  # The grant is stale, so the help has its command.
     for button, key in ((stand.page.copy_path_button, "c"), (stand.page.copy_command_button, "t")):
         assert str(button.keyEquivalent()) == key
         assert button.keyEquivalentModifierMask() == COMMAND | SHIFT
@@ -261,11 +261,11 @@ def test_showing_the_page_starts_the_microphone_read_and_poll_timer_and_hiding_s
     stand.page.shown(focus=False)
     assert len(stand.started) == 1
     assert stand.page.polling.timer is not None
-    stand.page.reader.busy = False  # as if the first read came back
+    stand.page.reader.busy = False  # As if the first read came back.
     center = AppKit.NSNotificationCenter.defaultCenter()
     center.postNotificationName_object_(AppKit.NSApplicationDidBecomeActiveNotification, None)
     support.spin(0.05)
-    assert len(stand.started) == 2  # back in the app: read again at once
+    assert len(stand.started) == 2  # Back in the app, the page reads again at once.
     assert stand.log.lines == []
     stand.page.hidden()
     assert stand.page.polling.timer is None
@@ -309,7 +309,7 @@ def test_coming_back_to_the_app_reads_the_microphone_and_shows_the_recovery() ->
 def test_reduce_motion_or_offscreen_swaps_the_symbol_at_once() -> None:
     view = AppKit.NSImageView.alloc().init()
     image = design.symbol("checkmark.circle.fill", "On")
-    design.set_symbol(view, image, animate=True)  # offscreen: no transition
+    design.set_symbol(view, image, animate=True)  # Offscreen, so there is no transition.
     assert view.image() is image
 
 
@@ -349,7 +349,7 @@ def test_on_screen_the_poll_reads_on_the_worker_and_closing_stops_it(tmp_path: P
         page = shell.page()
         assert isinstance(page, PermissionsPage)
         run_for(SCREEN_S)
-        assert page.model.reads  # the worker's reads arrived through the main queue
+        assert page.model.reads  # The worker's reads arrived through the main queue.
         assert page.polling.timer is not None
     finally:
         shell.close()

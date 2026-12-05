@@ -1,4 +1,4 @@
-"""The Permissions page: each grant's state and how to turn it on."""
+"""Show the Permissions page, with each grant's state and how to turn it on."""
 
 from __future__ import annotations
 
@@ -23,20 +23,21 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 GRANT_POLL_S = 0.5
-MIC_FRESH_POLL_S = 2.0  # the microphone's read starts a process
-MIC_ANSWER_WAIT_S = 5.0  # no answer by then and still not asked: the app is not in the list
+MIC_FRESH_POLL_S = 2.0  # Reading the microphone grant starts a process, so it is polled less often.
+# If there is no answer by then and macOS still reports the grant as not asked, the app is not in the list.
+MIC_ANSWER_WAIT_S = 5.0
 WORKER_NAME = "grant-read"
 
-ROWS = (Grant.MICROPHONE, Grant.ACCESSIBILITY, Grant.INPUT_MONITORING)  # in the order onboarding asks
-RELAUNCH_GRANTS = frozenset({Grant.INPUT_MONITORING})  # takes effect only after a relaunch
+ROWS = (Grant.MICROPHONE, Grant.ACCESSIBILITY, Grant.INPUT_MONITORING)  # In the order onboarding asks for them.
+RELAUNCH_GRANTS = frozenset({Grant.INPUT_MONITORING})  # These take effect only after a relaunch.
 
-# names in state.json's onboarding.seen_on
+# The names used in state.json's onboarding.seen_on.
 SEEN_KEYS = {
     Grant.MICROPHONE: "microphone",
     Grant.ACCESSIBILITY: "accessibility",
     Grant.INPUT_MONITORING: "input_monitoring",
 }
-# tccutil prefixes kTCCService; ListenEvent is Input Monitoring
+# tccutil adds the kTCCService prefix to these names. ListenEvent is Input Monitoring.
 TCC_SERVICE = {
     Grant.MICROPHONE: "Microphone",
     Grant.ACCESSIBILITY: "Accessibility",
@@ -53,26 +54,26 @@ SYMBOL = {
     Grant.ACCESSIBILITY: "accessibility",
     Grant.INPUT_MONITORING: "keyboard.fill",
 }
-# as System Settings marks each pane
+# These match the colours System Settings uses for each pane.
 BADGE_TINT = {
     Grant.MICROPHONE: "systemOrangeColor",
     Grant.ACCESSIBILITY: "systemBlueColor",
     Grant.INPUT_MONITORING: "systemGrayColor",
 }
 DEFAULT_KEY = keys.NAMES["right_option"].symbol
-WAIT_S = 30.0  # asked this long ago and still off: stop waiting and open the help
+WAIT_S = 30.0  # If a grant was asked this long ago and is still off, stop waiting and open the help.
 
 
 class GrantState(StrEnum):
     ON = "on"
     OFF = "off"
-    ASKED = "asked"  # in this run, not on yet
-    DENIED = "denied"  # the microphone only: listed and off
-    UNKNOWN = "unknown"  # unreadable, or not read yet
+    ASKED = "asked"  # Asked in this run but not on yet.
+    DENIED = "denied"  # Only for the microphone, when the app is listed but off.
+    UNKNOWN = "unknown"  # Unreadable, or not read yet.
 
 
 class Read(StrEnum):
-    """One read of one grant."""
+    """Hold the result of one read of one grant."""
 
     ON = "on"
     OFF = "off"
@@ -93,12 +94,15 @@ def from_access(access: MicrophoneAccess | None) -> Read:
         return Read.ON
     if access is MicrophoneAccess.NOT_ASKED:
         return Read.OFF
-    return Read.DENIED  # DENIED or RESTRICTED: listed, and off
+    return Read.DENIED  # DENIED or RESTRICTED means the app is listed but off.
 
 
 @dataclass(frozen=True)
 class Reads:
-    """The three reads, none of which asks; the microphone's starts a process, so it runs on the worker only."""
+    """Hold the three grant reads. None of them asks macOS for the grant.
+
+    The microphone read starts a process, so it runs on the worker only.
+    """
 
     accessibility: Callable[[], bool | None] = grants.accessibility_granted
     input_monitoring: Callable[[], bool | None] = grants.input_monitoring_granted
@@ -106,7 +110,7 @@ class Reads:
 
 
 def read_all(reads: Reads, *, microphone: bool) -> dict[Grant, Read]:
-    """One read of each grant; a read that raises is unknown."""
+    """Read each grant once. A read that raises counts as unknown."""
     found: dict[Grant, Read] = {}
     for grant, read in ((Grant.ACCESSIBILITY, reads.accessibility), (Grant.INPUT_MONITORING, reads.input_monitoring)):
         try:
@@ -126,7 +130,7 @@ def start_thread(work: Callable[[], None]) -> None:
 
 
 class Poll:
-    """A view's grant poll while it shows: a timer, and a read when the app becomes active."""
+    """Poll the grants while a view shows, on a timer and whenever the app becomes active."""
 
     def __init__(self, tick: Callable[[], object], active: Callable[[], object]) -> None:
         self.tick, self.active = tick, active
@@ -155,14 +159,14 @@ class Poll:
 
     def _tick(self) -> bool:
         self.tick()
-        return False  # keep going until `stop`
+        return False  # Keep repeating until `stop`.
 
     def _active(self, _note: object) -> None:
         self.active()
 
 
 class Reader:
-    """Reads the grants on a short-lived worker, one read at a time, and delivers on the main thread."""
+    """Read the grants on a short-lived worker, one read at a time, and deliver them on the main thread."""
 
     def __init__(
         self,
@@ -174,12 +178,12 @@ class Reader:
         start: Callable[[Callable[[], None]], None] = start_thread,
     ) -> None:
         self.reads, self.on_main, self.deliver, self.clock, self.start = reads, on_main, deliver, clock, start
-        self.busy = False  # main thread only, so no lock
+        self.busy = False  # Only the main thread touches this, so it needs no lock.
         self._mic_at: float | None = None
         self._mic_wanted = False
 
     def refresh(self, *, microphone: bool = False) -> bool:
-        """Start one read; False when one is in flight."""
+        """Start one read. Return False when a read is already in flight."""
         self._mic_wanted = self._mic_wanted or microphone
         if self.busy:
             return False
@@ -205,10 +209,10 @@ class Reader:
 
 
 class RowTone(StrEnum):
-    OK = "ok"  # checkmark.circle.fill in SUCCESS
-    SIGNAL = "signal"  # exclamationmark.circle.fill in SIGNAL
-    NEUTRAL = "neutral"  # questionmark.circle in the secondary label colour
-    PENDING = "pending"  # arrow.clockwise.circle in the secondary label colour: on, waiting for a relaunch
+    OK = "ok"  # Shown as checkmark.circle.fill in SUCCESS.
+    SIGNAL = "signal"  # Shown as exclamationmark.circle.fill in SIGNAL.
+    NEUTRAL = "neutral"  # Shown as questionmark.circle in the secondary label colour.
+    PENDING = "pending"  # On but waiting for a relaunch, shown as arrow.clockwise.circle in the secondary colour.
 
 
 class Do(StrEnum):
@@ -232,7 +236,7 @@ DENIED = "Off in System Settings"
 
 TURN_ON = "Turn On…"
 RELAUNCH = "Relaunch"
-# VoiceOver labels: the title alone does not say which card it is in
+# VoiceOver labels for the buttons. The title alone does not say which card the button is in.
 BUTTON_LABEL = {
     Do.SET_UP: "Turn On {grant}",
     Do.OPEN_SETTINGS: "Turn On {grant}",
@@ -270,10 +274,10 @@ class Row:
 
 @dataclass(frozen=True)
 class AddStep:
-    """The add-by-hand step: drag the app, or + and paste its path."""
+    """Describe the step for adding the app by hand, by dragging it or by clicking + and pasting its path."""
 
     text: str
-    path: str  # "" when unbundled
+    path: str  # This is "" when the app is unbundled.
 
 
 @dataclass(frozen=True)
@@ -285,11 +289,11 @@ class Line:
 
 @dataclass(frozen=True)
 class Recovery:
-    """What to try when a grant will not come on."""
+    """List what to try when a grant will not come on."""
 
     grant: Grant
     lines: tuple[Line, ...]
-    command: str  # shown for copying, never run; "" with no bundle id
+    command: str  # Shown for copying and never run. This is "" when there is no bundle id.
 
 
 def reset_command(grant: Grant, bundle_id: str | None) -> str:
@@ -297,7 +301,10 @@ def reset_command(grant: Grant, bundle_id: str | None) -> str:
 
 
 def request(grant: Grant, answered: Callable[[bool], None]) -> None:
-    """Ask macOS for a grant, only from a click; the microphone's answer comes to `answered` on the main thread."""
+    """Ask macOS for a grant. Call this only from a click.
+
+    The microphone's answer is passed to `answered` on the main thread.
+    """
     if grant is Grant.MICROPHONE:
 
         def said(granted: bool) -> None:
@@ -313,48 +320,50 @@ def request(grant: Grant, answered: Callable[[bool], None]) -> None:
 
 @dataclass(frozen=True)
 class Actions:
-    """What the page's buttons do outside the model."""
+    """Hold what the page's buttons do outside the model."""
 
     request: Callable[[Grant, Callable[[bool], None]], object]
     open_settings: Callable[[Grant], object]
-    relaunch: Callable[[], str]  # returns why not, or ""
+    relaunch: Callable[[], str]  # Returns why it could not relaunch, or "".
     copy: Callable[[str], object]
-    remember: Callable[[tuple[str, ...]], object] = lambda _seen: None  # SEEN_KEYS names
-    set_up: Callable[[Grant], object] | None = None  # the grant's onboarding screen; None: ask, then open Settings
+    remember: Callable[[tuple[str, ...]], object] = lambda _seen: None  # Takes SEEN_KEYS names.
+    # Opens the grant's onboarding screen. With None, the page asks for the grant and then opens Settings.
+    set_up: Callable[[Grant], object] | None = None
 
 
 def seen_from_keys(keys: Iterable[str]) -> set[Grant]:
-    """state.json's seen_on names as grants, unknown names left out."""
+    """Convert state.json's seen_on names to grants, leaving out unknown names."""
     by_key = {key: grant for grant, key in SEEN_KEYS.items()}
     return {by_key[key] for key in keys if key in by_key}
 
 
 @dataclass
 class GrantModel:
-    """Each grant's state and what the page says and does about it. Main thread only."""
+    """Track each grant's state and what the page says and does about it. Use it on the main thread only."""
 
     actions: Actions
-    seen_on: set[Grant] = field(default_factory=set)  # on in this or an earlier run: off now is out of date
+    # Grants that were on in this or an earlier run. If one of them is off now, it is out of date.
+    seen_on: set[Grant] = field(default_factory=set)
     off_at_start: frozenset[Grant] = frozenset()
     app_path: Path | None = None
     bundle_id: str | None = None
-    key: str = DEFAULT_KEY  # the dictation key's symbol
-    unbundled: bool = False  # a terminal run: no app to grant
+    key: str = DEFAULT_KEY  # The dictation key's symbol.
+    unbundled: bool = False  # True for a terminal run, which has no app to grant.
     clock: Callable[[], float] = time.monotonic
     rows: tuple[Grant, ...] = ROWS
     reads: dict[Grant, Read] = field(default_factory=dict)
     asked_at: dict[Grant, float] = field(default_factory=dict)
     answered: set[Grant] = field(default_factory=set)
     off_in_run: set[Grant] = field(default_factory=set)
-    focus: Grant | None = None  # the grant whose recovery lines show
-    note: str = ""  # what the last button did
+    focus: Grant | None = None  # The grant whose recovery lines are shown.
+    note: str = ""  # Says what the last button did.
     _shown: tuple[list[Row], Recovery | None] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.off_in_run |= set(self.off_at_start)
 
     def apply(self, found: Mapping[Grant, Read]) -> bool:
-        """Take a worker's reads; True when what the page shows changed."""
+        """Take a worker's reads. Return True when what the page shows changed."""
         self.reads.update(found)
         newly_seen = {g for g, read in found.items() if read is Read.ON and g not in self.seen_on}
         self.off_in_run |= {g for g, read in found.items() if read in {Read.OFF, Read.DENIED}}
@@ -368,16 +377,16 @@ class GrantModel:
         return changed
 
     def tick(self) -> bool:
-        """The clock moved; True when what the page shows changed."""
+        """Update for the passing of time. Return True when what the page shows changed."""
         return self.apply({})
 
     def microphone_answered(self, granted: bool) -> None:
-        """The microphone request's answer, shown before the next read."""
+        """Take the answer to the microphone request and show it before the next read."""
         self.answered.add(Grant.MICROPHONE)
         self.apply({Grant.MICROPHONE: Read.ON if granted else Read.DENIED})
 
     def became_active(self) -> None:
-        """A grant asked for and still off shows its recovery lines."""
+        """Focus a grant that was asked for and is still off, so that its recovery lines show."""
         if self.focus is None:
             self.focus = next((g for g in self.rows if g in self.asked_at and self._off(g)), None)
 
@@ -398,7 +407,10 @@ class GrantModel:
         return GrantState.ASKED if grant in self.asked_at else GrantState.OFF
 
     def out_of_date(self, grant: Grant) -> bool:
-        """Seen on before and off now: after a rebuild, Settings can show on a grant macOS refuses."""
+        """Return whether a grant was on before and is off now.
+
+        After a rebuild, System Settings can show a grant as on while macOS refuses it.
+        """
         return grant in self.seen_on and self.state(grant) in {GrantState.OFF, GrantState.ASKED}
 
     def needs_relaunch(self, grant: Grant) -> bool:
@@ -428,7 +440,7 @@ class GrantModel:
         return asked is not None and self._off(grant) and self.clock() - asked >= WAIT_S
 
     def missing(self) -> bool:
-        """Any row not on, or waiting for a relaunch."""
+        """Return whether any row is not on or is waiting for a relaunch."""
         return any(self.state(g) is not GrantState.ON or self.needs_relaunch(g) for g in self.rows)
 
     def row(self, grant: Grant) -> Row:
@@ -440,7 +452,7 @@ class GrantModel:
         return [self.row(g) for g in self.rows]
 
     def _status(self, grant: Grant) -> tuple[str, RowTone, Do | None]:
-        """The status word, its tone and the button: the first rule that holds."""
+        """Return the status word, its tone and the button, taken from the first rule that holds."""
         state = self.state(grant)
         settings = Do.SET_UP if self.actions.set_up is not None else Do.OPEN_SETTINGS
         rules: tuple[tuple[bool, tuple[str, RowTone, Do | None]], ...] = (
@@ -462,7 +474,7 @@ class GrantModel:
         return AddStep(ADD_STEP, str(self.app_path))
 
     def recovery(self) -> Recovery | None:
-        """The focused grant's recovery lines, else an out-of-date or unlisted one's."""
+        """Return the focused grant's recovery lines, or else those of an out-of-date or unlisted grant."""
         grant = self.focus
         if grant is None:
             grant = next((g for g in self.rows if self.out_of_date(g) or self.not_listed(g)), None)
@@ -552,16 +564,16 @@ MISSING_LINE = "Dictation works once every row shows a check."
 
 @dataclass(frozen=True)
 class Card:
-    """What one card shows."""
+    """Hold what one card shows."""
 
     grant: Grant
     name: str
     state: CardState
     line: str
-    status: str = ""  # beside the check or the spinner
+    status: str = ""  # Shown beside the check or the spinner.
     button: str = ""
     button_label: str = ""
-    prominent: bool = False  # the first card with a button
+    prominent: bool = False  # True for the first card with a button.
 
     @property
     def signal(self) -> bool:
@@ -569,7 +581,7 @@ class Card:
 
 
 def card(model: GrantModel, row: Row) -> Card:
-    """A row as its card: the first rule that holds."""
+    """Turn a row into its card, using the first rule that holds."""
     grant, why = row.grant, row.why
     asked = grant in model.asked_at and row.state is GrantState.ASKED
     waiting = model.waiting(grant) or (asked and not model.not_listed(grant) and not model.asked_long_ago(grant))
@@ -596,7 +608,7 @@ def cards(model: GrantModel) -> list[Card]:
 
 
 def needing(model: GrantModel) -> int:
-    """How many cards need the user."""
+    """Count the cards that need the user."""
     return sum(c.state is not CardState.ON for c in cards(model))
 
 
@@ -609,7 +621,7 @@ class Summary:
 
 
 def summary(model: GrantModel) -> Summary:
-    """The line above the cards: checking, all set, or how many need the user."""
+    """Return the line above the cards, which says checking, all set, or how many need the user."""
     if any(g not in model.reads for g in model.rows):
         return Summary("ellipsis.circle", RowTone.NEUTRAL, "Checking permissions…", "This takes a moment.")
     count = needing(model)
@@ -621,7 +633,10 @@ def summary(model: GrantModel) -> Summary:
 
 
 def fold_opens(model: GrantModel) -> bool:
-    """Whether the help opens by itself: it has recovery lines, or a grant was asked long ago."""
+    """Return whether the help opens by itself.
+
+    It opens when there are recovery lines or a grant was asked long ago.
+    """
     return model.recovery() is not None or any(model.asked_long_ago(g) for g in model.rows)
 
 
@@ -650,7 +665,7 @@ def badge_tint(grant: Grant, display: design.Display) -> Any:
 
 
 class SBPermissionsTarget(AppKit.NSObject):
-    """The page's buttons' target."""
+    """Receive the actions of the page's buttons."""
 
     page: PermissionsPage
 
@@ -669,7 +684,7 @@ class SBPermissionsTarget(AppKit.NSObject):
 
 
 class SBAppIcon(AppKit.NSImageView, protocols=[objc.protocolNamed("NSDraggingSource")]):
-    """The app's icon; it drags the app's file URL, to drop into a list in System Settings."""
+    """Show the app's icon, which drags the app's file URL so it can be dropped into a list in System Settings."""
 
     path: str = ""
 
@@ -684,14 +699,14 @@ class SBAppIcon(AppKit.NSImageView, protocols=[objc.protocolNamed("NSDraggingSou
 
 
 def drag_item(path: str, frame: Any, image: Any) -> Any:
-    """An NSDraggingItem for the file URL of `path`."""
+    """Return an NSDraggingItem for the file URL of `path`."""
     item = AppKit.NSDraggingItem.alloc().initWithPasteboardWriter_(AppKit.NSURL.fileURLWithPath_(path))
     item.setDraggingFrame_contents_(frame, image)
     return item
 
 
 class PermissionsPage(Page):
-    """A thin view over `GrantModel`, polling the grants while it shows."""
+    """Show `GrantModel` as a thin page with little logic of its own, polling the grants while the page shows."""
 
     def __init__(
         self,
@@ -704,7 +719,7 @@ class PermissionsPage(Page):
     ) -> None:
         self.model, self.attention = model, attention
         self.reader = Reader(reads, on_main, self.delivered, clock=model.clock, start=start)
-        self.visible: Callable[[], bool] = self._window_visible  # the poll skips its reads when not
+        self.visible: Callable[[], bool] = self._window_visible  # The poll skips its reads while this is False.
         self.announced: list[str] = []
         self.target: Any = SBPermissionsTarget.alloc().init()
         self.target.page = self
@@ -714,7 +729,7 @@ class PermissionsPage(Page):
         self.parts: dict[Grant, dict[str, Any]] = {}
         self._drawn: dict[Grant, Card] = {}
         self._summary_drawn: Summary | None = None
-        self._recovery_drawn: Recovery | bool | None = False  # False: never drawn
+        self._recovery_drawn: Recovery | bool | None = False  # False means it was never drawn.
         self._attention_drawn: bool | None = None
         self.fold_open = False
         self._fold_wanted = False
@@ -763,7 +778,7 @@ class PermissionsPage(Page):
         self.redraw()
 
     def delivered(self, found: dict[Grant, Read]) -> None:
-        """The worker's reads, on the main thread."""
+        """Apply the worker's reads on the main thread."""
         self.act("delivered", lambda: self.model.apply(found))
 
     def _window_visible(self) -> bool:
@@ -771,7 +786,7 @@ class PermissionsPage(Page):
         return window is not None and bool(window.occlusionState() & AppKit.NSWindowOcclusionStateVisible)
 
     def click(self, grant: Grant) -> None:
-        """A card's button; a stale grant's also opens the help."""
+        """Handle a card's button. For a stale grant, also open the help."""
         if self._drawn.get(grant) is not None and self._drawn[grant].state is CardState.STALE:
             self.fold_open = True
         self.model.click(grant)
@@ -780,7 +795,7 @@ class PermissionsPage(Page):
         self.fold_open = open_
 
     def act(self, where: str, work: Callable[[], object]) -> bool:
-        """Run `work` and redraw; an error is logged by its type only."""
+        """Run `work` and redraw. An error is logged by its type only."""
 
         def run() -> None:
             work()
@@ -830,7 +845,7 @@ class PermissionsPage(Page):
         return design.horizontal([image, design.vertical([title, line], spacing=2.0)], spacing=SPACE_M)
 
     def _trailing(self, n: int, made: design.PermissionCard) -> dict[str, Any]:
-        """A card's status words, check, spinner and button, made once and shown by state."""
+        """Make a card's status words, check, spinner and button once. Each is shown or hidden by state."""
         status = design.label("", Style.CALLOUT, secondary=True)
         check = AppKit.NSImageView.imageViewWithImage_(design.symbol("checkmark.circle.fill", ON, CHECK_PT))
         check.setContentTintColor_(design.success_color())
@@ -839,7 +854,7 @@ class PermissionsPage(Page):
         spinner.setStyle_(AppKit.NSProgressIndicatorStyleSpinning)
         spinner.setControlSize_(AppKit.NSControlSizeSmall)
         spinner.setDisplayedWhenStopped_(False)
-        spinner.setAccessibilityElement_(False)  # the words beside it say it
+        spinner.setAccessibilityElement_(False)  # The words beside it say the same.
         button = AppKit.NSButton.buttonWithTitle_target_action_("", self.target, "rowButton:")
         button.setTag_(n)
         for view in (status, check, spinner, button):
@@ -858,7 +873,7 @@ class PermissionsPage(Page):
         return fold
 
     def redraw(self) -> None:
-        """Draw the model as it is now; a card only when it changed."""
+        """Draw the model as it is now, redrawing a card only when it changed."""
         if self._view is None:
             return
         display = design.read_display()
@@ -908,13 +923,13 @@ class PermissionsPage(Page):
         views["line"].setStringValue_(shown.line)
 
     def _draw_fold(self) -> None:
-        """Open the help when it is wanted, close it when every grant comes on."""
+        """Open the help when it is wanted, and close it when every grant comes on."""
         wanted = fold_opens(self.model)
         if wanted and not self._fold_wanted:
             self.fold_open = True
         self._fold_wanted = wanted
         all_on = not self.model.missing()
-        if all_on and not self._all_on:  # closes as the last grant turns on, not on every poll after
+        if all_on and not self._all_on:  # Close it once as the last grant turns on, not on every poll after.
             self.fold_open = False
         self._all_on = all_on
         self.disclosure.setState_(1 if self.fold_open else 0)
@@ -932,7 +947,7 @@ class PermissionsPage(Page):
 
 @dataclass
 class AddStepViews:
-    """The add-by-hand step's views."""
+    """Hold the views of the add-by-hand step."""
 
     view: Any
     icon: Any
@@ -941,7 +956,7 @@ class AddStepViews:
 
 
 def add_step_view(text: str, path: str, target: Any) -> AddStepViews:
-    """The add-by-hand step, for Permissions and onboarding; `target` has `copyPath:`."""
+    """Build the add-by-hand step for Permissions and onboarding. `target` must handle `copyPath:`."""
     icon = SBAppIcon.alloc().init()
     icon.path = path
     if path:
@@ -968,14 +983,14 @@ def add_step_view(text: str, path: str, target: Any) -> AddStepViews:
 
 @dataclass
 class RecoveryViews:
-    """The command's label and Copy Command, when there is a command."""
+    """Hold the command's label and Copy Command button, when there is a command."""
 
     command: Any = None
     copy: Any = None
 
 
 def fill_recovery(stack: Any, recovery: Recovery | None, target: Any) -> RecoveryViews:
-    """Refill `stack` with the recovery lines and command; `target` has `copyCommand:`."""
+    """Refill `stack` with the recovery lines and command. `target` must handle `copyCommand:`."""
     for view in list(stack.arrangedSubviews()):
         stack.removeArrangedSubview_(view)
         view.removeFromSuperview()
@@ -1007,7 +1022,7 @@ def fill_recovery(stack: Any, recovery: Recovery | None, target: Any) -> Recover
 
 
 def key_button(title: str, action: str, key: str, target: Any) -> Any:
-    """A push button with Cmd-Shift-`key` as its key equivalent."""
+    """Return a push button with Cmd-Shift-`key` as its key equivalent."""
     button = AppKit.NSButton.buttonWithTitle_target_action_(title, target, action)
     button.setKeyEquivalent_(key)
     button.setKeyEquivalentModifierMask_(AppKit.NSEventModifierFlagCommand | AppKit.NSEventModifierFlagShift)
@@ -1026,7 +1041,7 @@ def page_factory(
     reads: Reads | None = None,
     on_main: Callable[[Callable[[], None]], None] = runloop.on_main_queue,
 ) -> PageFactory:
-    """The page's factory for the shell."""
+    """Return the page's factory for the shell."""
 
     def make(shell: Shell) -> Page:
         model = GrantModel(

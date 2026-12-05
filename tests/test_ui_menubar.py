@@ -111,6 +111,12 @@ def test_the_menu_is_a_status_line_then_eight_choices_in_five_groups_in_a_fixed_
         (Status(Phase.PAUSED), "Paused", Dot.GREY, False),
         (Status(Phase.NOT_RUNNING), "Not running. Open Secretarybird to see why.", Dot.SIGNAL, False),
         (
+            Status(Phase.KEY_NOT_HEARD),
+            "The dictation key is not heard: relaunch, or check Input Monitoring.",
+            Dot.SIGNAL,
+            False,
+        ),
+        (
             Status(Phase.SECURE_INPUT),
             "Secure input is on in another app: key shortcuts may not work, but holding the key should.",
             Dot.SIGNAL,
@@ -139,7 +145,7 @@ def test_a_missing_grant_says_its_state_then_offers_to_turn_it_on(phase: Phase, 
     assert not items[0].enabled
     assert (items[1].title, items[1].enabled, items[1].click) == (title, True, menubar.Click(Choice.STATUS))
     assert items[2].separator
-    assert len(menubar.choices(items)) == CHOICES  # the Turn On item joins the status, not the choices
+    assert len(menubar.choices(items)) == CHOICES  # The Turn On item joins the status group, not the choices.
 
 
 def test_only_items_that_ask_for_more_carry_an_ellipsis() -> None:
@@ -149,7 +155,8 @@ def test_only_items_that_ask_for_more_carry_an_ellipsis() -> None:
         for items in menus
         for top_item in items
         for item in (top_item, *top_item.children)
-        if item.click is not None and item.click.choice is not Choice.RECENT  # a preview is cut with an ellipsis
+        # A preview is cut with an ellipsis, so skip it.
+        if item.click is not None and item.click.choice is not Choice.RECENT
     ]
     assert {i.title for i in choices if i.title.endswith("…")} <= menubar.ASKS_FOR_MORE
     assert "Show All in History" in {i.title for i in choices}
@@ -223,7 +230,7 @@ def test_the_microphone_list_has_the_default_first_and_a_check_on_the_chosen_one
     assert [(c.title, c.checked, c.click.value if c.click else None) for c in children] == [
         ("System Default (MacBook Pro Microphone)", False, ""),
         ("MacBook Pro Microphone", False, BUILT_IN.uid),
-        (CURLY, True, IPHONE.uid),  # the curly apostrophe kept exactly
+        (CURLY, True, IPHONE.uid),  # The curly apostrophe is kept exactly.
     ]
     default = top(build(snapshot(), NOW), Choice.MICROPHONE).children
     assert [c.checked for c in default] == [True, False, False]
@@ -386,7 +393,7 @@ def test_the_menu_is_rebuilt_from_the_model_when_it_opens() -> None:
     stand.snap = replace(stand.snap, status=Status(Phase.PAUSED, paused=True), recent=())
     made.target.menuNeedsUpdate_(menu)
     resume = ns_named(menu, "Resume Dictation")
-    assert resume.state() == AppKit.NSControlStateValueOff  # the title says it: no check
+    assert resume.state() == AppKit.NSControlStateValueOff  # The title already says it, so there is no check mark.
     assert resume.image().accessibilityDescription() == "Resume Dictation"
     assert not ns_named(menu, "Paste Last Dictation").isEnabled()
 
@@ -471,7 +478,11 @@ def test_an_action_that_fails_is_logged_by_its_type_and_the_menu_goes_on() -> No
     made = MenuBarMenu(stand.sources(), replace(stand.actions(), quit=lambda: int(SENTINEL)), lambda: NOW)
     made.target.menuNeedsUpdate_(made.menu)
     click(made, "Quit Secretarybird")
-    made.target.clicked_(AppKit.NSMenuItem.alloc().init())  # tag 0 of a stale item: the status line, no action
+    # An item left from an earlier, longer menu has a tag past the last action, so its click runs nothing.
+    stale = AppKit.NSMenuItem.alloc().init()
+    stale.setTag_(len(made._clicks))
+    made.target.clicked_(stale)
+    assert stand.posted == []
     assert stand.log.lines == [("error", "ui.error", {"where": "menu.quit", "error_type": "ValueError"})]
 
 
@@ -480,7 +491,8 @@ def test_no_dictated_text_reaches_a_log_line() -> None:
     stand = StandIns(snap=snapshot(recent=(entry("s", timedelta(minutes=1), text),)))
     made = stand.menu()
     recent = ns_named(made.menu, "Paste Recent").submenu()
-    assert str(recent.itemAtIndex_(0).toolTip()) == text  # the preview is in the menu only
+    # The cut preview is only in the menu, so the tooltip holds the full text.
+    assert str(recent.itemAtIndex_(0).toolTip()) == text
     for item in [*made.menu.itemArray(), *recent.itemArray()]:
         if item.action() is not None:
             made.target.clicked_(item)
@@ -492,7 +504,7 @@ def test_no_dictated_text_reaches_a_log_line() -> None:
 
 
 def svg_stand() -> tuple[tuple[float, float, float], tuple[Any, ...], tuple[Any, ...], tuple[Any, ...]]:
-    """The eye, arc, stem and base from the master icon."""
+    """Read the eye, arc, stem and base from the master icon."""
     root = ET.parse(support.REPO / "packaging" / "icon" / "master.svg").getroot()  # noqa: S314
     svg = "{http://www.w3.org/2000/svg}"
     number = re.compile(r"-?\d+(?:\.\d+)?")
@@ -510,7 +522,7 @@ def svg_stand() -> tuple[tuple[float, float, float], tuple[Any, ...], tuple[Any,
 
 
 def svg_features() -> tuple[tuple[Any, ...], tuple[float, ...], tuple[Any, ...]]:
-    """The lashes, capsule and beak from the master icon."""
+    """Read the lashes, capsule and beak from the master icon."""
     root = ET.parse(support.REPO / "packaging" / "icon" / "master.svg").getroot()  # noqa: S314
     ns = {"s": "http://www.w3.org/2000/svg"}
     number = re.compile(r"-?\d+(?:\.\d+)?")
@@ -524,7 +536,8 @@ def svg_features() -> tuple[tuple[Any, ...], tuple[float, ...], tuple[Any, ...]]
     capsule = next(r for r in root.iter("{http://www.w3.org/2000/svg}rect") if r.get("fill") == "#F4EFE6")
     beak = next(p for p in root.iter("{http://www.w3.org/2000/svg}path") if p.get("fill") == "#FF5A36")
     box = tuple(float(capsule.get(k, "0")) for k in ("x", "y", "width", "height"))
-    assert float(capsule.get("rx", "0")) == box[2] / 2  # a capsule: the code draws it with half its width
+    # It is a capsule, so the code draws it with a radius of half its width.
+    assert float(capsule.get("rx", "0")) == box[2] / 2
     return lashes, box, points(beak.get("d", ""))
 
 
@@ -538,7 +551,7 @@ def test_the_icon_is_the_whole_logo_drawn_from_the_master_svgs_features() -> Non
 
 
 def coverage(image: Any, path: Path | None = None) -> list[list[float]]:
-    """Per-pixel alpha at 2x, top row first; saved as a PNG to `path` when given."""
+    """Return per-pixel alpha at 2x, top row first, and save it as a PNG to `path` when given."""
     side = int(menubar.ICON_PT * menubar.PIXELS_PER_PT)
     has_alpha, planar, bits, samples = True, False, 8, 4
     make = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_  # noqa: E501
@@ -569,7 +582,7 @@ def test_each_icon_is_a_template_with_a_description_and_its_own_mark(tmp_path: P
     rows = [y for y, row in enumerate(bird) if any(a > 0.5 for a in row)]
     assert rows[-1] - rows[0] + 1 == pytest.approx(menubar.GLYPH_HEIGHT_PT * menubar.PIXELS_PER_PT, abs=2)
     filled = {icon: sum(a > 0.5 for row in pixels for a in row) for icon, pixels in drawn.items()}
-    assert len(set(filled.values())) == len(Icon)  # each variant differs from the bird
+    assert len(set(filled.values())) == len(Icon)  # Each variant differs from the bird.
     top_right = [row[-8:] for row in drawn[Icon.ATTENTION][:8]]
     assert any(a > 0.5 for row in top_right for a in row)
 
@@ -586,6 +599,7 @@ def test_each_icon_is_a_template_with_a_description_and_its_own_mark(tmp_path: P
         (Phase.NEEDS_MICROPHONE, Icon.ATTENTION, False),
         (Phase.SECURE_INPUT, Icon.ATTENTION, False),
         (Phase.NOT_RUNNING, Icon.ATTENTION, False),
+        (Phase.KEY_NOT_HEARD, Icon.ATTENTION, False),
     ],
 )
 def test_each_phase_has_its_icon(phase: Phase, icon: Icon, dimmed: bool) -> None:
@@ -612,3 +626,13 @@ def test_the_status_item_shows_the_icon_and_follows_the_phase() -> None:
         assert stand.log.lines == []
     finally:
         bar.remove()
+
+
+@pytest.mark.parametrize(("unread", "words"), [(False, menubar.NO_DICTATION), (True, menubar.NOT_READ)])
+def test_with_nothing_recent_the_last_items_say_whether_the_read_failed(unread: bool, words: str) -> None:
+    items = build(snapshot(recent=(), unread=unread), NOW)
+    choices = {Choice.PASTE_LAST, Choice.COPY_LAST}
+    lasts = [item for item in items if item.click is not None and item.click.choice in choices]
+    recent = next(item for item in items if item.title == menubar.TITLES[Choice.RECENT])
+    assert [(item.subtitle, item.enabled) for item in lasts] == [(words, False)] * 2
+    assert recent.children[0].title == words

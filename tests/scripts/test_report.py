@@ -1,4 +1,4 @@
-"""scripts/report.py on records and log lines written by the app's own code, never showing the text."""
+"""Test scripts/report.py on records and log lines that the app's own code wrote, and check it never shows the text."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def entry(
     recording_ms: float = 2000.0,
     spans: bool = True,
 ) -> Entry:
-    """An entry as `dictate` keeps one, with the sentinel text."""
+    """Build an entry the way `dictate` keeps one, with the sentinel text."""
     made = Entry(id=f"id-{at:%d%H%M%S}", time=at.isoformat(timespec="seconds"), text=SENTINEL, outcome=outcome)
     made.app = EDITOR
     if version is not None:
@@ -64,7 +64,7 @@ def keep(records: list[dict[str, object]], folder: Path) -> None:
 
 
 def kept(folder: Path) -> list[dict[str, object]]:
-    """The history's records without their text, as the report reads them."""
+    """Return the history's records without their text, as the report reads them."""
     return support.records_in(folder, text=False)
 
 
@@ -98,7 +98,7 @@ def test_never_prints_or_keeps_the_text(tmp_path: Path, capsys: pytest.CaptureFi
     write(tmp_path, [entry(START + timedelta(seconds=10 * i)) for i in range(5)])
     log = tmp_path / "secretarybird.log"
     log.write_text(json.dumps({"event": "dictation", "timestamp": START.isoformat(), "text": SENTINEL}) + "\n")
-    assert support.records_in(tmp_path)[0]["text"] == SENTINEL  # the history does hold it
+    assert support.records_in(tmp_path)[0]["text"] == SENTINEL  # The history does hold the text.
     out = run(capsys, tmp_path, "--compare", "a", "a", log=log)
     assert SENTINEL not in out
     got = report.read([{**r, "app": {"text": SENTINEL}} for r in kept(tmp_path)], [log])
@@ -132,7 +132,7 @@ def test_reads_old_records_without_spans_or_stamps(tmp_path: Path, capsys: pytes
 
 def test_strata_by_the_idle_gap_with_taps_from_the_log(tmp_path: Path) -> None:
     first = entry(START)
-    soon = entry(START + timedelta(seconds=10))  # well under 20 s after the first ended
+    soon = entry(START + timedelta(seconds=10))  # Well under 20 s after the first one ended.
     later = entry(START + timedelta(minutes=5))
     after_tap = entry(START + timedelta(minutes=10))
     write(tmp_path, [first, soon, later, after_tap])
@@ -162,16 +162,16 @@ def test_suggested_ring_delay(p90_ms: float, delay_s: float) -> None:
 
 
 def test_latency_lines_and_the_suggestion(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    times = [300.0 + 10 * i for i in range(19)] + [1200.0]  # every 8 s, so all but the first are warm
+    times = [300.0 + 10 * i for i in range(19)] + [1200.0]  # One every 8 s, so all but the first are warm.
     write(tmp_path, [entry(START + timedelta(seconds=8 * i), ms) for i, ms in enumerate(times)])
     out = run(capsys, tmp_path)
     warm = next(line for line in out.splitlines() if line.strip().startswith("warm  n"))
     assert "n   19" in warm
-    assert "under 1 s 94.7%" in warm  # 18 of 19 under 1 s
-    assert "p50 400 ms" in warm  # nearest rank: the 10th of 19
-    assert "p90 480 ms" in warm  # nearest rank: the 18th of 19
-    assert "Suggested RING_DELAY_S: 0.50 s (warm p90 480 ms" in out  # the floor
-    assert "ring 5.3%" in warm  # 1 of 19 over 0.5 s
+    assert "under 1 s 94.7%" in warm  # 18 of the 19 are under 1 s.
+    assert "p50 400 ms" in warm  # By nearest rank, this is the 10th of 19.
+    assert "p90 480 ms" in warm  # By nearest rank, this is the 18th of 19.
+    assert "Suggested RING_DELAY_S: 0.50 s (warm p90 480 ms" in out  # The suggestion is at its floor.
+    assert "ring 5.3%" in warm  # 1 of the 19 is over 0.5 s.
 
 
 def test_weekly_counts_taps_chords_dropped_and_long_holds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -255,7 +255,7 @@ def test_corrections_count_redictations_into_the_same_app(tmp_path: Path, capsys
 
 def test_unreadable_lines_are_counted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write(tmp_path, [entry(START)])
-    keep([{"id": "no time"}, {"id": "nor this"}], tmp_path)  # records the report cannot use
+    keep([{"id": "no time"}, {"id": "nor this"}], tmp_path)  # Records the report cannot use.
     log = tmp_path / "secretarybird.log"
     log.write_text("a faulthandler dump\n")
     out = run(capsys, tmp_path, log=log)

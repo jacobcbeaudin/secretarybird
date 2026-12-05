@@ -1,4 +1,7 @@
-"""`secretarybird check`: a self-check of this Mac. Never posts a key or touches the clipboard, Keychain or data."""
+"""Run `secretarybird check`, a self-check of this Mac.
+
+The check never posts a key and never touches the clipboard, the Keychain or the user's data.
+"""
 
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ from secretarybird.dictation import clock_ns
 from secretarybird.indicator import NullIndicator
 from secretarybird.logs import log
 from secretarybird.macos import grants, runloop
-from secretarybird.microphone import FIRST_FRAME_LIMIT_S, NS_PER_S, Microphone, levels
+from secretarybird.microphone import FIRST_FRAME_LIMIT_S, NS_PER_S, Microphone, MicrophoneError, levels
 from secretarybird.standins import dictate_clip
 
 if TYPE_CHECKING:
@@ -33,6 +36,10 @@ CLIP = ASSETS / "librispeech-1089-134686-0014.flac"
 CLIP_REFERENCE = "he tried to think how it could be"
 PIXI_LOCK = REPOSITORY / "pixi.lock"
 MIC_LISTEN_S = 0.5
+# The microphone is reported this way because its name is never logged.
+DEFAULT_INPUT = "the default input"
+# This project writes the messages of these errors, and they say what to do next without naming a device.
+OWN_ERRORS = (engine.ModelError, MicrophoneError)
 PRIVACY = "System Settings > Privacy & Security"
 
 
@@ -41,7 +48,7 @@ def words(text: str) -> str:
 
 
 def locked_versions(text: str, environment: str) -> tuple[str | None, dict[str, str], dict[str, set[str]]]:
-    """The Python, package versions and wheel platform tags pixi.lock gives one environment."""
+    """Return the Python version, package versions and wheel platform tags that pixi.lock gives one environment."""
     urls: set[str] = set()
     versions: dict[str, str] = {}
     platforms: dict[str, set[str]] = {}
@@ -66,7 +73,7 @@ def locked_versions(text: str, environment: str) -> tuple[str | None, dict[str, 
 
 
 def stale_wheels(locked: dict[str, set[str]]) -> list[str]:
-    """Installed wheels built for another platform than the locked one, same version or not.
+    """Return the installed wheels built for a different platform than the locked one, whatever their version.
 
     `pixi install --locked` keeps an installed wheel whose version matches, so a lock that moves MLX from
     its macOS 26 wheel to its macOS 14 wheel leaves the 26 wheel in place.
@@ -105,7 +112,7 @@ def libraries() -> list[str]:
 
 
 def check_environment() -> Result:
-    if (app := runloop.own_app_path()) is not None:  # a release bundle ships its packages, not pixi.lock
+    if (app := runloop.own_app_path()) is not None:  # A release bundle ships its packages but not pixi.lock.
         return passed(f"{app.name}: a release bundle, not a checkout: skipped")
     if not PIXI_LOCK.is_file():
         return failed("no pixi.lock beside the code (not a checkout)")
@@ -149,7 +156,7 @@ def check_store() -> Result:
 
 
 def check_microphone() -> Result:
-    """Open the default input, listen briefly, close it; the audio is dropped."""
+    """Open the default input, listen briefly and close it. The audio is discarded."""
     recording = Microphone(clock_ns).open(NullIndicator())
     try:
         deadline = clock_ns() + round(FIRST_FRAME_LIMIT_S * NS_PER_S)
@@ -162,10 +169,10 @@ def check_microphone() -> Result:
         recording.close()
         closed_ms = (clock_ns() - closing) / 1e6
     if recording.first_frame_ns is None:
-        return failed(f"{recording.device}: no audio within {FIRST_FRAME_LIMIT_S:g} s")
+        return failed(f"{DEFAULT_INPUT}: no audio within {FIRST_FRAME_LIMIT_S:g} s")
     level = levels(recording.samples())
     first = (recording.first_frame_ns - recording.opened_ns) / 1e6
-    heard = f"{recording.device} at {recording.rate} Hz: first audio after {first:.0f} ms"
+    heard = f"{DEFAULT_INPUT} at {recording.rate} Hz: first audio after {first:.0f} ms"
     if not level.peak:
         return failed(f"{heard}, but every sample is zero (Microphone access is probably not granted)")
     kept = f"{len(recording.blocks)} blocks, level {level.rms_dbfs} dBFS"
@@ -194,7 +201,9 @@ def run_check(settings: Settings) -> int:
         try:
             result = step()
         except Exception as error:
-            result = failed(f"{type(error).__name__}: {error}")
+            # Any other error's message is left out because it could name the microphone or quote text.
+            said = f": {error}" if isinstance(error, OWN_ERRORS) else ""
+            result = failed(f"{type(error).__name__}{said}")
         results.append(result)
         (log.info if result.passed else log.error)("check.result", name=name, passed=result.passed, value=result.value)
         return result

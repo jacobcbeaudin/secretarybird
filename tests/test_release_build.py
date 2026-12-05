@@ -30,7 +30,7 @@ LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/Launc
 APP = "Secretarybird.app"
 LOG = "secretarybird.log"
 READ_ME = "Read Me.txt"
-DMG_FORMAT = "ULFO"  # fastest; the release's ULMO only compresses harder
+DMG_FORMAT = "ULFO"  # The fastest format. The release's ULMO only compresses harder.
 BUILD_LIMIT_S = 600
 RUN_LIMIT_S = 120
 SITE = Path("Contents") / "Resources" / "python" / "lib" / "python3.12" / "site-packages"
@@ -47,7 +47,7 @@ ADHOC = "-"
 IDENTITY = os.environ.get("SECRETARYBIRD_RELEASE_IDENTITY", ADHOC)
 KEYCHAIN = os.environ.get("SECRETARYBIRD_RELEASE_KEYCHAIN", "")
 AUDIO = "com.apple.security.device.audio-input"
-LIBRARY_VALIDATION = "com.apple.security.cs.disable-library-validation"  # ad-hoc only: it has no Team ID
+LIBRARY_VALIDATION = "com.apple.security.cs.disable-library-validation"  # Ad-hoc only, because it has no Team ID.
 ENTITLEMENTS = (AUDIO, LIBRARY_VALIDATION) if IDENTITY == ADHOC else (AUDIO,)
 REFUSED_ENTITLEMENTS = ("com.apple.security.cs.allow-unsigned-executable-memory", "com.apple.security.cs.allow-jit")
 STUB_LINE = "stub: the release bundle ran"
@@ -98,7 +98,7 @@ time.sleep(1.0)  # `open -W` fails to wait on a process that exits before it att
 """)
 STUB = STUB_TEMPLATE.substitute(line=repr(STUB_LINE), excluded=repr(EXCLUDED_IMPORTS))
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
-SMOKE_ARGS = ("-P", "-s")  # the launcher's default flags; it sets every PYTHON* variable itself
+SMOKE_ARGS = ("-P", "-s")  # The launcher's default flags. The launcher sets every PYTHON* variable itself.
 SMOKE_LINE = "smoke: "
 SMOKE_TEMPLATE = Template("""
 import json, os, runpy, sys
@@ -151,7 +151,7 @@ def run(*argv: str | Path, check: bool = True, limit: float = RUN_LIMIT_S) -> su
 
 
 def build_dev(out: Path, script: str, *flags: str) -> Generator[Path]:
-    """A dev build in `out` whose SBPythonArgs run `script`, written beside it; removed afterwards."""
+    """Yield a dev build in `out` whose SBPythonArgs run `script`, which is written beside it. Remove it afterwards."""
     path = out / "stub.py"
     path.write_text(script)
     args = ["--identity", IDENTITY, "--out", out, "--dev", "--dmg-format", DMG_FORMAT]
@@ -167,13 +167,13 @@ def build_dev(out: Path, script: str, *flags: str) -> Generator[Path]:
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Generator[Path]:
-    """One dev build's folder: Secretarybird.app, the DMG, the stub and the log."""
+    """Yield one dev build's folder, which holds Secretarybird.app, the DMG, the stub and the log."""
     yield from build_dev(tmp_path_factory.mktemp("release"), STUB, "-P", "-s", "-B")
 
 
 @pytest.fixture(scope="module")
 def hub() -> Path:
-    """The Hugging Face cache holding the pinned model, or a skip: the test never downloads it."""
+    """Return the Hugging Face cache that holds the pinned model, or skip, because the test never downloads it."""
     home = Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface")
     cache = Path(os.environ.get("HF_HUB_CACHE") or home / "hub")
     snapshot = cache / f"models--{MODEL_REPO.replace('/', '--')}" / "snapshots" / MODEL_REVISION
@@ -184,8 +184,8 @@ def hub() -> Path:
 
 @pytest.fixture(scope="module")
 def smoke_built(hub: Path, tmp_path_factory: pytest.TempPathFactory) -> Generator[Path]:
-    """A dev build whose Python runs `secretarybird check` on a throwaway settings file."""
-    del hub  # asked for first, so a missing model skips before the build
+    """Yield a dev build whose Python runs `secretarybird check` on a throwaway settings file."""
+    del hub  # Requested first, so a missing model skips before the build.
     yield from build_dev(tmp_path_factory.mktemp("smoke"), SMOKE, *SMOKE_ARGS)
 
 
@@ -246,7 +246,7 @@ def test_info_plist_names_the_floor_and_no_repo(app: Path) -> None:
     assert keys["SBNoAlert"] is True
     assert "SBRepoPath" not in keys
     assert keys["SBSourceCommit"]
-    assert keys["CFBundleVersion"] == keys["CFBundleShortVersionString"]  # updaters need a number, not a hash
+    assert keys["CFBundleVersion"] == keys["CFBundleShortVersionString"]  # Updaters need a number, not a hash.
     assert keys["SBPythonArgs"][-1] == str(app.parent / "stub.py")
 
 
@@ -270,7 +270,7 @@ def test_opens_and_imports_without_librosa_or_anything_outside(app: Path) -> Non
     assert seen["dont_write_bytecode"] is True
     assert seen["cffi_callback"] is True
     assert seen["pyobjc_block"] is True
-    run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)  # nothing written into the sealed bundle
+    run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)  # Nothing was written into the sealed bundle.
 
 
 def test_acknowledgements_credit_the_model_and_the_lgpl_libraries(app: Path) -> None:
@@ -294,11 +294,11 @@ def test_acknowledgements_credit_the_model_and_the_lgpl_libraries(app: Path) -> 
         "OpenSSL",
     ):
         assert needed in text, needed
-    assert "$" not in text.split("## Python packages")[0]  # every placeholder was filled
+    assert "$" not in text.split("## Python packages")[0]  # Every placeholder was filled.
     assert "## Missing licence files\n\nNone." in text
     assert (app / "Contents/Resources/Licenses/conda/python").is_dir()
     assert (app / "Contents/Resources/Licenses/sqlcipher3/OpenSSL.txt").is_file()
-    assert (app / SITE / "secretarybird" / "assets" / "model.toml").is_file()  # sealed with the code
+    assert (app / SITE / "secretarybird" / "assets" / "model.toml").is_file()  # It is sealed with the code.
 
 
 def test_dmg_holds_the_app_beside_applications(built: Path, tmp_path: Path) -> None:
@@ -317,26 +317,27 @@ def test_dmg_holds_the_app_beside_applications(built: Path, tmp_path: Path) -> N
 
 
 def test_smoke_check_runs_inside_the_sealed_bundle(smoke_built: Path, hub: Path, tmp_path: Path) -> None:
-    """`secretarybird check` through the launcher: the model, a dictation on stand-ins, an encrypted history.
+    """Run `secretarybird check` through the launcher.
 
-    HOME is a throwaway folder, so the data folder, settings and state are never the owner's; the check makes
-    its own key and never reads the Keychain. The microphone and permissions steps are not run (see SMOKE).
+    The check covers the model, a dictation on stand-ins and an encrypted history. HOME is a throwaway folder, so
+    the data folder, settings and state are never the owner's. The check makes its own key and never reads the
+    Keychain. The microphone and permissions steps are not run (see SMOKE).
     """
     app = smoke_built / APP
     home = tmp_path / "home"
     (home / "tmp").mkdir(parents=True)
     cache = home / ".cache" / "huggingface"
     cache.mkdir(parents=True)
-    (cache / "hub").symlink_to(hub)  # the default cache: the launcher drops every HF_ setting
-    (smoke_built / "settings.toml").write_text("")  # the defaults
+    (cache / "hub").symlink_to(hub)  # Use the default cache, because the launcher drops every HF_ setting.
+    (smoke_built / "settings.toml").write_text("")  # Use the defaults.
     log = smoke_built / LOG
     log.unlink(missing_ok=True)
     env = {
         "HOME": str(home),
         "TMPDIR": str(home / "tmp"),
         "PATH": "/usr/bin:/bin",
-        "HF_HUB_CACHE": str(tmp_path / "planted"),  # a model swap: the launcher must drop this
-        "PYTHONPATH": sysconfig.get_paths()["purelib"],  # the dev env's packages: the launcher must drop this
+        "HF_HUB_CACHE": str(tmp_path / "planted"),  # A model swap, which the launcher must drop.
+        "PYTHONPATH": sysconfig.get_paths()["purelib"],  # The dev env's packages, which the launcher must drop.
         "PYTHONHOME": sys.prefix,
     }
     executable = app / "Contents" / "MacOS" / "Secretarybird"
@@ -355,5 +356,5 @@ def test_smoke_check_runs_inside_the_sealed_bundle(smoke_built: Path, hub: Path,
     assert seen["path"] == []
     assert seen["excluded"] == []
     made = {home / "tmp", home / ".cache", cache, cache / "hub"}
-    assert set(home.rglob("*")) == made  # no data folder, settings or state written, even a throwaway one
-    run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)  # nothing written into the sealed bundle
+    assert set(home.rglob("*")) == made  # No data folder, settings or state was written, not even a throwaway one.
+    run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)  # Nothing was written into the sealed bundle.

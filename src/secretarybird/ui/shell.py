@@ -1,4 +1,4 @@
-"""The main window: sidebar, toolbar, pages, banner, and the main menu. Main thread only."""
+"""Build the main window with its sidebar, toolbar, pages and banner, and the main menu. Main thread only."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ WINDOW_SIZE = (960.0, 640.0)
 SIDEBAR_PT = 200.0
 SIDEBAR_MIN_PT = 180.0
 SIDEBAR_MAX_PT = 220.0
-CONTENT_MIN_PT = 660.0  # fits Home's three tiles side by side
-WINDOW_MIN = (SIDEBAR_MAX_PT + CONTENT_MIN_PT, 520.0)  # the widest sidebar beside the narrowest content
+CONTENT_MIN_PT = 660.0  # Wide enough for Home's three tiles side by side.
+WINDOW_MIN = (SIDEBAR_MAX_PT + CONTENT_MIN_PT, 520.0)  # The widest sidebar beside the narrowest content.
 SIDEBAR_FRACTION = SIDEBAR_PT / WINDOW_SIZE[0]
 TOOLBAR_ID = "SecretarybirdMainToolbar"
 SEARCH_ITEM = "search"
@@ -34,13 +34,13 @@ ATTENTION_SYMBOL = "exclamationmark.shield"
 BANNER_SYMBOL = "exclamationmark.triangle"
 STATUS_SYMBOL = "circle.fill"
 STATUS_LINES = 2
-PAGE_KEYS = ("1", "2", "3", "4", "5")  # with Command, in sidebar order
-SPLIT_ACCESSORY = getattr(AppKit, "NSSplitViewItemAccessoryViewController", None)  # macOS 26 only
+PAGE_KEYS = ("1", "2", "3", "4", "5")  # Pressed with Command, in sidebar order.
+SPLIT_ACCESSORY = getattr(AppKit, "NSSplitViewItemAccessoryViewController", None)  # Available on macOS 26 only.
 
 
 @dataclass(frozen=True)
 class PageSlot:
-    name: str  # also state.json's `return_page`
+    name: str  # Also used as state.json's `return_page`.
     title: str
     symbol: str
 
@@ -50,66 +50,68 @@ HISTORY = PageSlot("history", "History", "clock.arrow.circlepath")
 DICTIONARY = PageSlot("dictionary", "Dictionary", "character.book.closed")
 SETTINGS = PageSlot("settings", "Settings", "gearshape")
 PERMISSIONS = PageSlot("permissions", "Permissions", "lock.shield")
-PAGES = (HOME, HISTORY, DICTIONARY, SETTINGS, PERMISSIONS)  # fixed order
+PAGES = (HOME, HISTORY, DICTIONARY, SETTINGS, PERMISSIONS)  # The sidebar shows the pages in this fixed order.
 
 
 class Status(StrEnum):
-    """The app's state in words, for the sidebar, Home's subtitle and the menu."""
+    """Describe the app's state in words for the sidebar, Home's subtitle and the menu."""
 
     READY = "Ready"
     KEYCHAIN = "Waiting for the Keychain…"
     RECOVERY = "Waiting for the recovery key"
     LOADING = "Loading the speech model…"
     MODEL_NEEDED = "Speech model not downloaded"
-    DOWNLOADING = "Downloading the speech model"  # progress follows as the detail
+    DOWNLOADING = "Downloading the speech model"  # The progress follows as the detail.
     PAUSED = "Paused"
     NOT_RUNNING = "Not running"
+    KEY_NOT_HEARD = "Dictation key not heard"
 
 
 READY_LINE = "Ready. Hold {key} to dictate."
-QUIET = frozenset({Status.READY, Status.PAUSED})  # the sidebar shows no status line
+KEY_NOT_HEARD_LINE = "The dictation key is not heard: relaunch, or check Input Monitoring."
+QUIET = frozenset({Status.READY, Status.PAUSED})  # For these, the sidebar shows no status line.
 GRANT_OFF = "A permission is off"
 OPEN_PERMISSIONS = "Open Permissions"
 
 
 class Page:
-    """One page of the window, as the shell calls it; the defaults do nothing."""
+    """Define one page of the window as the shell calls it. The default methods do nothing."""
 
-    searchable = False  # shows the search field; Edit > Find focuses it
-    can_add = False  # shows +; File > New Term adds
-    can_fix = False  # Edit > Add to Dictionary works
+    searchable = False  # Shows the search field, which Edit > Find focuses.
+    can_add = False  # Shows +, and File > New Term adds an item.
+    can_fix = False  # Enables Edit > Add to Dictionary.
 
     def view(self) -> Any:
         raise NotImplementedError
 
     def subtitle(self) -> str:
-        """The window's subtitle while the page shows."""
+        """Return the window's subtitle while the page shows."""
         return ""
 
     def shown(self, *, focus: bool) -> None:
-        """The page became current; `focus` when the user opened it."""
+        """Handle the page becoming current. `focus` is True when the user opened it."""
 
     def hidden(self) -> None:
-        """The page left the window: drop dictated text from memory."""
+        """Handle the page leaving the window by dropping dictated text from memory."""
 
     def search(self, text: str) -> None:
-        """The search text changed; "" clears it."""
+        """Handle a change to the search text. "" clears the search."""
 
     def add(self) -> None:
-        """The toolbar's + or File > New Term."""
+        """Handle the toolbar's + button or File > New Term."""
 
     def add_to_dictionary(self) -> None:
-        """Edit > Add to Dictionary..."""
+        """Handle Edit > Add to Dictionary..."""
 
 
-type PageFactory = Callable[[Shell], Page]  # called once, at the page's first show
+type PageFactory = Callable[[Shell], Page]  # The shell calls it once, when the page is first shown.
 
 
 NOT_BUILT = "This page is not built yet."
 
 
 class Placeholder(Page):
-    """An empty state that says why a page has nothing to show."""
+    """Show an empty state that says why a page has nothing to show."""
 
     def __init__(self, slot: PageSlot, line: str = NOT_BUILT) -> None:
         self.slot, self.line = slot, line
@@ -124,7 +126,7 @@ class Placeholder(Page):
 
 @dataclass(frozen=True)
 class Banner:
-    """A cause, a remedy and an optional button, shown above the page."""
+    """Hold a cause, a remedy and an optional button to show above the page."""
 
     cause: str
     remedy: str
@@ -134,11 +136,11 @@ class Banner:
 
 @dataclass
 class ShellModel:
-    """The shell in plain Python: current page, status, attention and banner."""
+    """Model the shell in plain Python, with the current page, status, attention and banner."""
 
     current: str = HOME.name
     status: Status = Status.LOADING
-    detail: str = ""  # follows the status after a colon
+    detail: str = ""  # Shown after the status, following a colon.
     attention: set[str] = field(default_factory=set)
     banner: Banner | None = None
 
@@ -150,12 +152,12 @@ class ShellModel:
         return found
 
     def open_by_user(self, name: str | None = None) -> PageSlot:
-        """The user's own open: the page asked for, or Home."""
+        """Open the page the user asked for, or Home."""
         self.current = self.slot(name or HOME.name).name
         return self.slot(self.current)
 
     def open_automatically(self, name: str) -> PageSlot:
-        """An open nobody asked for: the page that fixes the cause."""
+        """Open a page that nobody asked for, which is the page that fixes the cause."""
         if name == HISTORY.name:
             raise ValueError("an automatic open never shows History: it shows dictated text")
         self.current = self.slot(name).name
@@ -165,27 +167,27 @@ class ShellModel:
         return ATTENTION_SYMBOL if slot.name in self.attention else slot.symbol
 
     def status_line(self) -> str:
-        """The status and its detail: "Downloading the speech model: 1.2 of 2.5 GB"."""
+        """Return the status and its detail, such as "Downloading the speech model: 1.2 of 2.5 GB"."""
         return f"{self.status.value}: {self.detail}" if self.detail else self.status.value
 
 
 def status_color(status: Status) -> Any:
-    return design.status_color(ok=status is Status.READY, signal=status is Status.NOT_RUNNING)
+    return design.status_color(ok=status is Status.READY, signal=status in {Status.NOT_RUNNING, Status.KEY_NOT_HEARD})
 
 
 @dataclass(frozen=True)
 class Actions:
-    """What the shell asks of the app; each str result is why it failed, or ""."""
+    """Hold what the shell asks of the app. Each str result is why the action failed, or ""."""
 
     relaunch: Callable[[], str]
     open_log: Callable[[], str]
-    show_log: Callable[[], str] = lambda: ""  # in Finder
+    show_log: Callable[[], str] = lambda: ""  # Shows the log in Finder.
     closed: Callable[[], None] = lambda: None
     about: Callable[[], None] = lambda: None
 
 
 class SBShellTarget(AppKit.NSObject):
-    """Menu and toolbar target, window delegate and sidebar data source; forwards to Shell."""
+    """Act as the menu and toolbar target, window delegate and sidebar data source, forwarding each call to Shell."""
 
     shell: Shell
 
@@ -216,7 +218,7 @@ class SBShellTarget(AppKit.NSObject):
     def focusSearch_(self, _sender: object) -> None:
         self.shell.guard("menu.find", self.shell.focus_search)
 
-    def search_(self, sender: Any) -> None:  # the search field
+    def search_(self, sender: Any) -> None:  # Called by the search field.
         self.shell.guard("toolbar.search", lambda: self.shell.page().search(str(sender.stringValue())))
 
     def openPermissions_(self, _sender: object) -> None:
@@ -269,7 +271,7 @@ class SBShellTarget(AppKit.NSObject):
 
 
 def toolbar_items() -> list[str]:
-    """Leading to trailing."""
+    """Return the toolbar item identifiers from leading to trailing."""
     return [
         AppKit.NSToolbarToggleSidebarItemIdentifier,
         AppKit.NSToolbarSidebarTrackingSeparatorItemIdentifier,
@@ -289,7 +291,7 @@ def _item(title: str, action: str, key: str = "", target: Any = None, mask: int 
 
 
 def main_menu(target: Any) -> Any:
-    """The main menu: Secretarybird, File, Edit, View, Window, Help."""
+    """Build the main menu with the Secretarybird, File, Edit, View, Window and Help menus."""
     command = AppKit.NSEventModifierFlagCommand
     option, shift, control = (
         AppKit.NSEventModifierFlagOption,
@@ -361,7 +363,7 @@ def menu_named(bar: Any, title: str) -> Any:
 
 
 class Shell:
-    """The main window, made on first show; closing hides it."""
+    """Manage the main window, which is made when first shown and hidden when closed."""
 
     def __init__(
         self,
@@ -392,19 +394,19 @@ class Shell:
         self._selecting = False
 
     def show(self, name: str | None = None, *, activate: bool = True) -> None:
-        """The user's own open: the page (or Home), app active and window key."""
+        """Open a page (or Home) at the user's request, making the app active and the window key."""
         slot = self.model.open_by_user(name)
         self._present(slot, focus=True, activate=activate)
 
     def show_automatically(self, name: str) -> None:
-        """An open nobody asked for: in front, without focus."""
+        """Open a page nobody asked for, bringing the window to the front without focus."""
         slot = self.model.open_automatically(name)
         self._present(slot, focus=False, activate=False)
 
     def set_status(self, status: Status, detail: str = "") -> None:
         self.model.status, self.model.detail = status, detail
         self._draw_status()
-        self.refresh_subtitle()  # Home's subtitle is the status
+        self.refresh_subtitle()  # Home's subtitle shows the status.
 
     def set_attention(self, name: str, *, on: bool) -> None:
         """Show or clear the attention shield on a page's sidebar symbol."""
@@ -456,7 +458,7 @@ class Shell:
         return self.model.current if self.is_open else None
 
     def page(self) -> Page:
-        """The current page, made on first use."""
+        """Return the current page, making it on first use."""
         name = self.model.current
         if name not in self._pages:
             factory = self.factories.get(name)
@@ -470,7 +472,7 @@ class Shell:
         return logs.guarded(where, work)
 
     def build(self) -> None:
-        """Make the window, offscreen and not shown."""
+        """Make the window offscreen without showing it."""
         if self.window is not None:
             return
         self.display = design.read_display()
@@ -479,7 +481,7 @@ class Shell:
         sidebar.setMinimumThickness_(SIDEBAR_MIN_PT)
         sidebar.setMaximumThickness_(SIDEBAR_MAX_PT)
         sidebar.setPreferredThicknessFraction_(SIDEBAR_FRACTION)
-        sidebar.setCanCollapseFromWindowResize_(True)  # narrowing collapses it first
+        sidebar.setCanCollapseFromWindowResize_(True)  # Narrowing the window collapses the sidebar first.
         content_controller = AppKit.NSViewController.alloc().init()
         self._content = AppKit.NSView.alloc().initWithFrame_(((0, 0), (WINDOW_SIZE[0] - SIDEBAR_PT, WINDOW_SIZE[1])))
         content_controller.setView_(self._content)
@@ -504,8 +506,8 @@ class Shell:
         window.setContentViewController_(split)
         window.setContentSize_(WINDOW_SIZE)
         window.setContentMinSize_(WINDOW_MIN)
-        window.setRestorable_(False)  # the window shows dictated text
-        window.setReleasedWhenClosed_(False)  # closed is hidden
+        window.setRestorable_(False)  # The window shows dictated text, so macOS must not restore it.
+        window.setReleasedWhenClosed_(False)  # Closing only hides the window.
         window.setDelegate_(self.target)
         window.setToolbar_(self._toolbar())
         window.setToolbarStyle_(AppKit.NSWindowToolbarStyleUnified)
@@ -525,7 +527,7 @@ class Shell:
     def _sidebar_controller(self) -> Any:
         table = AppKit.NSTableView.alloc().init()
         table.setStyle_(AppKit.NSTableViewStyleSourceList)
-        table.setRowSizeStyle_(AppKit.NSTableViewRowSizeStyleDefault)  # follows the user's "Sidebar icon size"
+        table.setRowSizeStyle_(AppKit.NSTableViewRowSizeStyleDefault)  # Follows the user's "Sidebar icon size" setting.
         table.setHeaderView_(None)
         column = AppKit.NSTableColumn.alloc().initWithIdentifier_("page")
         table.addTableColumn_(column)
@@ -535,7 +537,7 @@ class Shell:
         scroll = AppKit.NSScrollView.alloc().init()
         scroll.setDocumentView_(table)
         scroll.setHasVerticalScroller_(True)
-        scroll.setDrawsBackground_(False)  # the sidebar's glass shows through
+        scroll.setDrawsBackground_(False)  # Lets the sidebar's glass show through.
         self._sidebar = table
         status = self._status_view()
         stack = design.vertical([scroll, status], spacing=SPACE_S)
@@ -553,7 +555,7 @@ class Shell:
         return controller
 
     def _status_view(self) -> Any:
-        """The sidebar status: dot and words, detail, and an Open Permissions link."""
+        """Build the sidebar status with a dot and words, a detail line, and an Open Permissions link."""
         dot = AppKit.NSImageView.alloc().init()
         words = design.label("", Style.SUBHEADLINE, wrapping=True)
         words.setMaximumNumberOfLines_(STATUS_LINES)
@@ -609,7 +611,7 @@ class Shell:
         field.setPlaceholderString_(SEARCH_PLACEHOLDER)
         field.setTarget_(self.target)
         field.setAction_("search:")
-        field.setRecentsAutosaveName_(None)  # no saved searches: they would hold dictated words
+        field.setRecentsAutosaveName_(None)  # Keep no saved searches, because they would hold dictated words.
         add = AppKit.NSToolbarItem.alloc().initWithItemIdentifier_(ADD_ITEM)
         add.setLabel_("Add")
         add.setToolTip_(f"Add a term ({keys.chord(('command',), 'n')})")
@@ -623,7 +625,7 @@ class Shell:
         toolbar.setAllowsUserCustomization_(False)
         return toolbar
 
-    def toolbar_item(self, identifier: str) -> Any:  # or None
+    def toolbar_item(self, identifier: str) -> Any:  # Returns None for an unknown identifier.
         return self._items.get(identifier)
 
     def _present(self, slot: PageSlot, *, focus: bool, activate: bool) -> None:
@@ -644,11 +646,11 @@ class Shell:
         self._switch(name, focus=False)
 
     @property
-    def sidebar_table(self) -> Any:  # once built
+    def sidebar_table(self) -> Any:  # None until the window is built.
         return self._sidebar
 
     @property
-    def content_view(self) -> Any:  # once built
+    def content_view(self) -> Any:  # None until the window is built.
         return self._content
 
     @property
@@ -720,7 +722,7 @@ class Shell:
         words = GRANT_OFF if status in QUIET else status.value
         color = design.color(design.SIGNAL) if grant_off and status in QUIET else status_color(status)
         parts["dot"].setImage_(design.symbol(STATUS_SYMBOL, words, design.STATUS_DOT_PT))
-        parts["dot"].setContentTintColor_(color)  # the words keep the label colour
+        parts["dot"].setContentTintColor_(color)  # The words keep the label colour.
         parts["words"].setStringValue_(words)
         detail = f", {self.model.detail}" if self.model.detail else ""
         parts["words"].setAccessibilityLabel_(f"Status: {words}{detail}")
@@ -745,16 +747,17 @@ class Shell:
         icon = AppKit.NSImageView.imageViewWithImage_(design.symbol(BANNER_SYMBOL, banner.cause))
         icon.setContentTintColor_(design.color(design.SIGNAL))
         remedy = design.label(banner.remedy, secondary=True, wrapping=True)
-        remedy.setSelectable_(True)  # a path or a command can be copied
+        remedy.setSelectable_(True)  # A path or a command in it can be copied.
         views = [icon, design.vertical([design.label(banner.cause, Style.HEADLINE), remedy], spacing=SPACE_XS)]
         if banner.button:
             views.append(AppKit.NSButton.buttonWithTitle_target_action_(banner.button, self.target, "bannerClicked:"))
         row = design.horizontal(views, spacing=design.SPACE_M)
         row.setEdgeInsets_(AppKit.NSEdgeInsets(design.SPACE_M, MARGIN, design.SPACE_M, MARGIN))
-        if SPLIT_ACCESSORY is None:  # 14 and 15: a full-width row under the toolbar
+        # On macOS 14 and 15, the banner is a full-width row under the toolbar.
+        if SPLIT_ACCESSORY is None:
             accessory = AppKit.NSTitlebarAccessoryViewController.alloc().init()
             accessory.setLayoutAttribute_(AppKit.NSLayoutAttributeBottom)
-            row.setFrameSize_(row.fittingSize())  # the title bar takes the view's height
+            row.setFrameSize_(row.fittingSize())  # The title bar takes the view's height from its frame.
             add = self.window.addTitlebarAccessoryViewController_
         else:
             accessory = SPLIT_ACCESSORY.alloc().init()
@@ -764,7 +767,7 @@ class Shell:
         add(accessory)
         self._banner = accessory
         design.animate(self.display, design.PANEL_S, lambda: accessory.animator().setHidden_(False))
-        design.announce(row, f"{banner.cause} {banner.remedy}")  # it opens without focus
+        design.announce(row, f"{banner.cause} {banner.remedy}")  # Announce it, because the banner opens without focus.
 
     def focus_search(self) -> None:
         item = self._items.get(SEARCH_ITEM)

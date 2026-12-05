@@ -77,7 +77,7 @@ Uninstall with `brew uninstall --zap --cask secretarybird`, which also deletes y
 
 ## Limits
 
-- Every dictation is saved with its audio. There is no setting to turn the history off yet, and it has no size limit.
+- Every dictation is saved to the history, with its audio when there is any. There is no setting to turn the history off yet, and it has no size limit.
 - It uses about 3 GB of memory at rest and more during a long dictation.
 
 Bluetooth microphones, keyboard layouts and the rest are in [known limits](docs/USING.md#known-limits).
@@ -98,7 +98,7 @@ pixi run test
 pixi run dictate
 ```
 
-Requires [pixi](https://pixi.sh). `pixi run dictate` runs the same code from a terminal. Open the app once first, because it creates the encryption key and downloads the model. [BUILDING.md](docs/BUILDING.md) covers the rest.
+Requires [pixi](https://pixi.sh). `pixi run dictate` runs the same code from a terminal. Open the app once first and finish its setup, including the model download. The terminal tool cannot create the encryption key or download the model. [BUILDING.md](docs/BUILDING.md) covers the rest.
 
 ## Docs
 

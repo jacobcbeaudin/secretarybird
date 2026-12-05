@@ -89,7 +89,8 @@ and shows no card.
 - If the Mac sleeps, the input device changes or the audio stream stops during a recording, the dictation
   fails. Its audio is saved and nothing is pasted.
 - English only. The speech model is an English model.
-- Every dictation is saved with its audio. No setting turns the history off yet, and it has no size limit.
+- Every dictation is saved to the history, with its audio when there is any. No setting turns the history off
+  yet, and it has no size limit.
 - The app and model take about 3 GB of disk. It uses about 3 GB of memory at rest and more during a long
   dictation.
 - On many keyboard layouts outside the US, Right Option types characters. Choose another dictation key on the

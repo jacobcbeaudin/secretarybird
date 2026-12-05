@@ -52,7 +52,7 @@ loads the repository's pixi environment (`SBRepoPath`). A release build loads it
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-states-dark.png">
-  <img src="docs/images/architecture-states.png" alt="Pill states: Rest, then Starting and Recording while the key is held, then Transcribing. From there it returns to Rest when the text is pasted, shows Copied when it is not pasted, or shows Trouble when the dictation failed or nothing was heard. A tap or another key returns to Rest." width="576">
+  <img src="docs/images/architecture-states.png" alt="Pill states: Rest, then Starting and Recording while the key is held, then Transcribing. From there it returns to Rest when the text is pasted, shows Copied when it is not pasted, or shows Trouble when the dictation failed, the microphone started too late, or a hold of at least 1 s heard nothing. A tap or another key returns to Rest." width="576">
 </picture>
 
 The pill's states during one dictation. Copied and Trouble go back to Rest on their own.

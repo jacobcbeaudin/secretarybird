@@ -4,7 +4,7 @@ The only network request is the speech model download, which happens when you cl
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/data-on-your-mac-dark.png">
-  <img src="images/data-on-your-mac.png" width="560" alt="Everything is stored on your Mac. The Keychain holds the key to the encrypted history. The speech model, and the settings, dictionary, state and log as plain text files, are stored beside it. The model is downloaded from Hugging Face once. Secretarybird sends nothing you say off your Mac.">
+  <img src="images/data-on-your-mac.png" width="560" alt="Everything is stored on your Mac. The Keychain holds the key to the encrypted history. The speech model is stored there too, and the settings, dictionary, state and log are plain text files. The model is downloaded from Hugging Face once. Secretarybird sends nothing you say off your Mac.">
 </picture>
 
 | What | Where |

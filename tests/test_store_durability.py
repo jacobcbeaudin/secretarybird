@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 KEY = bytes(range(32))
 KILLS = 20
 BLOB_BYTES = 150_000
-FIRST_ROW_LIMIT_S = 10.0  # The child process imports and opens the store in well under this time.
+KILLED_EXIT_LIMIT_S = 10.0  # A killed writer ends and closes its output in well under this time.
 WRITER = """
 import os, sys
 from pathlib import Path
@@ -52,7 +52,7 @@ def test_every_acknowledged_row_survives_twenty_kills_and_the_file_stays_whole(t
         assert first, "the writer ended before its first row"
         time.sleep(rng.uniform(0.0, 0.3))
         os.kill(child.pid, signal.SIGKILL)
-        rest = child.communicate(timeout=FIRST_ROW_LIMIT_S)[0]
+        rest = child.communicate(timeout=KILLED_EXIT_LIMIT_S)[0]
         printed = [first.strip(), *rest.split("\n")[:-1]]  # Drop the last line, because a kill can cut it short.
         acknowledged += printed
         start += len(printed) + 2  # A cut-off id may have been saved without being acknowledged, so never reuse it.

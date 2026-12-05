@@ -103,6 +103,42 @@ def test_a_failed_install_puts_head_back_so_the_next_run_installs(scratch: tuple
     assert ran.calls == [(update_app.INSTALL, worktree)]
 
 
+def test_a_failed_build_after_an_install_puts_the_env_back_too(scratch: tuple[Path, Path]) -> None:
+    repo, worktree = scratch
+    before = git(worktree, "rev-parse", "HEAD")
+    commit(repo, {"pixi.lock": "two\n", "packaging/launcher.swift": "two\n"})
+    locks: list[tuple[tuple[str, ...], str]] = []
+
+    def build_fails(argv: Sequence[str], folder: Path) -> None:
+        locks.append((tuple(argv), (folder / "pixi.lock").read_text()))
+        if tuple(argv) == update_app.BUILD:
+            raise subprocess.CalledProcessError(1, "pixi")
+
+    with pytest.raises(subprocess.CalledProcessError):
+        update_app.update(worktree, build_fails, lambda _line: None)
+    assert git(worktree, "rev-parse", "HEAD") == before
+    # The last install ran against the old lock, so the env matches the code that was put back.
+    assert locks == [(update_app.INSTALL, "two\n"), (update_app.BUILD, "two\n"), (update_app.INSTALL, "one\n")]
+
+
+def test_an_env_that_cannot_be_put_back_is_reported(scratch: tuple[Path, Path]) -> None:
+    repo, worktree = scratch
+    commit(repo, {"pixi.lock": "two\n", "packaging/launcher.swift": "two\n"})
+    calls: list[tuple[str, ...]] = []
+
+    def only_the_first_install_works(argv: Sequence[str], _folder: Path) -> None:
+        calls.append(tuple(argv))
+        if len(calls) > 1:
+            raise subprocess.CalledProcessError(len(calls), "pixi")
+
+    said: list[str] = []
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        update_app.update(worktree, only_the_first_install_works, said.append)
+    assert raised.value.returncode == 2  # The build's failure is the one reported.
+    assert calls == [update_app.INSTALL, update_app.BUILD, update_app.INSTALL]
+    assert said[-1] == update_app.MISMATCHED
+
+
 def test_uncommitted_changes_are_refused_and_nothing_changes(scratch: tuple[Path, Path]) -> None:
     repo, worktree = scratch
     before = git(worktree, "rev-parse", "HEAD")

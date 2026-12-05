@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import platform
 from typing import Any
 
 import AppKit
@@ -26,6 +27,8 @@ from secretarybird.ui.design import (
 from tests import support
 
 _files = support.only_tmp_files
+# The skip goes by the system version, so a macOS 26 run fails if the newer AppKit path is missing.
+BEFORE_MACOS_26 = int(platform.mac_ver()[0].split(".")[0]) < 26
 
 
 def test_spacing_is_on_the_four_point_grid() -> None:
@@ -249,6 +252,7 @@ class OlderButton:
         self.bezel = color
 
 
+@pytest.mark.skipif(BEFORE_MACOS_26, reason="NSButton.setTintProminence: needs macOS 26")
 def test_prominent_uses_tint_prominence_where_the_button_has_it() -> None:
     button = AppKit.NSButton.buttonWithTitle_target_action_("Turn On…", None, None)
     assert button.respondsToSelector_(b"setTintProminence:")  # PyObjC 13 has it, so the macOS 26 path is tested.

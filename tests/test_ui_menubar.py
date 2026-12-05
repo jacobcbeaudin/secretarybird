@@ -478,8 +478,11 @@ def test_an_action_that_fails_is_logged_by_its_type_and_the_menu_goes_on() -> No
     made = MenuBarMenu(stand.sources(), replace(stand.actions(), quit=lambda: int(SENTINEL)), lambda: NOW)
     made.target.menuNeedsUpdate_(made.menu)
     click(made, "Quit Secretarybird")
-    # A stale item has tag 0, which is the status line and has no action.
-    made.target.clicked_(AppKit.NSMenuItem.alloc().init())
+    # An item left from an earlier, longer menu has a tag past the last action, so its click runs nothing.
+    stale = AppKit.NSMenuItem.alloc().init()
+    stale.setTag_(len(made._clicks))
+    made.target.clicked_(stale)
+    assert stand.posted == []
     assert stand.log.lines == [("error", "ui.error", {"where": "menu.quit", "error_type": "ValueError"})]
 
 

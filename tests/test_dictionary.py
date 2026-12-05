@@ -440,7 +440,7 @@ def test_an_edit_changes_only_its_own_lines(tmp_path: Path) -> None:
     assert text == COMMENTED.replace("replace_common = true  # the app", "replace_common = false  # the app")
 
 
-def test_a_removed_term_takes_the_comments_above_it_and_an_undo_puts_them_back(tmp_path: Path) -> None:
+def test_a_removed_term_takes_the_comments_above_it_and_an_undo_puts_only_the_term_back(tmp_path: Path) -> None:
     text = saved_text(tmp_path, lambda d: dictionary.remove(d, "400 IM"))
     # The comments of the following terms stay with them.
     assert comments(text) == ["# my terms", "# the app", "# python"]

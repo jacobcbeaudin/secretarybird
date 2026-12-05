@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import threading
 import time
 from pathlib import Path
@@ -32,6 +33,8 @@ MAIN: Screen = ((0.0, 0.0, 1728.0, 1117.0), (0.0, 0.0, 1728.0, 1080.0))  # The p
 # A second display, with its Dock shown.
 SIDE: Screen = ((1728.0, -200.0, 1920.0, 1080.0), (1728.0, -130.0, 1920.0, 1080.0))
 SCREEN: Rect = MAIN[0]
+# The skip goes by the system version, so a macOS 26 run fails if NSGlassEffectView is missing.
+BEFORE_MACOS_26 = int(platform.mac_ver()[0].split(".")[0]) < 26
 screen = pytest.mark.skipif(
     os.environ.get("SECRETARYBIRD_SCREEN_TESTS") != "1", reason="shows a window: set SECRETARYBIRD_SCREEN_TESTS=1"
 )
@@ -448,6 +451,7 @@ def test_on_screen_the_window_takes_the_mouse_and_grows_only_while_hovering_the_
         pill.close()
 
 
+@pytest.mark.skipif(BEFORE_MACOS_26, reason="NSGlassEffectView needs macOS 26")
 def test_the_cards_backdrop_is_glass_where_appkit_has_it_with_a_border_under_increase_contrast() -> None:
     plain = view_module.glass_backdrop(16.0, Display())
     assert plain.isKindOfClass_(AppKit.NSGlassEffectView)

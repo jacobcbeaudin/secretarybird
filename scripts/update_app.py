@@ -27,6 +27,7 @@ BUILD = ("pixi", "run", "build-app")
 EX_REFUSED = 1
 INHERITED = ("GIT_", "PIXI_", "CONDA_")  # If inherited, these point git or pixi at another repository.
 QUIT_FIRST = "Quit Secretarybird before this update, and open it again after."
+MISMATCHED = "The env no longer matches the checked-out code. Run update-app again before opening Secretarybird."
 
 type Run = Callable[[Sequence[str], Path], None]  # Run a command in a folder and raise on failure.
 
@@ -59,6 +60,7 @@ def update(worktree: Path, run: Run = run_in, say: Callable[[str], None] = print
         return 0
     changed = git(worktree, "diff", "--name-only", before, after).splitlines()
     say(f"Checked out {BRANCH} ({before[:7]} -> {after[:7]}), {len(changed)} files changed.")
+    ran: list[Sequence[str]] = []
     try:
         for needed, argv, why in (
             (LOCK_FILE in changed, INSTALL, f"{LOCK_FILE} changed"),
@@ -71,10 +73,18 @@ def update(worktree: Path, run: Run = run_in, say: Callable[[str], None] = print
             if needed:
                 say(f"Running `{' '.join(argv)}` ({why}).")
                 run(argv, worktree)
+                ran.append(argv)
             else:
                 say(f"Skipped `{' '.join(argv)}`: nothing it needs changed.")
     except BaseException:
         git(worktree, "checkout", "--quiet", "--detach", before)  # Go back so the next run tries again.
+        if INSTALL in ran:
+            # The app runs from this env, which now holds the new lock's packages under the old code.
+            say(f"Running `{' '.join(INSTALL)}` again, because the env was already updated.")
+            try:
+                run(INSTALL, worktree)
+            except BaseException:
+                say(MISMATCHED)
         raise
     say("Done. Open Secretarybird again.")
     return 0

@@ -27,8 +27,15 @@ jobs:
           version: v0.5.1
 
   check:
-    # Apple silicon (pixi.lock only covers osx-arm64) on macOS 26, which the glass and tint-prominence tests need.
-    runs-on: macos-26
+    # A moved action tag fails the lock check before this job runs the action.
+    needs: actions-lock
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both are Apple silicon, because pixi.lock only covers osx-arm64. The glass and tint-prominence tests need
+        # macOS 26 and are skipped on macOS 15, where the fallbacks run on the older AppKit.
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1

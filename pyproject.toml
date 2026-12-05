@@ -79,7 +79,7 @@ default = { features = ["dev"], solve-group = "default" }
 dictate = { cmd = "secretarybird dictate", env = { HF_HUB_OFFLINE = "1", PYTHONNOUSERSITE = "1" }, description = "hold the key, speak, release: the text is pasted; Ctrl-C stops it" }
 check = { cmd = "secretarybird check", env = { HF_HUB_OFFLINE = "1", PYTHONNOUSERSITE = "1" }, description = "does the tool work on this Mac now? one line per check, then CHECK PASS or CHECK FAIL" }
 test = { cmd = "pytest", description = "unit tests; no model is loaded" }
-test-model = { cmd = "pytest -m model", env = { HF_HUB_OFFLINE = "1" }, description = "the test that runs Parakeet v2 on the bundled clip" }
+test-model = { cmd = "pytest -m model", env = { HF_HUB_OFFLINE = "1", SECRETARYBIRD_MODEL_TESTS = "1" }, description = "the tests that run Parakeet v2 on the bundled clip; they fail when the checkpoint is not on this Mac" }
 lint = { cmd = "ruff check . && ruff format --check .", description = "ruff lint and format check, whole repository" }
 format = { cmd = "ruff check --fix . && ruff format .", description = "apply ruff fixes and formatting" }
 typecheck = { cmd = "ty check", description = "ty type check, whole repository" }

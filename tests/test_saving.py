@@ -44,7 +44,7 @@ def test_a_flac_is_encoded_and_read_back_in_memory_and_the_model_hears_the_bytes
     assert len(heard) == len(samples) == 48_000
     assert np.array_equal(heard, sf.read(io.BytesIO(data), dtype="float32")[0])
     assert sf.info(io.BytesIO(data)).subtype == "PCM_16"
-    assert np.max(np.abs(heard - samples)) <= 2**-15  # The error stays within half a 16-bit step.
+    assert np.max(np.abs(heard - samples)) <= 2**-15  # The error stays within one 16-bit step.
     assert list(tmp_path.iterdir()) == []
 
 

@@ -84,11 +84,11 @@ Bluetooth microphones, keyboard layouts and the rest are in [known limits](docs/
 
 ## Why I built it
 
-I work on ML infrastructure, and these days I build LLM agents and the evaluation behind them. In my own time I built [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script into a narrated video, and then Secretarybird. The thread between them is speech.
+I'm a machine learning engineer. I work across the machine learning lifecycle, from data and training to evaluation and serving, and the models I've built are mostly ranking, prediction and classification. After building [DeckTalk](https://github.com/jacobcbeaudin/decktalk), which turns a script into a narrated video, I wanted to go deeper into voice AI, this time on the listening side. Around then my Wispr Flow subscription ran out.
 
-I compared Parakeet with three other speech models that run on a laptop, on 550 short public clips. On those clips none was more accurate than Parakeet by a margin the test could separate, and the two larger models were six to ten times slower. The clips are read speech and meetings, not dictation, the timings are from one Mac, and the test harness is not in this repository.
+Several speech models now run well on a laptop, so before building the app I measured them. I compared Parakeet v2 with Fluid Speech Pro, Qwen3-ASR and Granite Speech on 550 short clips from LibriSpeech and AMI, with paired confidence intervals over speakers, and timed each on my Mac. On those clips no model was more accurate than Parakeet by a margin the intervals could separate. Parakeet transcribed a short clip in about 45 ms, and Qwen and Granite took six to ten times longer. For hold-a-key dictation, that settled it. These are public clips of read speech and meetings, not dictation, and the timings are from one Mac.
 
-Packaging the app turned up a crash under Apple's hardened runtime, which I fixed upstream in [parakeet-mlx #65](https://github.com/senstella/parakeet-mlx/pull/65).
+The rest was working through what a subscription hides: running the model on the Mac's GPU, getting text into whatever app is in front, and keeping every recording private. One fix went upstream to [parakeet-mlx](https://github.com/senstella/parakeet-mlx/pull/65). It saves me the subscription, and I use it every day.
 
 ## Build from source
 

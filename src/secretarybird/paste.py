@@ -213,6 +213,10 @@ class Clipboard:
     def restore_now(self, *, shielded: bool = True) -> None:
         """Restore the clipboard now, waiting up to LOCK_WAIT_S for the lock.
 
+        Only a hang or a quit calls this from another thread, and the process exits right after. If a clipboard
+        call still holds the lock after the wait, the restore is skipped and logged. It is not deferred until the
+        lock is free, because the exit would come first and a longer wait would hold the exit up.
+
         The only exception it raises is a stop that the shield held off. Pass `shielded=False` from any thread
         other than the loop's, because the loop's shield would raise the stop on that thread.
         """

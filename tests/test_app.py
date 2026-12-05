@@ -1447,6 +1447,14 @@ def test_the_grants_seen_on_and_onboarding_are_kept_in_state_json_beside_the_key
     assert (now.onboarding.done, now.onboarding.skipped) == (True, ("accessibility",))
 
 
+def test_grants_seen_on_from_two_windows_are_merged_never_replaced(rig: Rig) -> None:
+    session = rig.session()
+    session.remember_seen(("accessibility",))  # onboarding's copy
+    session.remember_seen(("microphone",))  # the Permissions page's, which never saw accessibility on
+    session.remember_seen(("accessibility", "microphone"))
+    assert state.load(rig.folder / "state.json").onboarding.seen_on == ("accessibility", "microphone")
+
+
 def test_a_state_write_on_the_file_writer_that_fails_is_reported_by_type(
     tmp_path: Path, said: Callable[[], list[str]]
 ) -> None:

@@ -535,9 +535,11 @@ class Session:
         self.parts.on_writer(lambda: state.update(self.parts.state_file, change))
 
     def remember_seen(self, seen: tuple[str, ...]) -> None:
+        """Add to the grants seen on; each window holds its own copy, so never replace."""
 
         def change(now: state.State) -> state.State:
-            return replace(now, onboarding=replace(now.onboarding, seen_on=seen))
+            merged = tuple(dict.fromkeys((*now.onboarding.seen_on, *seen)))
+            return replace(now, onboarding=replace(now.onboarding, seen_on=merged))
 
         self.parts.on_writer(lambda: state.update(self.parts.state_file, change))
 

@@ -46,6 +46,7 @@ class Phase(StrEnum):
     LOADING = "loading"
     PAUSED = "paused"
     NOT_RUNNING = "not_running"
+    KEY_NOT_HEARD = "key_not_heard"
     SECURE_INPUT = "secure_input"
     NEEDS_ACCESSIBILITY = "needs_accessibility"
     NEEDS_MICROPHONE = "needs_microphone"
@@ -53,7 +54,8 @@ class Phase(StrEnum):
 
 IN_FLIGHT = frozenset({Phase.RECORDING, Phase.TRANSCRIBING})  # paste, copy and recent are disabled
 SET_UP = frozenset({Phase.NEEDS_ACCESSIBILITY, Phase.NEEDS_MICROPHONE})  # a grant is missing
-ATTENTION = frozenset({Phase.NOT_RUNNING, Phase.SECURE_INPUT, *SET_UP})  # attention icon, SIGNAL dot
+STUCK = frozenset({Phase.NOT_RUNNING, Phase.KEY_NOT_HEARD, Phase.SECURE_INPUT})  # not a grant: no Turn On
+ATTENTION = frozenset({*STUCK, *SET_UP})  # attention icon, SIGNAL dot
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ STATUS_WORDS = {
     Phase.LOADING: shell.Status.LOADING.value,
     Phase.PAUSED: shell.Status.PAUSED.value,
     Phase.NOT_RUNNING: "Not running. Open Secretarybird to see why.",
+    Phase.KEY_NOT_HEARD: shell.KEY_NOT_HEARD_LINE,
     Phase.SECURE_INPUT: "Secure input is on in another app: key shortcuts may not work, but holding the key should.",
     Phase.NEEDS_ACCESSIBILITY: "Accessibility is off: words are copied, not pasted",
     Phase.NEEDS_MICROPHONE: "Microphone is off: dictation cannot hear you",

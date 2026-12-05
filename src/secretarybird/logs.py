@@ -256,7 +256,14 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
         if e["granted"]
         else "microphone: not allowed; System Settings > Privacy & Security > Microphone turns it on"
     ),
-    "tap.refused": lambda _e: "the key tap did not start again after a wake or a user switch: check Input Monitoring",
+    "tap.refused": lambda e: (
+        f"the key tap did not start again after a wake or a user switch; trying again in {e['retry_s']:.0f} s"
+    ),
+    "tap.lost": lambda e: (
+        f"the key tap did not start after {e['attempts']} tries: the key is not heard until the next wake; "
+        "check Input Monitoring"
+    ),
+    "tap.rebuilt": lambda _e: "the key tap started again: the key is heard",
     "app.error": lambda e: f"an error in the app ({e['where']}); it goes on",
     "ui.error": lambda e: f"an error in a window ({e['where']}: {e['error_type']}); it goes on",
     "ui.history_fix": lambda e: (

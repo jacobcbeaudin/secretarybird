@@ -178,9 +178,14 @@ class KeyQueue:
         return desktop.key_is_down(self.key.poll_mask)
 
 
-def start_tap(keys: KeyQueue, app: str) -> desktop.KeyTap:
+def start_tap(
+    keys: KeyQueue,
+    app: str,
+    after: Callable[[float, Callable[[], None]], object],
+    heard: Callable[[bool], None] = lambda _heard: None,
+) -> desktop.KeyTap:
     """Start the key tap; SetupError when the system refuses it. Main thread only."""
-    tap = desktop.KeyTap(keys.on_key)
+    tap = desktop.KeyTap(keys.on_key, after, heard)
     if not tap.start():
         raise SetupError(Step.TAP, f"the key tap could not start: check Input Monitoring for {app}")
     return tap

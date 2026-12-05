@@ -472,7 +472,7 @@ class Taps:
 
 def test_the_tap_is_made_again_after_a_wake_and_a_user_switch_and_stops_once(monkeypatch: pytest.MonkeyPatch) -> None:
     taps = Taps(monkeypatch)
-    tap = desktop.KeyTap(lambda *_event: None)
+    tap = desktop.KeyTap(lambda *_event: None, Retries())
     assert tap.start()
     assert taps.masks == [Quartz.CGEventMaskBit(KEY_DOWN) | Quartz.CGEventMaskBit(FLAGS_CHANGED)]
     assert set(taps.watched) == {
@@ -489,17 +489,79 @@ def test_the_tap_is_made_again_after_a_wake_and_a_user_switch_and_stops_once(mon
     assert sorted(taps.removed) == sorted(taps.watched)
 
 
-def test_a_tap_refused_after_a_wake_is_logged_and_the_stop_still_works(
-    monkeypatch: pytest.MonkeyPatch, said: Callable[[], list[str]]
-) -> None:
-    taps = Taps(monkeypatch)
-    tap = desktop.KeyTap(lambda *_event: None)
+class Retries:
+    """A stand-in for `timers.after`: each retry waits until the test fires it."""
+
+    def __init__(self) -> None:
+        self.waits: list[float] = []
+        self.pending: list[Callable[[], None]] = []
+        self.cancelled = 0
+
+    def __call__(self, delay_s: float, work: Callable[[], None]) -> object:
+        self.waits.append(delay_s)
+        self.pending.append(work)
+        return SimpleNamespace(cancel=self.cancel)
+
+    def cancel(self) -> None:
+        self.cancelled += 1
+        self.pending.clear()
+
+    def fire(self) -> None:
+        self.pending.pop()()
+
+
+def refused_tap(monkeypatch: pytest.MonkeyPatch) -> tuple[Taps, desktop.KeyTap, Retries, list[bool]]:
+    taps, retries = Taps(monkeypatch), Retries()
+    heard: list[bool] = []
+    tap = desktop.KeyTap(lambda *_event: None, retries, heard.append)
     assert tap.start()
     taps.refuse = True
     taps.watched[AppKit.NSWorkspaceDidWakeNotification](None)
-    assert said() == ["the key tap did not start again after a wake or a user switch: check Input Monitoring"]
+    return taps, tap, retries, heard
+
+
+def test_a_tap_refused_after_a_wake_is_tried_again_a_few_times_then_says_the_key_is_not_heard(
+    monkeypatch: pytest.MonkeyPatch, said: Callable[[], list[str]]
+) -> None:
+    taps, tap, retries, heard = refused_tap(monkeypatch)
+    while retries.pending:
+        assert heard == []  # still trying: no state shown yet
+        retries.fire()
+    assert retries.waits == list(desktop.RETRY_S)
+    assert sum(desktop.RETRY_S) <= 90  # about a minute, no more
+    assert heard == [False]
+    assert not tap.listening
+    lines = said()
+    assert lines[0] == "the key tap did not start again after a wake or a user switch; trying again in 2 s"
+    assert lines[-1].startswith("the key tap did not start after 5 tries: the key is not heard until the next wake")
     tap.stop()
     assert taps.invalidated == ["tap 0"]
+
+
+def test_a_retry_that_works_makes_the_tap_again_and_shows_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    taps, tap, retries, heard = refused_tap(monkeypatch)
+    taps.refuse = False
+    retries.fire()
+    assert (tap.listening, taps.made, retries.pending, heard) == (True, ["tap 0", "tap 1"], [], [])
+
+
+def test_a_wake_after_the_retries_gave_up_makes_the_tap_and_says_the_key_is_heard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    taps, tap, retries, heard = refused_tap(monkeypatch)
+    while retries.pending:
+        retries.fire()
+    taps.refuse = False
+    taps.watched[AppKit.NSWorkspaceSessionDidBecomeActiveNotification](None)
+    assert (tap.listening, heard) == (True, [False, True])
+
+
+def test_a_wake_or_a_stop_cancels_a_retry_still_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    taps, tap, retries, _heard = refused_tap(monkeypatch)
+    taps.watched[AppKit.NSWorkspaceDidWakeNotification](None)  # starts the retries over
+    assert (retries.cancelled, retries.waits) == (1, [desktop.RETRY_S[0]] * 2)
+    tap.stop()
+    assert (retries.cancelled, retries.pending) == (2, [])
 
 
 @pytest.mark.parametrize("disabled", desktop.TAP_DISABLED)
@@ -508,7 +570,7 @@ def test_a_tap_macos_disabled_is_enabled_again_and_its_event_is_not_handled(
 ) -> None:
     taps = Taps(monkeypatch)
     heard: list[object] = []
-    assert desktop.KeyTap(lambda *event: heard.append(event)).start()
+    assert desktop.KeyTap(lambda *event: heard.append(event), Retries()).start()
     taps.enabled.clear()
     assert taps.callbacks[0](None, disabled, "the event", None) == "the event"
     assert taps.enabled == [("tap 0", True)]
@@ -518,7 +580,7 @@ def test_a_tap_macos_disabled_is_enabled_again_and_its_event_is_not_handled(
 def test_a_refused_tap_watches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     taps = Taps(monkeypatch)
     taps.refuse = True
-    assert not desktop.KeyTap(lambda *_event: None).start()
+    assert not desktop.KeyTap(lambda *_event: None, Retries()).start()
     assert taps.watched == {}
 
 

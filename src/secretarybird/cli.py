@@ -14,7 +14,7 @@ from secretarybird.engine import ModelError
 from secretarybird.indicator import DrawSlot
 from secretarybird.interrupts import Interrupts
 from secretarybird.logs import log
-from secretarybird.macos import grants, keychain
+from secretarybird.macos import grants, keychain, timers
 from secretarybird.settings import DEFAULT_FILE, Settings, SettingsError, load
 from secretarybird.stamp import Mode
 
@@ -35,7 +35,7 @@ def dictate_command(settings: Settings) -> int:
             log.warning("setup.warning", grant=startup.ACCESSIBILITY, lines=warnings)
         model = startup.load_model(settings, startup.load_hung)
         stamp = startup.read_stamp(Mode.TERMINAL, settings)
-        tap = startup.start_tap(keys, app)
+        tap = startup.start_tap(keys, app, timers.after)
     except (startup.SetupError, ModelError) as error:
         failed = error if isinstance(error, startup.SetupError) else startup.SetupError(startup.Step.MODEL, str(error))
         startup.stopped(failed.step, failed.lines)

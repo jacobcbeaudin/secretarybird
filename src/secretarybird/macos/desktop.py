@@ -18,6 +18,7 @@ from secretarybird.paste import App, Desktop
 TAP_DISABLED = (0xFFFFFFFE, 0xFFFFFFFF)  # kCGEventTapDisabledByTimeout, kCGEventTapDisabledByUserInput
 # a tap can go dead over a sleep or a user switch without a disabled event
 REBUILD_ON = (AppKit.NSWorkspaceDidWakeNotification, AppKit.NSWorkspaceSessionDidBecomeActiveNotification)
+RETRY_S = (2.0, 5.0, 15.0, 40.0)  # a refused rebuild is tried again after each; about a minute in all
 COMMAND_KEY = 0x37  # kVK_Command
 V_KEY = 0x09  # kVK_ANSI_V: where V is on a US layout; the installed PyObjC cannot ask the layout
 KEY_EVENT_GAP_S = 0.01  # between the four events of the paste, so slow apps see them in order
@@ -34,11 +35,20 @@ RawHandler = Callable[[int, int, int, int], None]  # (event type, key code, flag
 class KeyTap:
     """Listen-only keyboard tap on the main run loop; every event is returned untouched."""
 
-    def __init__(self, handler: RawHandler) -> None:
+    def __init__(
+        self,
+        handler: RawHandler,
+        after: Callable[[float, Callable[[], None]], Any],  # timers.after; this module owns the clipboard
+        heard: Callable[[bool], None] = lambda _heard: None,
+    ) -> None:
         self._handler = handler
+        self._heard = heard  # False once the retries after a wake gave up; True when a later one worked
+        self._after = after
         self._tap: Any = None
         self._source: Any = None
         self._observers: list[Any] = []
+        self._retry: Any = None
+        self._lost = False
 
     def _callback(self, _proxy: object, event_type: int, event: object, _refcon: object) -> object:
         if event_type in TAP_DISABLED:
@@ -88,12 +98,39 @@ class KeyTap:
     def _on_wake(self, _note: object) -> None:
         logs.guarded("tap", self._rebuild)
 
-    def _rebuild(self) -> None:
+    @property
+    def listening(self) -> bool:
+        return self._tap is not None
+
+    def _rebuild(self, attempt: int = 0) -> None:
+        self._cancel_retry()
         self._close()
-        if not self._open():
-            log.warning("tap.refused")
+        if self._open():
+            if self._lost:
+                self._lost = False
+                log.info("tap.rebuilt", attempt=attempt)
+                self._heard(True)
+            return
+        if attempt < len(RETRY_S):
+            log.warning("tap.refused", attempt=attempt, retry_s=RETRY_S[attempt])
+
+            def retry() -> None:
+                logs.guarded("tap", lambda: self._rebuild(attempt + 1))
+
+            self._retry = self._after(RETRY_S[attempt], retry)
+            return
+        log.error("tap.lost", attempts=attempt + 1)
+        if not self._lost:
+            self._lost = True
+            self._heard(False)
+
+    def _cancel_retry(self) -> None:
+        if self._retry is not None:
+            self._retry.cancel()
+            self._retry = None
 
     def stop(self) -> None:
+        self._cancel_retry()
         center = AppKit.NSWorkspace.sharedWorkspace().notificationCenter()
         for observer in self._observers:
             center.removeObserver_(observer)

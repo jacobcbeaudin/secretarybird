@@ -103,7 +103,7 @@ Each rule is enforced at the code named, and tested.
 | A missed key-up cannot hold the microphone; a recording has a maximum length; the key poll ends one only after it read the key down | `dictation.hold` |
 | One press of a hot key is one request; a held key's repeats are ignored | `macos.hotkeys.HotKeys._request`, `REPEAT_GAP_S` |
 | The key tap only listens; posted events are ignored; a tap, a chord or silence pastes nothing | `macos.desktop.KeyTap`, `keys.classify`, `dictation.hold` |
-| The key tap is made again after a wake or a user switch, with no polling | `macos.desktop.KeyTap.start` |
+| The key tap is made again after a wake or a user switch; a refused one is retried 4 times over about a minute on run loop timers, never polled, then the menu, the window and the pill say the key is not heard until the next wake | `macos.desktop.KeyTap._rebuild`, `Session.key_heard` |
 | The warm-up never delays the recording, never runs beside the model call, and its text goes nowhere | `dictation.Warming`, `dictation.transcribe` |
 | The dictionary never stops a dictation | `dictionary.Current.read`, `dictation.apply_dictionary` |
 | The pill cannot break a dictation: its first error turns it off for the run | `indicator.Guarded` |

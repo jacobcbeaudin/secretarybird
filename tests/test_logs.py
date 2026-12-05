@@ -702,9 +702,15 @@ GOLDEN: list[tuple[str, dict[str, Any], str]] = [
     ),
     (
         "tap.refused",
-        {},
-        "the key tap did not start again after a wake or a user switch: check Input Monitoring",
+        {"attempt": 0, "retry_s": 2.0},
+        "the key tap did not start again after a wake or a user switch; trying again in 2 s",
     ),
+    (
+        "tap.lost",
+        {"attempts": 5},
+        "the key tap did not start after 5 tries: the key is not heard until the next wake; check Input Monitoring",
+    ),
+    ("tap.rebuilt", {"attempt": 2}, "the key tap started again: the key is heard"),
     ("ui.pause", {"paused": True}, "dictation paused from the menu bar"),
     ("ui.pause", {"paused": False}, "dictation resumed from the menu bar"),
     (

@@ -111,6 +111,12 @@ def test_the_menu_is_a_status_line_then_eight_choices_in_five_groups_in_a_fixed_
         (Status(Phase.PAUSED), "Paused", Dot.GREY, False),
         (Status(Phase.NOT_RUNNING), "Not running. Open Secretarybird to see why.", Dot.SIGNAL, False),
         (
+            Status(Phase.KEY_NOT_HEARD),
+            "The dictation key is not heard: relaunch, or check Input Monitoring.",
+            Dot.SIGNAL,
+            False,
+        ),
+        (
             Status(Phase.SECURE_INPUT),
             "Secure input is on in another app: key shortcuts may not work, but holding the key should.",
             Dot.SIGNAL,
@@ -586,6 +592,7 @@ def test_each_icon_is_a_template_with_a_description_and_its_own_mark(tmp_path: P
         (Phase.NEEDS_MICROPHONE, Icon.ATTENTION, False),
         (Phase.SECURE_INPUT, Icon.ATTENTION, False),
         (Phase.NOT_RUNNING, Icon.ATTENTION, False),
+        (Phase.KEY_NOT_HEARD, Icon.ATTENTION, False),
     ],
 )
 def test_each_phase_has_its_icon(phase: Phase, icon: Icon, dimmed: bool) -> None:

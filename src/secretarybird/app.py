@@ -34,6 +34,7 @@ from secretarybird import (
 from secretarybird.dbkey import Outcome, Started
 from secretarybird.dictation import EXIT_HUNG, Entry, Outside, clock_ns, record, summary
 from secretarybird.engine import ModelError
+from secretarybird.indicator import NoticeKind
 from secretarybird.interrupts import Interrupts
 from secretarybird.keys import name_of
 from secretarybird.logs import log
@@ -227,6 +228,7 @@ class Session:
     menu_shown: bool = False
     accessibility: bool = True
     secure_input: bool = False
+    key_heard_now: bool = True  # False once the key tap gave up after a wake
     microphone_on: bool = True  # a read that fails counts as on
     reading_microphone: bool = False
     grant_ticks: int = 0
@@ -716,7 +718,7 @@ class Session:
             tell_request(early, dictation="", seconds=None, outcome="dropped", copied_why="")
         self.loop = startup.start_loop(out, settings, self.entries)
         self.phase = Phase.READY
-        self.window.set_status(Status.PAUSED if self.paused else Status.READY)
+        self.window.set_status(self.ready_status())
         self.parts.refresh_menu()
         self.redraw_onboarding()
         startup.say_ready(settings, self.started_ns, HOW_TO_STOP, self.stamp)
@@ -735,6 +737,7 @@ class Session:
         found = (
             (self.phase is Phase.LOADING, phase.LOADING),
             (self.phase is Phase.STOPPED, phase.NOT_RUNNING),
+            (not self.key_heard_now, phase.KEY_NOT_HEARD),
             (entry is not None and entry.held_ns > 0, phase.TRANSCRIBING),
             (entry is not None, phase.RECORDING),
             (self.paused, phase.PAUSED),
@@ -747,7 +750,21 @@ class Session:
     def pause(self, on: bool) -> None:
         self.paused = on
         if self.phase is Phase.READY:
-            self.window.set_status(Status.PAUSED if on else Status.READY)
+            self.window.set_status(self.ready_status())
+        self.parts.refresh_menu()
+
+    def ready_status(self) -> Status:
+        if not self.key_heard_now:
+            return Status.KEY_NOT_HEARD
+        return Status.PAUSED if self.paused else Status.READY
+
+    def key_heard(self, heard: bool) -> None:
+        """The key tap gave up after a wake, or came back. Main thread."""
+        self.key_heard_now = heard
+        if self.phase is Phase.READY:
+            self.window.set_status(self.ready_status())
+        if not heard and self.running is not None:
+            self.running.out.indicator.notice(Status.KEY_NOT_HEARD.value, shell.KEY_NOT_HEARD_LINE, NoticeKind.TROUBLE)
         self.parts.refresh_menu()
 
     def watch_grants(self) -> bool:
@@ -935,7 +952,7 @@ def real_begin(
 ) -> Running:
     """The key tap, the pill and the loop's Outside. Main thread only."""
     keys = startup.KeyQueue(settings.dictation_key)
-    tap = startup.start_tap(keys, grants.responsible_app())
+    tap = startup.start_tap(keys, grants.responsible_app(), timers.after, session.key_heard)
     pill, close_indicator = startup.make_indicator(settings, accessory=False)  # never set the activation policy
     indicator = with_cues(pill, session.parts.settings.live, player)
     out = startup.outside(model, keys, session.interrupts, indicator, microphone=microphone)

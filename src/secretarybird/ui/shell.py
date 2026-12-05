@@ -64,9 +64,11 @@ class Status(StrEnum):
     DOWNLOADING = "Downloading the speech model"  # progress follows as the detail
     PAUSED = "Paused"
     NOT_RUNNING = "Not running"
+    KEY_NOT_HEARD = "Dictation key not heard"
 
 
 READY_LINE = "Ready. Hold {key} to dictate."
+KEY_NOT_HEARD_LINE = "The dictation key is not heard: relaunch, or check Input Monitoring."
 QUIET = frozenset({Status.READY, Status.PAUSED})  # the sidebar shows no status line
 GRANT_OFF = "A permission is off"
 OPEN_PERMISSIONS = "Open Permissions"
@@ -170,7 +172,7 @@ class ShellModel:
 
 
 def status_color(status: Status) -> Any:
-    return design.status_color(ok=status is Status.READY, signal=status is Status.NOT_RUNNING)
+    return design.status_color(ok=status is Status.READY, signal=status in {Status.NOT_RUNNING, Status.KEY_NOT_HEARD})
 
 
 @dataclass(frozen=True)

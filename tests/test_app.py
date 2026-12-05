@@ -24,7 +24,7 @@ import pytest
 
 from secretarybird import app, cli, dbkey, dictation, engine, history, logs, sounds, startup, state, store, tomlfile
 from secretarybird.engine import REPO, ModelError
-from secretarybird.indicator import NullIndicator, State
+from secretarybird.indicator import NoticeKind, NullIndicator, State
 from secretarybird.macos import runloop
 from secretarybird.macos.auth import Asked
 from secretarybird.macos.grants import Grant
@@ -1305,6 +1305,34 @@ def test_the_grant_watch_shows_accessibility_off_and_secure_input_and_refreshes_
         session.watch_grants()
         session.watch_grants()
         assert bar.refreshed[1:] == [Shows.NEEDS_ACCESSIBILITY, Shows.SECURE_INPUT]
+    finally:
+        stop(session)
+
+
+class Notices(NullIndicator):
+    def __init__(self) -> None:
+        self.cards: list[tuple[str, str, NoticeKind]] = []
+
+    @override
+    def notice(self, title: str, detail: str, kind: NoticeKind = NoticeKind.TROUBLE) -> None:
+        self.cards.append((title, detail, kind))
+
+
+def test_a_key_tap_that_gave_up_shows_key_not_heard_until_it_is_heard_again(rig: Rig) -> None:
+    session, bar = started(rig)
+    pill, running = Notices(), session.running
+    assert running is not None
+    session.running = replace(running, out=replace(running.out, indicator=pill))
+    window = rig.screen.window
+    try:
+        session.key_heard(False)
+        assert (bar.refreshed[-1], window.status) == (Shows.KEY_NOT_HEARD, Status.KEY_NOT_HEARD)
+        assert pill.cards == [(Status.KEY_NOT_HEARD.value, shell.KEY_NOT_HEARD_LINE, NoticeKind.TROUBLE)]
+        session.pause(True)
+        session.pause(False)
+        assert window.status is Status.KEY_NOT_HEARD  # Resume does not claim Ready
+        session.key_heard(True)
+        assert (bar.refreshed[-1], window.status, len(pill.cards)) == (Shows.READY, Status.READY, 1)
     finally:
         stop(session)
 

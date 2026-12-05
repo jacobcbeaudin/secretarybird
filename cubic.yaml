@@ -20,17 +20,22 @@ reviews:
   ultrareview: manual
   custom_instructions: |
     Secretarybird is a dictation app for the Mac. The person using it holds a key, speaks, and lets go,
-    and the words are pasted where they were typing. Everything runs on their Mac. Anyone can install
-    it from the README, so judge each change from the side of someone who has just installed it.
+    and the words are pasted where they were typing. Today everything runs on their Mac. Anyone can
+    install it from the README, so judge each change from the side of someone who has just installed it.
 
     The core loop is: key down, record, transcribe, paste, save. It lives mainly in loop.py,
     dictation.py, microphone.py, engine.py, paste.py, store.py and macos/desktop.py. That loop being
-    fast and reliable matters more than anything around it.
+    fast and reliable matters more than anything around it, and new parts must not make it worse.
 
-    The app is mature and changes are small and infrequent. Most code and pull request descriptions
-    are written by AI agents and merged by one maintainer, who also runs the tests, uses the app and
-    runs a separate deep review. Your job is the cheap second read: say whether this change breaks or
-    bloats something that worked.
+    This is an alpha that its maintainer uses every day, built for the fun of it. It is still growing:
+    larger features are welcome, for example a different speech engine, an engine that runs on
+    another machine, or a companion app. Do not treat a new feature as a problem in itself. Judge
+    whether it is built simply and whether the core loop still works without it.
+
+    Most code and pull request descriptions are written by AI agents and merged by one maintainer,
+    who also runs the tests, uses the app and runs a separate deep review. Your job is the cheap
+    second read: say whether this change breaks something that worked, or adds more than the
+    description asked for.
 
     How to review:
     - Report blockers first: things that should be fixed before merging. Then at most three optional
@@ -118,10 +123,13 @@ reviews:
         - a new dependency in pyproject.toml;
         - code for a case the description does not mention, such as speculative options, fallbacks
           for situations that cannot happen, or compatibility with old versions;
+        - a new feature that the existing path now depends on, so that dictation on one Mac no
+          longer works when the feature is off or unreachable;
         - code that nothing calls, and helpers in src/ that only tests use.
         For each, say what could be deleted and what would be lost.
 
-        Do not flag code the description asks for, or tests.
+        Do not flag code the description asks for, or tests. A large feature is fine when the
+        description says what it is for.
 
         Violation: a fix for one timeout adds a `TimeoutPolicy` class and a `timeout_strategy` setting.
         Compliant: the fix changes the one constant and its test.
@@ -150,12 +158,17 @@ reviews:
         Compliant: `# Set by hand_over.` and a card that says "The microphone could not be opened.
         Check it is connected, then hold the key again."
 
-    - name: Private data stays out of logs
+    - name: Private data stays private
       description: |
         The app promises that what you dictate stays private. Flag a new or changed log call,
         failure reason or file write in src/secretarybird/ that could contain dictated text,
         clipboard contents, the encryption key or recovery key, a microphone's name, or the message
         of an exception raised by a library or the system. Those are logged by type only.
+
+        Also flag any new code path that sends audio, dictated text or history off the Mac (a network
+        call, a socket, a remote engine) unless the pull request description says so and the README
+        or docs/PRIVACY.md is updated in the same pull request. The app tells its users that nothing
+        leaves their Mac, so that sentence has to change before the behaviour does.
 
         Do not flag messages the project writes itself, such as the text of its own error classes,
         or text shown only in a window.

@@ -117,28 +117,25 @@ reviews:
 
     - name: State is handled on every path
       description: |
-        The app tracks where it is with enums and flags: the phase of a recording, the stage of a
-        clipboard restore, whether the key is heard, values in state.json that the next launch
-        acts on. Past bugs here were a flag left set on a failure path and a state no code handled.
-        Flag a change only when you can show the path that goes wrong:
-        - a new enum member, or a new value of a state field, that a match, an if chain or a
-          comparison on that same field in the changed file does not handle;
-        - a flag or state that the change sets and that an error, early return or exception path
-          in the same function leaves set, so the next dictation or the next launch starts from it;
-        - a value written to state.json, or another file read at start-up, for the next launch to
-          act on, with no code that clears it when that launch fails or takes another branch;
-        - a new boolean next to existing ones that together track one lifecycle, where the change
-          makes a combination possible that no code expects. Say which combination. An explicit
-          state would be the simpler fix.
+        Think about state the way a senior engineer would. When a change adds or changes something
+        the app remembers (a flag, a mode, a stage, a value saved for the next launch), ask what
+        sets it, what clears it, and what happens when the step in between fails.
 
-        Do not flag settings, constants or counters. Do not flag a state because it could in theory
-        be mishandled; name the path.
+        Flag it when you can name a path that leaves the app stuck or wrong: a flag never reset
+        after a failure, a new state that existing code does not handle, a value saved for the next
+        launch that nothing clears if that launch goes differently. Say what the user would see.
 
-        Violation: a flag is written to state.json before a relaunch and cleared only inside the
-        function that runs when the relaunch succeeds, so a failed start leaves it set.
-        Compliant: the start-up code clears the flag before it does anything else.
+        When several flags now track one thing and can disagree, you may add one suggestion that a
+        single named state would be clearer. Start it with "Optional:".
+
+        Do not flag a case that cannot happen, or a state only because it could in theory be
+        mishandled.
+
+        Violation: `downloading = True` is set before a download and cleared only when it succeeds,
+        so after a failed download the Download button never comes back.
+        Compliant: the flag is cleared in a `finally` block.
       include:
-        - src/secretarybird/**
+        - src/**
 
     - name: The simplest thing that works
       description: |

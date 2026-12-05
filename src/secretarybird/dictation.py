@@ -45,6 +45,7 @@ KEY_UP_GRACE_S = 0.3  # up this long ends a recording whose key-up was missed
 SHORTEST_PRESS_S = 0.3  # a shorter press is a tap
 SLEEP_GAP_S = 1.0  # the sleep-counting clock this far ahead: the Mac slept
 LIMIT_WHY = "stopped at the"
+UNHEARD_WHY = "the microphone gave no audio before the release"
 LATE_TEXT_S = 10.0  # later text is copied, never pasted
 MIC_OPEN_LIMIT_S = 10.0
 MIC_CLOSE_LIMIT_S = 5.0
@@ -83,6 +84,7 @@ NOT_SAVED = ("The audio could not be kept", "Hold the key and speak again.")
 NOT_COPIED = ("The text could not be copied", "The terminal shows it.")
 UNEXPECTED = ("Something went wrong", "The terminal says what.")
 NOTHING_HEARD = ("Nothing was heard", "Check the microphone.")
+MIC_TOO_LATE = ("The microphone started too late", "Hold the key until the pill shows Recording.")
 APP_CARDS = {
     NOT_COPIED: (NOT_COPIED[0], "Open History to copy it."),
     UNEXPECTED: (UNEXPECTED[0], "Help > Open Log says what."),
@@ -242,6 +244,7 @@ class Entry:
     posted_ns: int | None = None
     flac: bytes | None = field(default=None, repr=False)  # what the model heard
     not_saved: str = ""  # the store error's name
+    unheard: bool = False  # held long enough, but no audio before the release
 
     def fail(self, reason: str, notice: tuple[str, str] = UNEXPECTED) -> None:
         if not self.outcome:
@@ -346,7 +349,9 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         describe(entry, recording, ended_at)
         captured = bool(recording.blocks) and (recording.first_frame_ns or 0) <= ended_at
         if end is End.IGNORED or (end is End.RELEASED and not captured):
-            entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, why or "no audio was captured"
+            entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, why
+            if end is End.RELEASED:  # not a tap or a chord: the microphone was late
+                entry.unheard, entry.reason = True, "; ".join(note for note in (UNHEARD_WHY, why) if note)
             return
         # keep the audio before anything else is done with it
         audio = None
@@ -688,7 +693,19 @@ def finish(
 
 
 NOT_KEPT = frozenset(
-    {"pasted", "is_dictation", "notice", "down_ns", "held_ns", "limited", "unread", "posted_ns", "flac", "not_saved"}
+    {
+        "pasted",
+        "is_dictation",
+        "notice",
+        "down_ns",
+        "held_ns",
+        "limited",
+        "unread",
+        "posted_ns",
+        "flac",
+        "not_saved",
+        "unheard",
+    }
 )  # the loop's alone
 
 
@@ -711,6 +728,9 @@ def report(entry: Entry, out: Outside, settings: Settings) -> None:
     elif entry.outcome == Outcome.FAILED:
         settle(State.TROUBLE)
         indicator.notice(*for_mode(entry.notice, entry.mode), NoticeKind.TROUBLE)
+    elif entry.unheard:
+        settle(State.TROUBLE)
+        indicator.notice(*MIC_TOO_LATE, NoticeKind.TROUBLE)
     elif entry.outcome == Outcome.EMPTY and entry.held_ns / NS_PER_S >= QUIET_EMPTY_S:
         settle(State.TROUBLE)
         indicator.notice(*nothing_heard_card(entry.device, entry.mode), NoticeKind.NOTHING_HEARD)
@@ -722,7 +742,7 @@ def report(entry: Entry, out: Outside, settings: Settings) -> None:
 
 def tell(entry: Entry, settings: Settings) -> None:
     """Log one dictation's outcome and timings; the text never goes in an event."""
-    level = logging.ERROR if entry.outcome == Outcome.FAILED else logging.INFO
+    level = logging.ERROR if entry.outcome == Outcome.FAILED else logging.WARNING if entry.unheard else logging.INFO
     log.log(
         level,
         "dictation",

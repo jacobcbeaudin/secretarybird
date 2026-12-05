@@ -157,7 +157,7 @@ def test_each_record_carries_the_runs_stamp_at_its_top_level(rig: Rig, monkeypat
 
 @pytest.mark.parametrize(
     ("hold_s", "start_delay_s", "reason"),
-    [(0.2, 0.08, "too short"), (0.35, 0.5, "no audio was captured")],
+    [(0.2, 0.08, "too short"), (0.35, 0.5, dictation.UNHEARD_WHY)],
 )
 def test_a_tap_or_a_press_with_no_audio_does_nothing(
     rig: Rig, hold_s: float, start_delay_s: float, reason: str
@@ -779,6 +779,35 @@ def test_the_indicator_is_told_each_state_in_order(
     assert seen.calls == shown
     assert seen.levels
     assert all(0 < level <= 1 for level in seen.levels)
+
+
+@pytest.mark.parametrize(("hold_s", "start_delay_s"), [(1.0, 1.5), (0.2, 1.5)], ids=["held", "tap"])
+def test_a_hold_released_before_the_microphone_started_has_a_card_and_a_warning_a_tap_rests(
+    rig: Rig, hold_s: float, start_delay_s: float
+) -> None:
+    seen, logged = Seen(), support.Logged()
+    rig.mic.start_delay_s = start_delay_s
+    rig.out = replace(rig.out, indicator=seen, tells=True)
+    rig.keys.press(0.5, hold_s)
+    rig.keys.stop_at = rig.clock.now() + 10 * SECOND
+    entries: list[Entry] = []
+    with pytest.raises(KeyboardInterrupt):
+        run(rig.out, rig.settings, entries)
+    [entry] = entries
+    assert (entry.is_dictation, entry.outcome, rig.records(), rig.heard, rig.clipboard.pasted) == (
+        False,
+        "ignored",
+        [],
+        [],
+        [],
+    )
+    [(level, _, fields)] = [line for line in logged.lines if line[1] == "dictation"]
+    if hold_s < dictation.SHORTEST_PRESS_S:
+        assert seen.calls == [REST, STARTING, REST]
+        assert (level, fields["reason"]) == ("info", "too short to be a dictation")
+    else:
+        assert seen.calls == [REST, STARTING, TROUBLE, ("notice", *dictation.MIC_TOO_LATE, NoticeKind.TROUBLE)]
+        assert (level, fields["reason"]) == ("warning", dictation.UNHEARD_WHY)  # no text, no microphone name
 
 
 def test_a_press_right_after_a_paste_records_and_both_restores_give_back_the_clipboard_from_before(rig: Rig) -> None:

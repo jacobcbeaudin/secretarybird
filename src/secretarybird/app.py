@@ -219,6 +219,7 @@ class Session:
     asking: bool = False  # a Touch ID sheet is up
     requests: queue.SimpleQueue[Request] = field(default_factory=queue.SimpleQueue)
     recent: history.Recent = field(default_factory=history.Recent)
+    recent_unread: bool = False  # Paste Last's empty then is not "No dictation yet"
     quitting: bool = False
     wound_down: bool = False
     started_ns: int = field(default_factory=clock_ns)
@@ -617,10 +618,12 @@ class Session:
         self.parts.authenticate(SHOW_KEY_REASON, answered)
 
     def read_recent(self, key: dbkey.Key) -> None:
-        """Read the last-N store; a failure leaves it empty."""
+        """Read the last-N store; a failure leaves it empty, and the menu says it was not read."""
         try:
             self.recent = self.parts.last_dictations(self.parts.folder, key)
+            self.recent_unread = False
         except Exception as error:
+            self.recent_unread = True
             log.error("app.error", where="last_dictations", error_type=type(error).__name__)
 
     def fail(self, step: startup.Step, lines: list[str]) -> None:
@@ -1023,6 +1026,7 @@ def menu_bar(
         microphone=lambda: session.microphone,
         failed=failed,
         unavailable=lambda: keys.unavailable,
+        unread=lambda: session.recent_unread,
     )
     actions = menu_actions(session, requests)
     return menubar.MenuBar(menubar.MenuBarMenu(sources, actions), autosave_name=shell.APP_NAME)

@@ -183,6 +183,7 @@ class Item:
 
 SEPARATOR = Item(separator=True)
 NO_DICTATION = "No dictation yet"
+NOT_READ = "Recent dictations could not be read"  # the read at start failed: the history may hold some
 TITLES = {
     Choice.PASTE_LAST: "Paste Last Dictation",
     Choice.COPY_LAST: "Copy Last Dictation",
@@ -224,6 +225,7 @@ class Snapshot:
     microphone_name: str = ""
     failed: str = ""  # UID of a chosen input that did not start
     unavailable: frozenset[str] = frozenset()  # hot keys that did not register
+    unread: bool = False  # the recent list's read failed
 
 
 def build(snap: Snapshot, now: datetime) -> tuple[Item, ...]:
@@ -270,11 +272,15 @@ def _last_item(
         TITLES[choice],
         Click(choice),
         enabled=enabled and last is not None,
-        subtitle=NO_DICTATION if last is None else last_subtitle(last, now),
+        subtitle=nothing_words(snap) if last is None else last_subtitle(last, now),
         symbol=SYMBOLS[choice],
         key=shown_key,
         modifiers=chord.modifiers if shown_key else (),
     )
+
+
+def nothing_words(snap: Snapshot) -> str:
+    return NOT_READ if snap.unread else NO_DICTATION
 
 
 def _recent_items(snap: Snapshot, now: datetime, *, enabled: bool) -> tuple[Item, ...]:
@@ -288,7 +294,7 @@ def _recent_items(snap: Snapshot, now: datetime, *, enabled: bool) -> tuple[Item
             when = clock_words(entry.time, now) if entry.time is not None else ""
             items.append(Item(joined(when, entry.app, ui_design.word_count(entry.words)), click, enabled=enabled))
     if not items:
-        items.append(Item(NO_DICTATION, enabled=False))
+        items.append(Item(nothing_words(snap), enabled=False))
     return (*items, SEPARATOR, Item(TITLES[Choice.SHOW_HISTORY], Click(Choice.SHOW_HISTORY)))
 
 
@@ -329,6 +335,7 @@ class Sources:
     microphone: Callable[[], tuple[str, str]]  # chosen UID and name
     failed: Callable[[], str]
     unavailable: Callable[[], frozenset[str]] = frozenset
+    unread: Callable[[], bool] = lambda: False
 
     def snapshot(self) -> Snapshot:
         uid, name = self.microphone()
@@ -342,6 +349,7 @@ class Sources:
             microphone_name=name,
             failed=self.failed(),
             unavailable=self.unavailable(),
+            unread=self.unread(),
         )
 
 

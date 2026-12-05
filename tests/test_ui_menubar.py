@@ -619,3 +619,13 @@ def test_the_status_item_shows_the_icon_and_follows_the_phase() -> None:
         assert stand.log.lines == []
     finally:
         bar.remove()
+
+
+@pytest.mark.parametrize(("unread", "words"), [(False, menubar.NO_DICTATION), (True, menubar.NOT_READ)])
+def test_with_nothing_recent_the_last_items_say_whether_the_read_failed(unread: bool, words: str) -> None:
+    items = build(snapshot(recent=(), unread=unread), NOW)
+    choices = {Choice.PASTE_LAST, Choice.COPY_LAST}
+    lasts = [item for item in items if item.click is not None and item.click.choice in choices]
+    recent = next(item for item in items if item.title == menubar.TITLES[Choice.RECENT])
+    assert [(item.subtitle, item.enabled) for item in lasts] == [(words, False)] * 2
+    assert recent.children[0].title == words

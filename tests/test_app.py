@@ -1085,6 +1085,7 @@ def test_a_store_that_cannot_be_read_leaves_paste_last_empty_and_the_start_goes_
         assert session.phase is app.Phase.READY
         assert session.find_recent(None) is None
         assert "an error in the app (last_dictations); it goes on" in rig.screen.said
+        assert session.recent_unread  # the menu says so, not "No dictation yet"
     finally:
         stop(session)
 

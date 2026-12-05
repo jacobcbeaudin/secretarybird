@@ -1,4 +1,4 @@
-"""The history's key: made, kept in the Keychain, shown as a recovery key, restored; the start-up rule."""
+"""Create, store, show and restore the history's encryption key, and decide how the history opens at startup."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 KEY_ACCOUNT = "secretarybird.db"
-PENDING_ACCOUNT = "secretarybird.db pending"  # a rotation's new key, from older versions
+PENDING_ACCOUNT = "secretarybird.db pending"  # written by key rotation in 0.1.0
 REPLACED_ACCOUNT = "secretarybird.db replaced"  # the main value a restore replaced; never read by the app
 KEY_BYTES = 32
 GROUP_CHARS = 4
@@ -142,7 +142,7 @@ class Started:
     outcome: Outcome
     key: Key | None = None
     reason: str = ""  # cannot open: why, and what to do
-    changed: bool = False  # made or promoted: a saved recovery key may be stale
+    changed: bool = False  # key was created or promoted, so a saved recovery key may be stale
     since: datetime | None = None
 
 
@@ -180,7 +180,7 @@ def start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
     except KeychainError as error:
         return keychain_failed(error)
     except Exception as error:
-        log.exception("dbkey.start_failed", error_type=type(error).__name__)  # a bug: keep its stack
+        log.exception("dbkey.start_failed", error_type=type(error).__name__)
         return history_failed(error)
 
 
@@ -204,7 +204,7 @@ def _start(folder: Path, keychain: Keychain, *, app: bool) -> Started:
             return Started(Outcome.OPEN, main_key, since=main.modified if main is not None else None)
         if not not_a_database(error):
             return history_failed(error)
-    # older versions' rotation left this pending key; the promotion can go after the next release
+    # 0.1.0 could leave a pending key mid-rotation. Remove this after the next release.
     pending = keychain.read(PENDING_ACCOUNT)
     pending_key = Key.from_hex(pending.value) if pending is not None else None
     if pending_key is not None:
@@ -239,7 +239,7 @@ def first_run(folder: Path, keychain: Keychain, main: Item | None, main_key: Key
 
 
 def clear_pending(keychain: Keychain) -> None:
-    """Delete a leftover pending item; a failure is only logged."""
+    """Delete a leftover pending key. Failures are logged, not raised."""
     try:
         keychain.delete(PENDING_ACCOUNT)
     except KeychainError as error:
@@ -252,7 +252,7 @@ def promoted(keychain: Keychain, main: Item | None, key: Key) -> Started:
         keychain.add(KEY_ACCOUNT, key.hex())
     else:
         keychain.update(KEY_ACCOUNT, key.hex())
-    clear_pending(keychain)  # the main item opens now: a leftover is only logged
+    clear_pending(keychain)
     log.info("dbkey.promoted")
     return Started(Outcome.OPEN, key, changed=True, since=datetime.now(UTC))
 

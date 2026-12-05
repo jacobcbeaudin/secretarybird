@@ -72,7 +72,7 @@ class Stop(FakeKeychain):
 
 
 MAIN, PENDING = KEY_ACCOUNT, PENDING_ACCOUNT
-# each step's end, as the Keychain call around it
+# crash points in a 0.1.0 rotation
 STEPS = {
     "C1": ("after", "add", MAIN, 1),
     "C2": ("after", "read", MAIN, 2),  # the read-back
@@ -179,7 +179,7 @@ def test_a_failure_at_a_creation_step_leaves_a_start_that_builds_or_opens(tmp_pa
 
 
 def stopped_rotation(tmp_path: Path) -> tuple[Path, Path, list[tuple[str, bytes]]]:
-    """An older version's rotation stopped after the rekey: the history under NEW, the main item still OLD."""
+    """A 0.1.0 rotation crashed after the rekey: the history uses NEW, the main Keychain item is still OLD."""
     folder, keychain_file = tmp_path / "data", tmp_path / "keychain.json"
     kept = history(folder, NEW)
     FakeKeychain(keychain_file, items={KEY_ACCOUNT: OLD.hex(), PENDING_ACCOUNT: NEW.hex()})

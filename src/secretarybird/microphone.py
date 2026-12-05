@@ -33,11 +33,11 @@ class MicrophoneError(RuntimeError):
 
 
 class Phase(StrEnum):
-    """Where a capture is; changed only under its lock, so the pill's calls keep their order."""
+    """Recording phase. Changed only under the lock so indicator updates stay in order."""
 
-    HELD = "held"  # blocks kept and shown
-    TAIL = "tail"  # released: kept, not shown
-    CLOSING = "closing"  # blocks dropped while the stream closes
+    HELD = "held"  # keep blocks, update the level meter
+    TAIL = "tail"  # key released; keep blocks, no level updates
+    CLOSING = "closing"  # drop blocks while the stream closes
 
 
 @dataclass
@@ -62,7 +62,7 @@ class Recording:
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def feed(self, block: np.ndarray, t: int, *, overflow: bool) -> None:
-        """Audio thread: append the block; waits only for a phase change."""
+        """Called on the audio thread with each block."""
         level = voice_level(block)
         with self._lock:
             if self.phase is Phase.CLOSING:
@@ -81,14 +81,14 @@ class Recording:
                 self.indicator.level(level)
 
     def release(self, then: Callable[[], None] | None = None) -> None:
-        """Held to tail; `then` runs under the lock if a frame came, so no Recording or level follows it."""
+        """Switch to TAIL. If audio arrived, run `then` under the lock so no later RECORDING can follow it."""
         with self._lock:
             self.phase = Phase.TAIL
             if then is not None and self.first_frame_ns is not None:
                 then()
 
     def stop_taking(self) -> None:
-        """Drop the blocks that come while the stream closes."""
+        """Switch to CLOSING; later blocks are dropped."""
         with self._lock:
             self.phase = Phase.CLOSING
 

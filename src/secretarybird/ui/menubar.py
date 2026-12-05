@@ -54,7 +54,7 @@ class Phase(StrEnum):
 
 IN_FLIGHT = frozenset({Phase.RECORDING, Phase.TRANSCRIBING})  # paste, copy and recent are disabled
 SET_UP = frozenset({Phase.NEEDS_ACCESSIBILITY, Phase.NEEDS_MICROPHONE})  # a grant is missing
-STUCK = frozenset({Phase.NOT_RUNNING, Phase.KEY_NOT_HEARD, Phase.SECURE_INPUT})  # not a grant: no Turn On
+STUCK = frozenset({Phase.NOT_RUNNING, Phase.KEY_NOT_HEARD, Phase.SECURE_INPUT})  # not fixed by granting a permission
 ATTENTION = frozenset({*STUCK, *SET_UP})  # attention icon, SIGNAL dot
 
 
@@ -183,7 +183,7 @@ class Item:
 
 SEPARATOR = Item(separator=True)
 NO_DICTATION = "No dictation yet"
-NOT_READ = "Recent dictations could not be read"  # the read at start failed: the history may hold some
+NOT_READ = "Recent dictations could not be read"
 TITLES = {
     Choice.PASTE_LAST: "Paste Last Dictation",
     Choice.COPY_LAST: "Copy Last Dictation",
@@ -225,7 +225,7 @@ class Snapshot:
     microphone_name: str = ""
     failed: str = ""  # UID of a chosen input that did not start
     unavailable: frozenset[str] = frozenset()  # hot keys that did not register
-    unread: bool = False  # the recent list's read failed
+    unread: bool = False
 
 
 def build(snap: Snapshot, now: datetime) -> tuple[Item, ...]:

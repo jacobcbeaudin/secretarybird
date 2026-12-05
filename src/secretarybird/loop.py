@@ -78,7 +78,7 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
             begun: list[dictation.Entry] = []
             try:
                 dictation.dictate(down, out, settings, alone=False, free_at=free_at, join=join, begun=begun.append)
-            finally:  # a stop held until its end still counts and shows it; one that cut it short does not
+            finally:  # count it unless a stop interrupted it
                 for entry in begun:
                     if not entry.stopped:
                         entries.append(entry)

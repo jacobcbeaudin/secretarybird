@@ -807,7 +807,7 @@ def test_a_hold_released_before_the_microphone_started_has_a_card_and_a_warning_
         assert (level, fields["reason"]) == ("info", "too short to be a dictation")
     else:
         assert seen.calls == [REST, STARTING, TROUBLE, ("notice", *dictation.MIC_TOO_LATE, NoticeKind.TROUBLE)]
-        assert (level, fields["reason"]) == ("warning", dictation.UNHEARD_WHY)  # no text, no microphone name
+        assert (level, fields["reason"]) == ("warning", dictation.UNHEARD_WHY)
 
 
 def test_a_stop_during_the_save_still_logs_counts_and_shows_the_dictation(rig: Rig) -> None:
@@ -815,10 +815,10 @@ def test_a_stop_during_the_save_still_logs_counts_and_shows_the_dictation(rig: R
     save = rig.out.save
 
     def stop_while_saving(kept: dict[str, Any], flac: bytes | None) -> BaseException | None:
-        interrupts.stop()  # held by the shield, raised at its end
+        interrupts.stop()
         return save(kept, flac)
 
-    own_app_in_front(rig)  # copied, so the report shows something
+    own_app_in_front(rig)
     rig.out = replace(rig.out, indicator=seen, shield=interrupts.shield, save=stop_while_saving, tells=True)
     rig.keys.press(0.5, 2.0)
     entries: list[Entry] = []

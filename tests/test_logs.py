@@ -238,7 +238,7 @@ def key_forms(key: Key) -> list[str]:
 
 
 def key_paths(p: Path_, mp: pytest.MonkeyPatch) -> None:
-    """The history's key: made, restored, promoted, a Keychain error, and Copy."""
+    """Key events: create, restore, promote, Keychain error, copy."""
     folder, other = p.folder / "history", Key(bytes(range(32)))
     mp.setattr(Key, "new", classmethod(lambda _cls: KEY_SENTINEL))
     keychain = FakeKeychain()
@@ -246,7 +246,7 @@ def key_paths(p: Path_, mp: pytest.MonkeyPatch) -> None:
     keychain.delete(dbkey.KEY_ACCOUNT)
     for typed in ("AAAA", other.recovery(), KEY_SENTINEL.recovery()):
         dbkey.restore(folder, keychain, typed)
-    keychain.update(dbkey.KEY_ACCOUNT, other.hex())  # an older rotation's pending sentinel, promoted
+    keychain.update(dbkey.KEY_ACCOUNT, other.hex())
     keychain.add(dbkey.PENDING_ACCOUNT, KEY_SENTINEL.hex())
     keychain.fail[("delete", dbkey.PENDING_ACCOUNT)] = -25293
     dbkey.start(folder, keychain, app=True)

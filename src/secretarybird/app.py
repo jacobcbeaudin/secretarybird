@@ -219,7 +219,7 @@ class Session:
     asking: bool = False  # a Touch ID sheet is up
     requests: queue.SimpleQueue[Request] = field(default_factory=queue.SimpleQueue)
     recent: history.Recent = field(default_factory=history.Recent)
-    recent_unread: bool = False  # Paste Last's empty then is not "No dictation yet"
+    recent_unread: bool = False  # the startup read of recent dictations failed
     quitting: bool = False
     wound_down: bool = False
     started_ns: int = field(default_factory=clock_ns)
@@ -229,7 +229,7 @@ class Session:
     menu_shown: bool = False
     accessibility: bool = True
     secure_input: bool = False
-    key_heard_now: bool = True  # False once the key tap gave up after a wake
+    key_heard_now: bool = True  # False after the key tap could not be rebuilt
     microphone_on: bool = True  # a read that fails counts as on
     reading_microphone: bool = False
     grant_ticks: int = 0
@@ -536,7 +536,7 @@ class Session:
         self.parts.on_writer(lambda: state.update(self.parts.state_file, change))
 
     def remember_seen(self, seen: tuple[str, ...]) -> None:
-        """Add to the grants seen on; each window holds its own copy, so never replace."""
+        """Merge into the stored grants. Onboarding and Permissions each keep a copy, so replacing would drop one."""
 
         def change(now: state.State) -> state.State:
             merged = tuple(dict.fromkeys((*now.onboarding.seen_on, *seen)))
@@ -618,7 +618,7 @@ class Session:
         self.parts.authenticate(SHOW_KEY_REASON, answered)
 
     def read_recent(self, key: dbkey.Key) -> None:
-        """Read the last-N store; a failure leaves it empty, and the menu says it was not read."""
+        """Load recent dictations. On failure the list stays empty and the menu shows an error."""
         try:
             self.recent = self.parts.last_dictations(self.parts.folder, key)
             self.recent_unread = False
@@ -764,7 +764,7 @@ class Session:
         return Status.PAUSED if self.paused else Status.READY
 
     def key_heard(self, heard: bool) -> None:
-        """The key tap gave up after a wake, or came back. Main thread."""
+        """Called on the main thread when the key tap is lost or restored."""
         self.key_heard_now = heard
         if self.phase is Phase.READY:
             self.window.set_status(self.ready_status())
@@ -873,7 +873,7 @@ class Session:
                 self.running.close()
         with suppress(Exception):
             self.parts.close_extras()
-        self.before_loop.restore_now(with_loop=True)  # a loop past the quit limit still owes its restore
+        self.before_loop.restore_now(with_loop=True)  # the loop may be hung with a restore pending
         entry, saver = self.current, self.saver
         if late and entry is not None and entry.is_dictation and saver is not None:
             entry.fail(f"the app quit before this dictation finished, after {runloop.QUIT_LIMIT_S:.0f} s")

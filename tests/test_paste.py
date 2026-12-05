@@ -46,7 +46,7 @@ SECOND = 1_000_000_000
 
 @dataclass
 class Board:
-    """A clipboard that clears first on a write or restore, like NSPasteboard; `fail`, `then` and `stop` name a call."""
+    """Fake clipboard that clears on write or restore, like NSPasteboard. `fail`, `then`, `stop` name a call."""
 
     interrupts: Interrupts = field(default_factory=Interrupts)
     held: object = ORIGINAL
@@ -54,7 +54,7 @@ class Board:
     front: App | None = EDITOR
     granted: bool = True
     fail: str = ""
-    then: str = ""  # fails once `fail` has
+    then: str = ""  # fails after `fail` has failed
     stop: str = ""
     access_behavior: int = ACCESS_DEFAULT
     concealed_saved: bool = False
@@ -241,7 +241,7 @@ def test_give_back_now_from_another_thread_waits_for_a_clipboard_call_in_flight_
     board.paste()
     held, release = threading.Event(), threading.Event()
 
-    def stuck() -> None:  # the loop thread, hung inside a clipboard call
+    def stuck() -> None:
         with board.clipboard._lock:
             held.set()
             release.wait()
@@ -250,7 +250,7 @@ def test_give_back_now_from_another_thread_waits_for_a_clipboard_call_in_flight_
     thread.start()
     held.wait()
     board.clipboard.restore_now()
-    assert board.held == TEXT  # never raced the call in flight
+    assert board.held == TEXT
     [line] = events(said(), "clipboard.busy")
     assert line["waited_s"] == 0.05
     release.set()
@@ -450,7 +450,7 @@ def test_an_unreadable_count_or_access_behaviour_is_logged_by_its_type(
     board = Board(fail=fail)
     if fail == "count":
         board.fail = ""
-        board.paste()  # pending, so the next paste reads the count
+        board.paste()
         board.fail = fail
     assert board.paste(text="the second text").outcome == Outcome.PASTED
     [line] = events(said(), event)
@@ -508,7 +508,7 @@ def test_the_clipboard_ends_as_it_was_or_with_the_text_whatever_fails() -> None:
         where = f"calls {board.calls}, clipboard {board.held!r}"
         if board.copied:
             assert board.held == USER_COPY, where
-        elif stopped and fail not in {"save", "count", "restore"}:  # a stop in the paste gives back what it saved
+        elif stopped and fail not in {"save", "count", "restore"}:
             assert board.held == ORIGINAL, where
         else:
             assert board.held in {ORIGINAL, TEXT}, where
@@ -521,8 +521,8 @@ def test_a_stop_after_the_save_and_before_the_restore_is_due_still_gives_the_cli
     board = Board(stop=stop)
     with pytest.raises(KeyboardInterrupt):
         board.paste()
-    assert board.clipboard.pending is not None  # the save outlives the stop
-    assert board.clipboard.due_in() == due_s  # a stop in the post may follow Cmd+V: the app still gets its time
+    assert board.clipboard.pending is not None
+    assert board.clipboard.due_in() == due_s
     board.clipboard.restore_now()
     assert board.held == ORIGINAL
     assert "posted" not in board.calls
@@ -534,7 +534,7 @@ def test_a_stop_before_the_write_gives_back_the_save_a_paste_inherited() -> None
     board.stop = "frontmost"
     with pytest.raises(KeyboardInterrupt):
         board.paste(text="the second text")
-    assert board.held == TEXT  # the first paste's text, not yet written over
+    assert board.held == TEXT
     board.clipboard.restore_now()
     assert board.held == ORIGINAL
 

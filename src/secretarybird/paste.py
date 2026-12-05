@@ -1,4 +1,4 @@
-"""Every clipboard call; the clipboard ends holding what it held before or the dictated text, or logged as empty."""
+"""Clipboard handling. The clipboard ends with its earlier contents or the dictated text; anything else is logged."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ READABLE = frozenset({ACCESS_DEFAULT, ACCESS_ALLOW})  # a never-asked app report
 CONCEALED_CLEAR_S = 90.0  # clear a concealed item this long after, if nothing was copied since
 NS_PER_S = 1_000_000_000
 RESTORED_DIGITS = 1  # `late_ms` to 0.1 ms
-LOCK_WAIT_S = 1.0  # a `restore_now` from another thread waits this long for a stuck clipboard call
+LOCK_WAIT_S = 1.0  # how long restore_now from another thread waits for the lock
 
 
 @dataclass(frozen=True)
@@ -75,16 +75,16 @@ class RestoreResult(StrEnum):
     CHANGED = "changed"  # copied since: the new contents are kept
     UNREAD = "unread"  # change count unreadable: left as it is
     FAILED = "failed"  # could not put back: the text is left on it
-    EMPTIED = "emptied"  # could not put back nor write the text again: left empty
+    EMPTIED = "emptied"  # both the restore and the rewrite failed
 
 
 class Stage(StrEnum):
-    """Where the one restore stands; no `Pending` is idle."""
+    """Stage of the pending restore. No pending restore means idle."""
 
-    SAVED = "saved"  # held before the write; `ours` is an inherited write's, or None
-    WRITTEN = "written"  # the text is on it, not yet posted: due at once
-    DUE = "due"  # posted: restore at `due_ns`
-    CLEAR = "clear"  # given back: clear a concealed item at `due_ns`
+    SAVED = "saved"  # saved before writing; `ours` is None unless inherited
+    WRITTEN = "written"  # text written but Cmd-V not posted; restore immediately
+    DUE = "due"  # Cmd-V posted; restore at due_ns
+    CLEAR = "clear"  # restored; clear a concealed item at due_ns
 
 
 @dataclass
@@ -92,7 +92,7 @@ class Pending:
     """The one restore still to come."""
 
     saved: object = field(repr=False)
-    ours: int | None  # the change count of the write to restore over
+    ours: int | None  # change count of our write
     due_ns: int
     dictation: str
     concealed: bool
@@ -138,7 +138,7 @@ def replaced_note(count: int) -> str:
 
 
 class Clipboard:
-    """The paste, the copy and the one pending restore. Loop thread only, except `restore_now` at a hang or quit."""
+    """The paste, the copy and the one pending restore. Loop thread, except restore_now at a hang or quit."""
 
     def __init__(
         self,
@@ -148,7 +148,7 @@ class Clipboard:
     ) -> None:
         self.desktop, self._now, self._shield = desktop, now, shield
         self.pending: Pending | None = None
-        self._lock = threading.RLock()  # `restore_now` may come from another thread
+        self._lock = threading.RLock()  # restore_now can run on another thread
 
     def paste(
         self,
@@ -202,9 +202,10 @@ class Clipboard:
                     self._settle(pending)
 
     def restore_now(self, *, shielded: bool = True) -> None:
-        """Waits at most LOCK_WAIT_S for a call in flight. Raises only a stop held by the shield; unshielded, never.
+        """Restore the clipboard now, waiting up to LOCK_WAIT_S for the lock.
 
-        From a thread other than the loop's, pass `shielded=False`: the loop's shield would raise its stop there.
+        Only raises a stop held by the shield. Pass `shielded=False` from any thread but the loop's,
+        because the loop's shield would raise the stop on that thread.
         """
         if not self._lock.acquire(timeout=LOCK_WAIT_S):
             log.warning("clipboard.busy", waited_s=LOCK_WAIT_S)
@@ -216,7 +217,7 @@ class Clipboard:
             with suppress(Exception), self._shield() if shielded else nullcontext():
                 if pending.stage is not Stage.CLEAR:
                     self._settle(pending)
-                if self.pending is not None:  # no later poll will clear it
+                if self.pending is not None:
                     self._settle(self.pending)
             self.pending = None
         finally:
@@ -234,28 +235,28 @@ class Clipboard:
     ) -> Pasted:
         if not text:
             return Pasted(Outcome.EMPTY, "nothing was heard")
-        saved, problem, unread = self._save(dictation)  # held in `pending` from here, so any exit gives it back
+        saved, problem, unread = self._save(dictation)  # stored in pending now so any exit can restore it
         reason = copy_reason or why_not_paste(target, self.desktop) or problem
         joined = bool(lead) and not reason
         if joined:
             text = lead + text
         with self._shield():
             ours, error, emptied = _write(text, saved, self.desktop, transient=not reason and not unread)
-            if not error and self.pending is not None:  # due at once, should a stop come before the post
+            if not error and self.pending is not None:  # restore immediately if stopped before the post
                 self.pending = replace(self.pending, stage=Stage.WRITTEN, ours=ours, text=text, due_ns=self._now())
         if error:
             self.pending = None
             left = ", and it is left empty" if emptied else ""
             return Pasted(Outcome.FAILED, f"the clipboard could not be written ({error}){left}")
         if reason:
-            self.pending = None  # a copy is meant to stay
+            self.pending = None  # copy mode keeps the text on the clipboard
             return Pasted(Outcome.COPIED, reason)
         try:
             self.desktop.post()
         except Exception as failure:  # never retry: it could paste twice
             self.pending = None
             return Pasted(Outcome.COPIED, f"the paste could not be posted ({type(failure).__name__})")
-        except BaseException:  # a stop: Cmd+V may be out, so the app gets its usual time to read the text
+        except BaseException:  # Cmd-V may already be posted, so wait the normal delay before restoring
             self._posted(restore_delay_s)
             raise
         posted = self._now()
@@ -269,7 +270,7 @@ class Clipboard:
         return Pasted(Outcome.PASTED, "", posted, joined=joined)
 
     def _posted(self, restore_delay_s: float) -> Pending | None:
-        """Due `restore_delay_s` from now."""
+        """Schedule the restore restore_delay_s from now."""
         if self.pending is not None:
             due = self._now() + round(restore_delay_s * NS_PER_S)
             self.pending = replace(self.pending, stage=Stage.DUE, due_ns=due)
@@ -283,11 +284,11 @@ class Clipboard:
                 if self.desktop.count() == pending.ours:
                     self.pending = replace(pending, dictation=dictation, stage=Stage.SAVED, due_ns=self._now())
                     return pending.saved, "", False
-            except Exception as error:  # cannot tell if the user copied since: save afresh
+            except Exception as error:  # can't tell if the user copied since, so save again
                 log.warning("clipboard.count_failed", error_type=type(error).__name__)
         try:
             readable = self.desktop.access() in READABLE
-        except Exception as error:  # read as before the setting existed
+        except Exception as error:  # fall back to the old default
             log.warning("clipboard.access_failed", error_type=type(error).__name__)
             readable = True
         if not readable:
@@ -302,7 +303,7 @@ class Clipboard:
     def _settle(self, pending: Pending) -> None:
         """Restore `pending` and log it, or clear a concealed item still ours."""
         self.pending = None
-        if pending.ours is None:  # saved, never written over
+        if pending.ours is None:  # nothing was written
             return
         if pending.stage is Stage.CLEAR:
             with suppress(Exception):
@@ -329,7 +330,7 @@ UNREAD_NOTE = "the clipboard was not read (macOS asks or denies it for this app)
 
 
 def _write(text: str, saved: object, desktop: Desktop, *, transient: bool) -> tuple[int, str, bool]:
-    """Write the text: (change count, "", False) or (0, error type, whether the clipboard was left empty)."""
+    """Write the text. Returns (change count, "", False), or (0, error type, clipboard left empty) on failure."""
     try:
         return desktop.write(text, transient), "", False
     except Exception as error:  # a failed write cleared the clipboard
@@ -366,5 +367,5 @@ def _restore(text: str, saved: object, ours: int, desktop: Desktop) -> tuple[Res
 
 
 def _left_empty(after: str, error_type: str, second_type: str) -> None:
-    """The one way the clipboard ends neither as it was nor holding the text."""
+    """Log that the clipboard was left empty."""
     log.error("clipboard.left_empty", after=after, error_type=error_type, second_error_type=second_type)

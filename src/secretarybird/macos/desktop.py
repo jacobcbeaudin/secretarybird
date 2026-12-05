@@ -18,7 +18,7 @@ from secretarybird.paste import App, Desktop
 TAP_DISABLED = (0xFFFFFFFE, 0xFFFFFFFF)  # kCGEventTapDisabledByTimeout, kCGEventTapDisabledByUserInput
 # a tap can go dead over a sleep or a user switch without a disabled event
 REBUILD_ON = (AppKit.NSWorkspaceDidWakeNotification, AppKit.NSWorkspaceSessionDidBecomeActiveNotification)
-RETRY_S = (2.0, 5.0, 15.0, 40.0)  # a refused rebuild is tried again after each; about a minute in all
+RETRY_S = (2.0, 5.0, 15.0, 40.0)  # retry delays after a failed rebuild, about a minute in total
 COMMAND_KEY = 0x37  # kVK_Command
 V_KEY = 0x09  # kVK_ANSI_V: where V is on a US layout; the installed PyObjC cannot ask the layout
 KEY_EVENT_GAP_S = 0.01  # between the four events of the paste, so slow apps see them in order
@@ -38,11 +38,11 @@ class KeyTap:
     def __init__(
         self,
         handler: RawHandler,
-        after: Callable[[float, Callable[[], None]], Any],  # timers.after; this module owns the clipboard
+        after: Callable[[float, Callable[[], None]], Any],  # timers.after
         heard: Callable[[bool], None] = lambda _heard: None,
     ) -> None:
         self._handler = handler
-        self._heard = heard  # False once the retries after a wake gave up; True when a later one worked
+        self._heard = heard  # called with False when all retries fail, True when the tap comes back
         self._after = after
         self._tap: Any = None
         self._source: Any = None

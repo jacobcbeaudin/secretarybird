@@ -49,7 +49,7 @@ ROOTS = {"__init__", "__main__", "cli", "startup", "app", "check", "standins"}
 PYOBJC_ROOTS = {"app"}
 # core is every top-level module but the roots; the roots may import anything
 MAY_NOT_IMPORT = {"core": set(PLATFORM), "macos": {"pill", "ui"}, "pill": {"ui"}, "ui": set(), "root": set()}
-EXCEPTION_LOGGERS = {"app", "logs", "dbkey"}  # the crash hooks; dbkey.start, which reads no dictated text
+EXCEPTION_LOGGERS = {"app", "logs", "dbkey"}  # crash hooks, and dbkey.start (never sees dictated text)
 
 
 def layer(module: str) -> str:

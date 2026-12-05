@@ -198,7 +198,7 @@ def test_a_promotion_whose_pending_delete_fails_still_opens_and_only_logs(tmp_pa
     assert keychain.value(KEY_ACCOUNT) == KEY_SENTINEL.hex()
     assert ("warning", "dbkey.pending_clear_failed", {"error_type": "errSecAuthFailed"}) in logged.lines
     keychain.fail.clear()
-    again = dbkey.start(tmp_path, keychain, app=True)  # the next start deletes the leftover
+    again = dbkey.start(tmp_path, keychain, app=True)
     assert (again.outcome, again.key) == (Outcome.OPEN, KEY_SENTINEL)
     assert keychain.value(PENDING_ACCOUNT) is None
 
@@ -259,7 +259,7 @@ def test_no_form_of_the_key_reaches_a_line_an_exception_or_a_file(
     keychain.delete(KEY_ACCOUNT)
     typed = ("AAAA", other.recovery(), KEY_SENTINEL.recovery())  # typo, wrong, right
     raised += [repr(dbkey.restore(folder, keychain, text)) for text in typed]
-    keychain.update(KEY_ACCOUNT, other.hex())  # an older rotation's pending sentinel, promoted
+    keychain.update(KEY_ACCOUNT, other.hex())
     keychain.add(PENDING_ACCOUNT, KEY_SENTINEL.hex())
     keychain.fail[("delete", PENDING_ACCOUNT)] = -25293
     raised.append(repr(dbkey.start(folder, keychain, app=True)))

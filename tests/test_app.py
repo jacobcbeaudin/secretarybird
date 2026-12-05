@@ -893,7 +893,7 @@ def test_a_late_quit_gives_back_the_clipboard_the_stuck_loop_still_owes_and_stil
 ) -> None:
     session = rig.session()
     session.prepare()
-    rig.screen.run_main()  # `begin`: the loop runs
+    rig.screen.run_main()
     before = rig.clipboard.held
     try:
         assert session.running is not None
@@ -901,14 +901,14 @@ def test_a_late_quit_gives_back_the_clipboard_the_stuck_loop_still_owes_and_stil
         assert session.lock is not None
         clipboard = session.running.out.clipboard
         pasted = clipboard.paste("the dictated text", EDITOR, copy_reason="", restore_delay_s=3600.0)
-        assert pasted.outcome == "pasted"  # a restore the loop, stuck in the model, never reaches
+        assert pasted.outcome == "pasted"  # the loop hangs in the model before restoring
         assert rig.clipboard.held == "the dictated text"
         session.current = dictation.Entry("in-flight", "", text="the next text")
         closed: list[str] = []
         close = session.saver.close
         monkeypatch.setattr(session.saver, "close", lambda: closed.append("saver") or close())
-        session.interrupts.stop()  # as `should_terminate` does before the quit limit
-        session.wind_down(late=True)  # the quit limit passed: never raises the stop on the main thread
+        session.interrupts.stop()  # as should_terminate does
+        session.wind_down(late=True)
         assert rig.clipboard.held == before
         assert clipboard.pending is None
         assert [entry["id"] for entry in records(rig.folder)] == ["in-flight"]
@@ -1085,7 +1085,7 @@ def test_a_store_that_cannot_be_read_leaves_paste_last_empty_and_the_start_goes_
         assert session.phase is app.Phase.READY
         assert session.find_recent(None) is None
         assert "an error in the app (last_dictations); it goes on" in rig.screen.said
-        assert session.recent_unread  # the menu says so, not "No dictation yet"
+        assert session.recent_unread
     finally:
         stop(session)
 
@@ -1331,7 +1331,7 @@ def test_a_key_tap_that_gave_up_shows_key_not_heard_until_it_is_heard_again(rig:
         assert pill.cards == [(Status.KEY_NOT_HEARD.value, shell.KEY_NOT_HEARD_LINE, NoticeKind.TROUBLE)]
         session.pause(True)
         session.pause(False)
-        assert window.status is Status.KEY_NOT_HEARD  # Resume does not claim Ready
+        assert window.status is Status.KEY_NOT_HEARD
         session.key_heard(True)
         assert (bar.refreshed[-1], window.status, len(pill.cards)) == (Shows.READY, Status.READY, 1)
     finally:
@@ -1450,8 +1450,8 @@ def test_the_grants_seen_on_and_onboarding_are_kept_in_state_json_beside_the_key
 
 def test_grants_seen_on_from_two_windows_are_merged_never_replaced(rig: Rig) -> None:
     session = rig.session()
-    session.remember_seen(("accessibility",))  # onboarding's copy
-    session.remember_seen(("microphone",))  # the Permissions page's, which never saw accessibility on
+    session.remember_seen(("accessibility",))
+    session.remember_seen(("microphone",))
     session.remember_seen(("accessibility", "microphone"))
     assert state.load(rig.folder / "state.json").onboarding.seen_on == ("accessibility", "microphone")
 
@@ -1986,7 +1986,7 @@ def test_an_older_state_file_that_asked_for_a_new_key_opens_with_the_same_key_ev
     monkeypatch.setattr(state, "DEFAULT_FILE", file)
     monkeypatch.setattr(store, "DATA_FOLDER", tmp_path)
     monkeypatch.setattr(app, "keychain", stand_in)
-    assert state.load(file) == state.State(paused=True)  # read past, not an error
+    assert state.load(file) == state.State(paused=True)  # unknown key ignored
     for _ in range(2):
         started = app.open_history()
         assert (started.outcome, started.key, started.changed) == (dbkey.Outcome.OPEN, support.TEST_KEY, False)

@@ -141,7 +141,7 @@ def test_every_combination_has_its_rows_outcome_and_every_invariant_holds(
 ) -> None:
     logged = support.Logged()
     cases = list(itertools.product(ITEMS, ITEMS, STATES, (True, False)))
-    assert len(cases) * 4 == 1_200  # times the window rule's two inputs
+    assert len(cases) * 4 == 1_200
     rows_seen: set[str] = set()
     for number, (m, p, d, app) in enumerate(cases):
         case = tmp_path / str(number)
@@ -154,7 +154,7 @@ def test_every_combination_has_its_rows_outcome_and_every_invariant_holds(
         where = (m, p, d, app, row)
         result = dbkey.start(case, keychain, app=app)
         assert result.outcome is outcome, where
-        if d != "absent":  # no new key over a history
+        if d != "absent":
             assert keychain.value(KEY_ACCOUNT) in {main_before, pending_before}, where
         if outcome in {Outcome.CANNOT_OPEN, Outcome.ASK}:
             assert snapshot(case) == before, where

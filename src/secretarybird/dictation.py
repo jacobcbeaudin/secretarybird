@@ -244,8 +244,8 @@ class Entry:
     posted_ns: int | None = None
     flac: bytes | None = field(default=None, repr=False)  # what the model heard
     not_saved: str = ""  # the store error's name
-    unheard: bool = False  # held long enough, but no audio before the release
-    stopped: bool = False  # cut short by a stop: logged, not counted
+    unheard: bool = False  # key held, but the mic produced no audio before release
+    stopped: bool = False  # interrupted by quit or Ctrl-C; logged but not counted
 
     def fail(self, reason: str, notice: tuple[str, str] = UNEXPECTED) -> None:
         if not self.outcome:
@@ -311,7 +311,7 @@ def dictate(
     join: Join | None = None,
     begun: Callable[[Entry], None] = lambda _entry: None,
 ) -> Entry:
-    """One dictation, from its key-down to its log line; never loses its audio. `alone` gives the clipboard back.
+    """One dictation, from its key-down to its log line; never loses its audio. `alone` restores the clipboard.
 
     `begun` gets the entry first, so a stop held until `finish` still leaves it with the caller.
     """
@@ -356,7 +356,7 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         captured = bool(recording.blocks) and (recording.first_frame_ns or 0) <= ended_at
         if end is End.IGNORED or (end is End.RELEASED and not captured):
             entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, why
-            if end is End.RELEASED:  # not a tap or a chord: the microphone was late
+            if end is End.RELEASED:  # a real hold, but the mic was slow to start
                 entry.unheard, entry.reason = True, "; ".join(note for note in (UNHEARD_WHY, why) if note)
             return
         # keep the audio before anything else is done with it
@@ -692,17 +692,17 @@ def finish(
                 if (error := out.save(kept, entry.flac)) is not None:
                     entry.not_saved = store.error_name(error)
                     log.error("history.write_failed", error_type=type(error).__name__, error_name=entry.not_saved)
-                with suppress(Exception):  # the menu's store must not fail a dictation
+                with suppress(Exception):  # a menu update failure must not fail the dictation
                     out.recorded(kept)
             out.track(None)
-    except KeyboardInterrupt:  # a stop held by the shield: the dictation is still told
+    except KeyboardInterrupt:  # quit arrived during a shielded step; still log the dictation
         told(entry, settings, out)
         raise
     told(entry, settings, out)
 
 
 def told(entry: Entry, settings: Settings, out: Outside) -> None:
-    """Log the dictation's lines, then stop scrubbing its text; an error raised before keeps it scrubbed."""
+    """Log the dictation, then stop scrubbing its text. If logging raises, the text stays scrubbed."""
     if out.tells:
         tell(entry, settings)
     scrub.texts = ()

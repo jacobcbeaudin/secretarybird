@@ -490,7 +490,7 @@ def test_the_tap_is_made_again_after_a_wake_and_a_user_switch_and_stops_once(mon
 
 
 class Retries:
-    """A stand-in for `timers.after`: each retry waits until the test fires it."""
+    """Fake timers.after; the test fires each retry by hand."""
 
     def __init__(self) -> None:
         self.waits: list[float] = []
@@ -525,10 +525,10 @@ def test_a_tap_refused_after_a_wake_is_tried_again_a_few_times_then_says_the_key
 ) -> None:
     taps, tap, retries, heard = refused_tap(monkeypatch)
     while retries.pending:
-        assert heard == []  # still trying: no state shown yet
+        assert heard == []
         retries.fire()
     assert retries.waits == list(desktop.RETRY_S)
-    assert sum(desktop.RETRY_S) <= 90  # about a minute, no more
+    assert sum(desktop.RETRY_S) <= 90
     assert heard == [False]
     assert not tap.listening
     lines = said()
@@ -558,7 +558,7 @@ def test_a_wake_after_the_retries_gave_up_makes_the_tap_and_says_the_key_is_hear
 
 def test_a_wake_or_a_stop_cancels_a_retry_still_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     taps, tap, retries, _heard = refused_tap(monkeypatch)
-    taps.watched[AppKit.NSWorkspaceDidWakeNotification](None)  # starts the retries over
+    taps.watched[AppKit.NSWorkspaceDidWakeNotification](None)
     assert (retries.cancelled, retries.waits) == (1, [desktop.RETRY_S[0]] * 2)
     tap.stop()
     assert (retries.cancelled, retries.pending) == (2, [])

@@ -23,45 +23,49 @@ def stand_in(monkeypatch: pytest.MonkeyPatch) -> TimedModel:
 
 @pytest.fixture
 def loading(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Replace the checkpoint and MLX's quantizer so that no test here loads or quantizes weights."""
-    seen: dict[str, Any] = {"quantized": []}
+    """Replace the checkpoint and MLX's quantizer so that no test here loads or quantizes weights.
+
+    Every step goes into one list, so a test can check the order.
+    """
+    seen: dict[str, Any] = {"steps": []}
+    steps: list[tuple[Any, ...]] = seen["steps"]
     model = ParakeetTDT.__new__(ParakeetTDT)
 
     def from_pretrained(_folder: str, dtype: Any) -> ParakeetTDT:
-        seen["dtype"] = dtype
+        steps.append(("load", dtype))
         return model
 
     monkeypatch.setattr(engine, "snapshot", lambda: Path("checkpoint"))
     monkeypatch.setattr(engine, "from_pretrained", from_pretrained)
-    monkeypatch.setattr(engine.nn, "quantize", lambda m, **kwargs: seen["quantized"].append((m, kwargs)))
-    monkeypatch.setattr(engine.mx, "eval", lambda _parameters: None)
+    monkeypatch.setattr(engine.nn, "quantize", lambda m, **kwargs: steps.append(("quantize", m, kwargs)))
+    monkeypatch.setattr(engine.mx, "eval", lambda _parameters: steps.append(("eval",)))
+    monkeypatch.setattr(engine.mx, "clear_cache", lambda: steps.append(("clear_cache",)))
     monkeypatch.setattr(ParakeetTDT, "parameters", lambda _self: {}, raising=False)
-    monkeypatch.setattr(engine, "warm", lambda m: seen.setdefault("warmed", []).append(m))
+    monkeypatch.setattr(engine, "warm", lambda m: steps.append(("warm", m)))
     seen["model"] = model
     return seen
 
 
 @pytest.mark.parametrize("precision", ["float32", "bfloat16"])
 def test_a_full_width_precision_is_loaded_as_it_is_and_not_quantized(loading: dict[str, Any], precision: str) -> None:
-    assert engine.load(precision) is loading["model"]
-    assert loading["dtype"] == getattr(mx, precision)
-    assert loading["quantized"] == []
-    assert loading["warmed"] == [loading["model"]]
+    model = loading["model"]
+    assert engine.load(precision) is model
+    assert loading["steps"] == [("load", getattr(mx, precision)), ("eval",), ("clear_cache",), ("warm", model)]
 
 
 @pytest.mark.parametrize(("precision", "bits"), [("int8", 8), ("int4", 4)])
 def test_a_small_precision_is_quantized_from_bfloat16_before_the_warm_up(
     loading: dict[str, Any], precision: str, bits: int
 ) -> None:
-    assert engine.load(precision) is loading["model"]
-    assert loading["dtype"] == mx.bfloat16
-    assert loading["quantized"] == [(loading["model"], {"group_size": 64, "bits": bits})]
-    assert loading["warmed"] == [loading["model"]]
-
-
-def test_every_precision_loads(loading: dict[str, Any]) -> None:
-    for precision in engine.PRECISIONS:
-        engine.load(precision)
+    model = loading["model"]
+    assert engine.load(precision) is model
+    assert loading["steps"] == [
+        ("load", mx.bfloat16),
+        ("quantize", model, {"group_size": 64, "bits": bits}),
+        ("eval",),
+        ("clear_cache",),
+        ("warm", model),
+    ]
 
 
 def holds_the_contract(speech: engine.Engine) -> None:

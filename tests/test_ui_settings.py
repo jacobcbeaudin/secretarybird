@@ -559,8 +559,8 @@ def test_no_event_carries_a_path_or_a_device_name(tmp_path: Path) -> None:
             assert str(tmp_path) not in str(value)
 
 
-def test_every_precision_has_its_words() -> None:
-    assert set(ui_settings.PRECISION_WORDS) == set(engine.PRECISIONS)
+def test_every_precision_has_a_name_and_a_size() -> None:
+    assert set(ui_settings.PRECISION_CHOICES) == set(engine.PRECISIONS)
 
 
 def test_the_precision_popup_offers_the_four_precisions_with_their_words(tmp_path: Path) -> None:

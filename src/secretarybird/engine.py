@@ -66,7 +66,7 @@ def load(precision: str) -> ParakeetTDT:
     if bits is not None:
         nn.quantize(model, group_size=QUANT_GROUP_SIZE, bits=bits)
     mx.eval(model.parameters())
-    mx.clear_cache()  # Quantizing leaves the replaced weights in the cache until the first dictation.
+    mx.clear_cache()  # Free buffers left from converting or quantizing the weights before the warm-up.
     warm(model)
     return model
 

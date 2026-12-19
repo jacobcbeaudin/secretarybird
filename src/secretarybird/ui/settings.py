@@ -56,8 +56,14 @@ SHOW_IN_FINDER = "Show in Finder"
 SHOW_SETTINGS_FILE = "Show Settings File"
 KEY_MADE = "Encryption key made"
 SHOW_PREVIEWS = "Show text in Paste Recent"
-# bfloat16 has not been shown to be faster, so its label claims only less memory.
-PRECISION_WORDS: dict[Precision, str] = {"float32": "Full", "bfloat16": "Less memory"}
+# Smaller precisions have not been shown to be faster, so their labels claim only less memory.
+PRECISION_WORDS: dict[Precision, str] = {
+    "float32": "Full",
+    "bfloat16": "Less memory",
+    "int8": "Small",
+    "int4": "Smallest, may miss rare words",
+}
+PRECISION_LINE = "Smaller uses less memory. The smallest can miss rare words."
 OPEN_LOG = "Open Log"
 SHOW_LOG = "Show Log in Finder"
 REPORT_LINE = (
@@ -887,7 +893,7 @@ class SettingsPage(Page):
         precision = _popup(t, "precisionChosen:", "Precision")
         _fill(precision, [(PRECISION_WORDS[p], p) for p in PRECISIONS], PRECISIONS[0])
         precision_pending = _line()
-        precision_row = _row("Precision", precision_pending, precision)
+        precision_row = _row("Precision", precision_pending, precision, description=PRECISION_LINE)
         self.controls["precision"] = precision
         self.lines["precision_pending"] = precision_pending
         data = design.label("", PATH_STYLE, secondary=True)

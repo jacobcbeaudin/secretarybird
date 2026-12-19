@@ -563,6 +563,20 @@ def test_every_precision_has_its_words() -> None:
     assert set(ui_settings.PRECISION_WORDS) == set(engine.PRECISIONS)
 
 
+def test_the_precision_popup_offers_the_four_precisions_with_their_words(tmp_path: Path) -> None:
+    page, _s, shell, _ = built(tmp_path)
+    try:
+        popup = page.controls["precision"]
+        assert [(str(item.title()), str(item.representedObject())) for item in popup.itemArray()] == [
+            ("Full", "float32"),
+            ("Less memory", "bfloat16"),
+            ("Small", "int8"),
+            ("Smallest, may miss rare words", "int4"),
+        ]
+    finally:
+        shell.close()
+
+
 def test_every_name_the_page_edits_is_a_field_of_its_file() -> None:
     names = set(settings.Settings.model_fields)
     assert set(ui_settings.SETTINGS_EDITED) | set(ui_settings.AFTER_START) <= names

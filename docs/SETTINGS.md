@@ -34,8 +34,12 @@ loads, so there is no extra download. Changing the setting reloads the model on 
 | Smallest · 0.8 GB, may miss rare words | `"int4"` | 0.80 GB | 2.73% |
 
 These were measured on 400 LibriSpeech clips on one Mac (M1 Max), so they are a guide. `int4` changed the text of
-about 8% of the clips, about as many for the better as for the worse. Rare words and names have not been measured
-yet. Speed was within about 7% of `float32`, except `bfloat16`, which was about 25% slower.
+about 8% of the clips, about as many for the better as for the worse. Speed was within about 7% of `float32`, except
+`bfloat16`, which was about 25% slower.
+
+On 20 minutes of one person's everyday dictation, full of technical terms, `int8` changed 0.9% of the words that
+`float32` wrote, almost all spelling variants such as "wanna" for "want to". `int4` changed 3.0%, including names and
+terms, for example "CAD" written as "cab". That is why only `int4` is labelled as able to miss rare words.
 
 ## Dictionary
 

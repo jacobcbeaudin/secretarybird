@@ -568,10 +568,10 @@ def test_the_precision_popup_offers_the_four_precisions_with_their_words(tmp_pat
     try:
         popup = page.controls["precision"]
         assert [(str(item.title()), str(item.representedObject())) for item in popup.itemArray()] == [
-            ("Full", "float32"),
-            ("Less memory", "bfloat16"),
-            ("Small", "int8"),
-            ("Smallest, may miss rare words", "int4"),
+            ("Full · 2.5 GB", "float32"),
+            ("Less memory · 1.8 GB", "bfloat16"),
+            ("Small · 1.0 GB", "int8"),
+            ("Smallest · 0.8 GB, may miss rare words", "int4"),
         ]
     finally:
         shell.close()
@@ -824,7 +824,7 @@ def test_the_view_draws_the_files_values(tmp_path: Path) -> None:
     try:
         assert str(page.controls["dictation_key"].selectedItem().representedObject()) == "right_option"
         assert page.controls["pill"].state() == 0
-        assert str(page.controls["precision"].titleOfSelectedItem()) == "Less memory"
+        assert str(page.controls["precision"].titleOfSelectedItem()) == "Less memory · 1.8 GB"
         assert page.numbers["release_tail_s"].field.stringValue() == "0.30 s"
         assert str(page.controls["microphone"].titleOfSelectedItem()) == "System Default (MacBook Pro Microphone)"
         assert not page.pending_row.isHidden()

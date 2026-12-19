@@ -58,12 +58,12 @@ KEY_MADE = "Encryption key made"
 SHOW_PREVIEWS = "Show text in Paste Recent"
 # Smaller precisions have not been shown to be faster, so their labels claim only less memory.
 PRECISION_WORDS: dict[Precision, str] = {
-    "float32": "Full",
-    "bfloat16": "Less memory",
-    "int8": "Small",
-    "int4": "Smallest, may miss rare words",
+    "float32": "Full · 2.5 GB",
+    "bfloat16": "Less memory · 1.8 GB",
+    "int8": "Small · 1.0 GB",
+    "int4": "Smallest · 0.8 GB, may miss rare words",
 }
-PRECISION_LINE = "Smaller uses less memory. The smallest can miss rare words."
+PRECISION_LINE = "Memory is approximate, for the model once loaded. The smallest can miss rare words."
 OPEN_LOG = "Open Log"
 SHOW_LOG = "Show Log in Finder"
 REPORT_LINE = (

@@ -28,10 +28,10 @@ loads, so there is no extra download. Changing the setting reloads the model on 
 
 | Settings page | Value | Memory after load | WER |
 |---|---|---|---|
-| Full | `"float32"` | 2.55 GB | 2.81% |
-| Less memory | `"bfloat16"` | 1.82 GB | 2.80% |
-| Small | `"int8"` | 1.00 GB | 2.78% |
-| Smallest, may miss rare words | `"int4"` | 0.75 GB | 2.73% |
+| Full · 2.5 GB | `"float32"` | 2.47 GB | 2.81% |
+| Less memory · 1.8 GB | `"bfloat16"` | 1.81 GB | 2.80% |
+| Small · 1.0 GB | `"int8"` | 1.03 GB | 2.78% |
+| Smallest · 0.8 GB, may miss rare words | `"int4"` | 0.80 GB | 2.73% |
 
 These were measured on 400 LibriSpeech clips on one Mac (M1 Max), so they are a guide. `int4` changed the text of
 about 8% of the clips, about as many for the better as for the worse, so it is the likeliest to miss a rare word or

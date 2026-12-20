@@ -58,7 +58,7 @@ def present() -> bool:
 def load(precision: str) -> ParakeetTDT:
     mx.set_cache_limit(CACHE_LIMIT_BYTES)
     bits = QUANTIZED_BITS.get(precision)
-    # Quantizing from bfloat16 rather than float32 keeps the load peak near 2 GB instead of 2.8 GB, same accuracy.
+    # Load as bfloat16 so the layers nn.quantize skips stay half size.
     dtype = getattr(mx, precision) if bits is None else mx.bfloat16
     model = from_pretrained(str(snapshot()), dtype=dtype)
     if not isinstance(model, ParakeetTDT):

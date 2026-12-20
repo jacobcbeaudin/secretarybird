@@ -91,7 +91,7 @@ and shows no card.
 - English only. The speech model is an English model.
 - Every dictation is saved to the history, with its audio when there is any. No setting turns the history off
   yet, and it has no size limit.
-- The app and model take about 3 GB of disk. It uses about 3 GB of memory at rest and more during a long
-  dictation.
+- The app and model take about 3 GB of disk. At the default precision it uses about 2.5 GB of memory at rest,
+  and more during a long dictation. The Precision setting can bring that down to under 1 GB.
 - On many keyboard layouts outside the US, Right Option types characters. Choose another dictation key on the
   Settings page.

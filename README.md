@@ -72,6 +72,7 @@ The only network request is the one-time model download from Hugging Face, and e
 | Microphone | Records while the key is held, plus a moment after release. |
 | Input Monitoring | Detects when the dictation key goes down and up. It only listens and can't block or change keystrokes. |
 | Accessibility | Sends ⌘V to paste. Without it, the text is copied instead. |
+| System Audio Recording | Only if you turn on pausing media: listens for a moment to tell whether something is playing. Never recorded or saved. |
 
 Uninstall with `brew uninstall --zap --cask secretarybird`, which also deletes your settings, dictionary, history and the speech model. It leaves the "Secretarybird encryption key" items in Keychain Access, so delete those there. The steps without Homebrew are in [PRIVACY.md](docs/PRIVACY.md).
 

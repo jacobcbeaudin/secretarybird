@@ -198,6 +198,7 @@ class Overlay:
         self._up = False  # True while the card panel is on screen.
         self.panel = make_panel()
         self.hover, self.notice = Hover(clock, lambda: display().reduce_motion), Notice(clock)
+        self._waiting = False
         self.hint, self.card = SBHintView.alloc().init(), SBCardView.alloc().init()
         self.card.display = Display()
         self.hint.parts = hint_parts(key.symbol)
@@ -217,10 +218,13 @@ class Overlay:
         def state_changed(state: State) -> None:
             on_state(state)
             self.hover.state = state
+            if state is not State.RECORDING:  # Starting counts as Recording, so a wait ends at the microphone below.
+                self._stop_waiting()
             pill.on_main(self.tick)
 
         def noticed(title: str, detail: str, kind: NoticeKind) -> None:
             on_notice(title, detail, kind)
+            self._waiting = kind is NoticeKind.WAITING
             self.notice.show(title, detail)
             self._on = self._card_screen()
             self.card.parts = card_parts(title, detail)
@@ -229,8 +233,20 @@ class Overlay:
                 announce(f"{title}. {detail}")
             self.tick()
 
-        pill.on_state, pill.on_notice = state_changed, noticed
+        def microphone_opened() -> None:
+            on_microphone()
+            self._stop_waiting()
+
+        on_microphone = pill.on_microphone
+        pill.on_state, pill.on_notice, pill.on_microphone = state_changed, noticed, microphone_opened
         self.tick()
+
+    def _stop_waiting(self) -> None:
+        """Take the "waiting for audio" card down, because the microphone is open or the press is over."""
+        if self._waiting:
+            self._waiting = False
+            self.notice.dismiss()
+            self.tick()
 
     def card_rect(self) -> Rect | None:
         """Return the screen rectangle of the card's glass while the notice shows, otherwise None."""

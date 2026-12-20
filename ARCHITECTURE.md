@@ -19,13 +19,14 @@ All modules are in `src/secretarybird/`. Core modules never import from `macos/`
 | `engine.py`, `model_files.py` | Runs Parakeet on MLX, and downloads the pinned model. |
 | `saving.py` | Resamples to 16 kHz, encodes FLAC in memory, and holds the data folder lock. |
 | `paste.py` | Pastes through the clipboard, or copies. |
+| `pause_media.py` | Decides from the measured sound whether to pause what is playing, pauses it at the key-down, and resumes it once the outcome is known. |
 | `dictionary.py` | Loads `dictionary.toml` and applies it. |
 | `store.py`, `history.py`, `dbkey.py` | The SQLCipher history and its encryption key. |
 | `settings.py`, `tomlfile.py`, `state.py` | The settings model (pydantic) and `SettingsFile`, the background file writer, and `state.json`. |
 | `logs.py`, `interrupts.py` | Logging and scrubbing; Ctrl-C, signals and the watchdog. |
 | `startup.py`, `cli.py`, `app.py` | Startup, the command line and the app. |
 | `requests.py`, `keys.py`, `indicator.py`, `sounds.py`, `audio_devices.py`, `check.py`, `stamp.py`, `private.py` | Smaller pieces. The first line of each file describes it. |
-| `macos/` | Key tap, hot keys, Keychain, permissions and the run loop. |
+| `macos/` | Key tap, hot keys, Keychain, permissions, the run loop, the default output and play/pause key (`media.py`), and the Core Audio tap that measures other apps' sound (`audio_tap.py`). |
 | `pill/`, `ui/` | The pill and the app windows. |
 
 `packaging/launcher.swift` is the executable for both the development and release app. It loads libpython into
@@ -38,7 +39,10 @@ loads the repository's pixi environment (`SBRepoPath`). A release build loads it
 1. The key tap classifies each key event and queues it. The loop picks up a key-down. The key-down starts nothing
    while dictation is paused, while a first run's recovery key window is showing, or while Secretarybird's
    Settings page is in front.
-2. The microphone opens, the model warm-up starts, and the frontmost app is recorded.
+2. If `pause_media` is on and another process is heard playing sound, the play/pause key is posted and the pill
+   shows Starting until the sound stops (at most 3 s), then the microphone opens. The wait is shown in the pill
+   after 1 s. The microphone opens at once when nothing is playing. The model warm-up starts and the frontmost app
+   is recorded.
 3. Recording continues until the key is released, another key is pressed, the stream breaks, the Mac sleeps or
    the length limit is reached. The stream is closed on its own thread.
 4. The audio is resampled to 16 kHz and encoded as FLAC in memory. The model is given the samples decoded back
@@ -47,6 +51,7 @@ loads the repository's pixi environment (`SBRepoPath`). A release build loads it
 6. The text is pasted into the app that was frontmost at the key-down. It's copied instead if that app or window
    changed, Accessibility is off, Secretarybird is in front, or the text is ready more than 10 s after the
    release tail ended.
+   Whatever the outcome, a dictation that paused the media resumes it as soon as the outcome is known.
 7. The text, the dictation's details and the FLAC are saved in one transaction, and the `dictation` log line is
    written.
 
@@ -67,7 +72,10 @@ The pill's states during one dictation. Copied and Trouble go back to Rest on th
 The dictation thread runs the model, saves the result and polls the key. The other threads feed it data or run
 alongside it.
 
-`dictation.finish` waits for the warm-up and mic-close threads. The writer thread (`tomlfile.Writer`) writes
+The pause at the key-down and the resume after the paste each run on a short-lived thread, because a Core Audio
+call on a device that is going away can block. The loop waits for the pause for at most 3.5 s.
+
+`dictation.finish` waits for the warm-up, mic-close and resume threads. The writer thread (`tomlfile.Writer`) writes
 `settings.toml`, `dictionary.toml` and `state.json`, and runs deletes from History. Before the app exits because
 of a hang, the watchdog thread writes every thread's stack to the log. The diagram shows only the three long-lived
 hand-offs. It leaves out the writer, warm-up, mic-close and watchdog threads, `setup`, background
@@ -128,4 +136,8 @@ Each rule is enforced in the code listed next to it and covered by tests.
 | On quit, the app waits up to 10 s for a dictation in progress and saves it. Every cleanup step has its own time limit. | `Session.should_terminate`, `macos.runloop.quit_later` |
 | After a hang, the app relaunches itself at most 3 times in 10 minutes. | `Session.hang_exit`, `macos.runloop.relaunch` |
 | A dictation made while Secretarybird is in front is copied, never pasted into Secretarybird itself. While Secretarybird's Settings page is in front, the dictation key starts nothing. Nothing is recorded, copied or shown, and only `press.ignored_settings` is logged. Pausing and a first run's recovery window are checked first, and they show their own card. | `paste.why_not_paste`, `loop.ignored` |
+| Pausing media never stops or delays a dictation for more than 3.5 s. Any Core Audio or key error is logged as `media.failed` and the dictation goes on. After the limit the microphone opens anyway (`media.slow`), and a pause that unblocks later presses nothing. After a watchdog hang the app exits without resuming, so the media stays paused. | `pause_media.Pausing.begin`, `pause_media.Pausing._pause` |
+| The media key is posted only when sound from another process is heard through the audio tap, because the key toggles and would start playback. Without Accessibility, without System Audio Recording, or before macOS 14.2, it is never posted (`media.unavailable`, once). | `pause_media.may_pause`, `pause_media.heard`, `macos.media.Output.hear` |
+| Sound that goes on after the key means the key reached another app, so it is pressed again and nothing is resumed (`media.wrong_target`). Only the media that this dictation paused is resumed, once. | `pause_media.Pausing._verify`, `pause_media.Pausing.resume` |
+| Turning `pause_media` on in Settings asks for System Audio Recording with the private `TCCAccessRequest`, because a tap never makes macOS prompt. The Permissions page shows its row only while the setting is on. | `macos.grants.request_system_audio`, `ui.permissions.WITH_PAUSE_MEDIA` |
 | librosa, numba and llvmlite are never imported. | `tests/test_imports.py` |

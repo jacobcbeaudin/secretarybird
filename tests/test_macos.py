@@ -143,6 +143,7 @@ def test_each_grant_opens_its_own_privacy_pane(calls: list[tuple[str, Any]]) -> 
         ("openURL_", (base + "Microphone",)),
         ("openURL_", (base + "Accessibility",)),
         ("openURL_", (base + "ListenEvent",)),
+        ("openURL_", (base + "AudioCapture",)),
     ]
 
 
@@ -913,3 +914,80 @@ def test_an_error_on_the_main_queue_is_logged_by_its_type_and_never_its_message(
     support.wait_until(lambda: log.lines, 2.0)
     assert log.lines == [("error", "app.error", {"where": "main_queue", "error_type": "ValueError"})]
     assert sentinel not in repr(log.lines)
+
+
+class AudioRequest:
+    """Stand in for what `request_system_audio` uses."""
+
+    def __init__(self, access: grants.SystemAudioAccess | None, *, present: bool = True, raises: bool = False) -> None:
+        self.access, self.present, self.raises = access, present, raises
+        self.asked: list[tuple[str, object]] = []
+        self.handler: Callable[[bool], None] | None = None
+        self.queued: list[Callable[[], None]] = []
+        self.answers: list[bool] = []
+        self.panes: list[grants.Grant] = []
+
+    def ask(self, service: str, options: object, handler: Callable[[bool], None]) -> None:
+        if self.raises:
+            raise OSError("no")
+        self.asked.append((service, options))
+        self.handler = handler
+
+    def request(self) -> bool:
+        return grants.request_system_audio(
+            access=lambda: self.access,
+            ask=lambda: self.ask if self.present else None,
+            on_main=self.queued.append,
+            answered=self.answers.append,
+            settings=self.panes.append,
+        )
+
+
+Audio = grants.SystemAudioAccess
+
+
+@pytest.mark.parametrize("access", [Audio.NOT_ASKED, None])
+def test_system_audio_not_asked_yet_is_requested_with_the_tcc_call_and_the_answer_reaches_the_main_thread(
+    access: Audio | None,
+) -> None:
+    audio = AudioRequest(access)
+    assert audio.request() is False
+    assert audio.asked == [("kTCCServiceAudioCapture", None)]
+    assert audio.panes == []
+    assert audio.handler is not None
+    audio.handler(True)
+    assert audio.answers == []  # Nothing runs on the handler's thread.
+    (work,) = audio.queued
+    work()
+    assert audio.answers == [True]
+
+
+def test_system_audio_granted_already_asks_nothing() -> None:
+    audio = AudioRequest(Audio.GRANTED)
+    assert audio.request() is True
+    assert (audio.asked, audio.panes) == ([], [])
+
+
+def test_system_audio_that_was_denied_opens_its_pane_because_macos_asks_only_once() -> None:
+    audio = AudioRequest(Audio.DENIED)
+    assert audio.request() is False
+    assert (audio.asked, audio.panes) == ([], [grants.Grant.SYSTEM_AUDIO])
+
+
+@pytest.mark.parametrize("kind", ["missing", "raises"])
+def test_a_tcc_call_that_is_missing_or_fails_opens_the_pane_instead(kind: str) -> None:
+    audio = AudioRequest(Audio.NOT_ASKED, present=kind != "missing", raises=kind == "raises")
+    assert audio.request() is False
+    assert audio.panes == [grants.Grant.SYSTEM_AUDIO]
+
+
+def test_the_system_audio_pane_and_service_are_the_audio_capture_ones() -> None:
+    assert grants.settings_url(grants.Grant.SYSTEM_AUDIO).endswith("Privacy_AudioCapture")
+    assert grants.AUDIO_CAPTURE == "kTCCServiceAudioCapture"
+
+
+def test_the_private_tcc_calls_bind_on_this_mac_without_being_called() -> None:
+    found = grants._tcc()
+    if not found:
+        pytest.skip("this macOS has no TCC calls to bind")
+    assert {"TCCAccessPreflight", "TCCAccessRequest"} <= set(found)

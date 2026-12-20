@@ -36,6 +36,12 @@ def test_a_file_that_is_not_utf8_is_a_settings_error_that_quotes_none_of_it(tmp_
     assert raised.value.__context__ is None or raised.value.__suppress_context__
 
 
+def test_media_is_left_alone_unless_asked_and_only_through_the_speakers() -> None:
+    assert (Settings().pause_media, Settings().pause_media_when) == ("off", "speakers")
+    chosen = parse('pause_media = "pause"\npause_media_when = "always"')
+    assert (chosen.pause_media, chosen.pause_media_when) == ("pause", "always")
+
+
 def test_the_data_folder_is_no_setting(tmp_path: Path) -> None:
     file = tmp_path / "settings.toml"
     file.write_text('data_folder = "~/elsewhere"\n')
@@ -55,6 +61,9 @@ def test_the_data_folder_is_no_setting(tmp_path: Path) -> None:
         ("max_recording_s = 0", "between 1 and 3600 seconds"),
         ("max_recording_s = nan", "max_recording_s: must be a finite number"),
         ("typing_wpm = 900", "typing_wpm: must be between 5 and 250 words per minute"),
+        ('pause_media = "loud"', "pause_media: must be one of 'off'"),
+        ("pause_media = true", "pause_media: must be one of 'off'"),
+        ('pause_media_when = "sometimes"', "pause_media_when: must be one of 'speakers'"),
         ('pill = "no"', "pill: must be true or false"),
         ("pill = 1", "pill: must be true or false"),
         ("microphone = 3", "microphone: must be a string"),

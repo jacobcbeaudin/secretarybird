@@ -55,7 +55,15 @@ class Log:
 
 def test_the_six_states_and_the_card_kinds() -> None:
     assert [state.name for state in State] == ["REST", "STARTING", "RECORDING", "TRANSCRIBING", "COPIED", "TROUBLE"]
-    assert [kind.value for kind in NoticeKind] == ["trouble", "nothing_heard", "dropped", "grant", "copied", "info"]
+    assert [kind.value for kind in NoticeKind] == [
+        "trouble",
+        "nothing_heard",
+        "dropped",
+        "grant",
+        "copied",
+        "info",
+        "waiting",
+    ]
 
 
 def test_the_null_indicator_does_nothing() -> None:

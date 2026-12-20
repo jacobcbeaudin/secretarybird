@@ -33,7 +33,13 @@ def no_real_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("a test reached macOS")
 
-    for name in ("request_accessibility", "request_input_monitoring", "request_microphone", "open_settings"):
+    for name in (
+        "request_accessibility",
+        "request_input_monitoring",
+        "request_microphone",
+        "request_system_audio",
+        "open_settings",
+    ):
         monkeypatch.setattr(grants, name, refuse)
 
 
@@ -606,3 +612,76 @@ def test_a_grant_asked_for_waits_then_after_thirty_seconds_the_help_opens_and_th
 def test_a_stale_grant_opens_the_help_by_itself() -> None:
     assert ui_permissions.fold_opens(made(Clicks(), ALL_OFF, seen_on={Grant.ACCESSIBILITY}))
     assert not ui_permissions.fold_opens(made(Clicks(), ALL_OFF))
+
+
+AUDIO_ROWS = ui_permissions.WITH_PAUSE_MEDIA
+
+
+def audio_model(clicks: Clicks, read: Read, **kwargs: Any) -> GrantModel:
+    model = GrantModel(clicks.actions(), app_path=APP, bundle_id=BUNDLE, rows=AUDIO_ROWS, **kwargs)
+    model.apply({**ALL_ON, Grant.SYSTEM_AUDIO: read})
+    clicks.calls.clear()
+    return model
+
+
+def test_the_system_audio_row_is_there_only_when_pausing_media_is_on() -> None:
+    assert ui_permissions.ROWS == (Grant.MICROPHONE, Grant.ACCESSIBILITY, Grant.INPUT_MONITORING)
+    assert (*ui_permissions.ROWS, Grant.SYSTEM_AUDIO) == AUDIO_ROWS
+    assert Grant.SYSTEM_AUDIO not in made(Clicks()).rows
+    assert [row.name for row in audio_model(Clicks(), Read.OFF).rows_now()][-1] == "System Audio Recording"
+
+
+@pytest.mark.parametrize(
+    ("access", "read"),
+    [
+        (grants.SystemAudioAccess.GRANTED, Read.ON),
+        (grants.SystemAudioAccess.DENIED, Read.DENIED),
+        (grants.SystemAudioAccess.NOT_ASKED, Read.OFF),
+        (None, Read.UNKNOWN),
+    ],
+)
+def test_the_system_audio_read_is_taken_only_when_asked_for(
+    access: grants.SystemAudioAccess | None, read: Read
+) -> None:
+    reads = Reads(accessibility=lambda: True, input_monitoring=lambda: True, system_audio=lambda: access)
+    assert ui_permissions.read_all(reads, microphone=False, system_audio=True)[Grant.SYSTEM_AUDIO] is read
+    assert Grant.SYSTEM_AUDIO not in ui_permissions.read_all(reads, microphone=False)
+
+
+def test_a_system_audio_read_that_raises_counts_as_unknown() -> None:
+    def broken() -> None:
+        raise OSError("no")
+
+    reads = Reads(accessibility=lambda: True, input_monitoring=lambda: True, system_audio=broken)
+    assert ui_permissions.read_all(reads, microphone=False, system_audio=True)[Grant.SYSTEM_AUDIO] is Read.UNKNOWN
+
+
+def test_turning_system_audio_on_asks_for_it_even_where_the_other_grants_open_a_screen() -> None:
+    clicks = Clicks(with_set_up=True)
+    model = audio_model(clicks, Read.OFF)
+    assert model.row(Grant.SYSTEM_AUDIO).button is Do.SET_UP
+    model.click(Grant.SYSTEM_AUDIO)
+    assert clicks.calls == [("request", Grant.SYSTEM_AUDIO)]  # It has no onboarding screen to set up.
+    clicks.calls.clear()
+    model.apply({Grant.SYSTEM_AUDIO: Read.OFF})
+    model.click(Grant.SYSTEM_AUDIO)
+    assert clicks.calls == [("settings", Grant.SYSTEM_AUDIO)]  # Asked once: now its pane.
+
+
+def test_system_audio_denied_offers_its_pane_and_granted_in_this_run_says_to_relaunch() -> None:
+    clicks = Clicks(with_set_up=True)
+    model = audio_model(clicks, Read.DENIED)
+    row = model.row(Grant.SYSTEM_AUDIO)
+    assert (row.button, row.status) == (Do.OPEN_SETTINGS, ui_permissions.DENIED)
+    model.click(Grant.SYSTEM_AUDIO)
+    assert clicks.calls == [("settings", Grant.SYSTEM_AUDIO)]
+    model.apply({Grant.SYSTEM_AUDIO: Read.ON})
+    row = model.row(Grant.SYSTEM_AUDIO)
+    assert (row.button, row.status) == (Do.RELAUNCH, ui_permissions.RELAUNCH_TO_USE)
+    assert "Relaunch" in ui_permissions.WHY[Grant.SYSTEM_AUDIO]
+
+
+def test_system_audio_that_was_on_at_the_start_needs_no_relaunch() -> None:
+    model = audio_model(Clicks(), Read.ON)
+    assert model.row(Grant.SYSTEM_AUDIO).status == ui_permissions.ON
+    assert not model.needs_relaunch(Grant.SYSTEM_AUDIO)

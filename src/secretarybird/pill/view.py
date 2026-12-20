@@ -463,6 +463,7 @@ class Pill:
         self.state, self.hover = State.REST, False
         self.on_state: Callable[[State], None] = lambda _state: None
         self.on_notice: Callable[[str, str, NoticeKind], None] = lambda _title, _detail, _kind: None
+        self.on_microphone: Callable[[], None] = lambda: None  # The microphone is open.
         self.window = make_panel()
         self.stage = self.window.contentView()
         self.blur = AppKit.NSVisualEffectView.alloc().initWithFrame_(((0, 0), (0, 0)))
@@ -523,7 +524,7 @@ class Pill:
 
     def microphone(self, name: str) -> None:
         self._check()
-        self.on_main(lambda: self._name(name))
+        self.on_main(lambda: self._opened(name))
 
     def on_main(self, work: Callable[[], None]) -> None:
         """Run `work` on the main thread, in order and guarded. Call this from any thread."""
@@ -594,6 +595,10 @@ class Pill:
             except Exception as error:  # `_check` raises it at the loop's next call.
                 self._failed = error
                 self.close()
+
+    def _opened(self, name: str) -> None:
+        self._name(name)
+        self.on_microphone()
 
     def _name(self, name: str) -> None:
         self._device = name

@@ -12,7 +12,7 @@ from secretarybird.macos.grants import Grant
 from secretarybird.model_files import Got, Progress
 from secretarybird.ui import onboarding
 from secretarybird.ui.onboarding import Flow, Found, Leave, Opens, Screen
-from secretarybird.ui.permissions import GrantModel, Read
+from secretarybird.ui.permissions import ROWS, GrantModel, Read
 from tests import support
 from tests.test_permissions import ALL_OFF, ALL_ON, APP, BUNDLE, Clicks, all_reads
 
@@ -185,7 +185,7 @@ def grant(flow: Flow, rig: Rig, which: Grant, delay_s: float = onboarding.ADVANC
 
 def test_a_first_run_walks_every_screen_in_order_moving_on_as_each_grant_comes_on() -> None:
     rig = Rig()
-    flow = rig.flow(FIRST_RUN, off_at_start=frozenset(Grant))
+    flow = rig.flow(FIRST_RUN, off_at_start=frozenset(ROWS))
     shown = flow.shown()
     assert shown is not None
     assert (shown.screen, shown.progress, shown.primary, shown.leave) == (

@@ -472,6 +472,67 @@ def test_every_event_logged_has_its_console_line_and_every_line_is_logged() -> N
 GOLDEN: list[tuple[str, dict[str, Any], str]] = [
     (
         "dictation",
+        {
+            "outcome": "pasted",
+            "reason": "",
+            "duration_ms": 900.0,
+            "timings_ms": {
+                "pause_media": 260.0,
+                "down_to_first_frame": 350.0,
+                "release_to_paste": 372.0,
+                "resume_media": 255.0,
+            },
+        },
+        "pasted  [rec 900, pause 260, first frame 350, paste 372, resume 255 ms]",
+    ),
+    ("media.resumed", {}, "resumed what was playing"),
+    (
+        "media.failed",
+        {"what": "pause", "error_type": "OSError"},
+        "the media pause failed (OSError); dictating goes on",
+    ),
+    (
+        "media.slow",
+        {"what": "resume", "limit_s": 2.0},
+        "the media resume took more than 2 s; dictating did not wait for it",
+    ),
+    (
+        "media.decided",
+        {
+            "outcome": "paused",
+            "bundles": "com.google.Chrome.helper",
+            "before_key": "n=2, loudest -13, last -13",
+            "after_key": "n=5, loudest -8, last -21",
+            "steps_ms": {"check": 90.0, "key": 1.5, "settle": 150.0},
+            "capped": True,
+        },
+        "media: paused; output running: com.google.Chrome.helper; before the key n=2, loudest -13, last -13,"
+        " after n=5, loudest -8, last -21 dBFS; check 90, key 1.5, settle 150 ms; waited to the limit",
+    ),
+    (
+        "media.decided",
+        {
+            "outcome": "nothing_outputting",
+            "bundles": "",
+            "before_key": "none",
+            "after_key": "none",
+            "steps_ms": {},
+            "capped": False,
+        },
+        "media: nothing_outputting; output running: none; before the key none, after none dBFS",
+    ),
+    (
+        "media.unavailable",
+        {},
+        "media cannot be paused: no sound can be heard (System Audio Recording is off)",
+    ),
+    (
+        "media.wrong_target",
+        {"bundles": "com.spotify.client"},
+        "media key reached another app (com.spotify.client) and was pressed again to undo it",
+    ),
+    (
+        "dictation",
         {"outcome": "pasted", "reason": "", "duration_ms": 4210.0, "timings_ms": {"release_to_paste": 372.4}},
         "pasted  [rec 4210, paste 372 ms]",
     ),
@@ -674,6 +735,12 @@ GOLDEN: list[tuple[str, dict[str, Any], str]] = [
         "microphone.answered",
         {"granted": False},
         "microphone: not allowed; System Settings > Privacy & Security > Microphone turns it on",
+    ),
+    ("system_audio.answered", {"granted": True}, "system audio recording: allowed; relaunch to use it"),
+    (
+        "system_audio.answered",
+        {"granted": False},
+        "system audio recording: not allowed; media is never paused until it is turned on in System Settings",
     ),
     ("app.error", {"where": "on_main"}, "an error in the app (on_main); it goes on"),
     (

@@ -113,6 +113,7 @@ class Stand:
     opened: list[str]
     live: settings.Live[settings.Settings]
     page_shown: settings.Live[bool]
+    asked: list[str] = field(default_factory=list)  # One entry per ask for System Audio Recording.
 
     def settle(self) -> None:
         self.writer.run()
@@ -147,7 +148,9 @@ def stand(
     store, page_shown = settings.SettingsFile(settings_file, writer.submit), settings.Live(False)
     store.launched = running or settings.parse(text or "")
     login = login or StandInLogin()
+    asked: list[str] = []
     parts = Parts(
+        ask_system_audio=lambda: asked.append("system audio"),
         settings=store,
         login=login,
         worker=sync_worker,
@@ -159,7 +162,9 @@ def stand(
         page_shown=page_shown,
     )
     model = SettingsModel(parts)
-    return Stand(model, writer, login, keys_in, player, log, settings_file, revealed, opened, store.live, page_shown)
+    return Stand(
+        model, writer, login, keys_in, player, log, settings_file, revealed, opened, store.live, page_shown, asked
+    )
 
 
 def shown(tmp_path: Path, **kwargs: Any) -> Stand:
@@ -577,6 +582,36 @@ def test_the_precision_popup_offers_the_four_precisions_with_their_words(tmp_pat
         shell.close()
 
 
+def test_the_pause_media_popups_offer_their_words_and_the_second_is_off_while_the_first_is() -> None:
+    assert ui_settings.PAUSE_MEDIA_TITLE == "Pause media while dictating"
+    assert [title for title, _ in ui_settings.PAUSE_MEDIA_CHOICES] == ["Off", "Pause"]
+    assert [title for title, _ in ui_settings.PAUSE_WHEN_CHOICES] == [
+        "Only through the Mac's speakers",
+        "On any output",
+    ]
+
+
+def test_pause_media_is_written_and_waits_for_a_relaunch_and_its_second_choice_needs_the_first(tmp_path: Path) -> None:
+    s = shown(tmp_path)
+    assert not s.model.enabled("pause_media_when")
+    s.model.set_setting("pause_media_when", "always")  # Refused: the page keeps it off while pausing is off.
+    s.settle()
+    assert settings.parse(s.text()).pause_media_when == "speakers"
+    s.model.set_setting("pause_media", "pause")
+    s.settle()
+    assert s.model.enabled("pause_media_when")
+    s.model.set_setting("pause_media_when", "always")
+    s.settle()
+    loaded = settings.parse(s.text())
+    assert (loaded.pause_media, loaded.pause_media_when) == ("pause", "always")
+    assert s.model.pending() == ["pause_media", "pause_media_when"]
+    assert ui_settings.pending_line(s.model.pending()) == (
+        "Pausing media and where media is paused apply after a relaunch."
+    )
+    with pytest.raises(ValueError, match="pause_media"):
+        s.model.set_setting("pause_media", "loud")
+
+
 def test_every_name_the_page_edits_is_a_field_of_its_file() -> None:
     names = set(settings.Settings.model_fields)
     assert set(ui_settings.SETTINGS_EDITED) | set(ui_settings.AFTER_START) <= names
@@ -584,13 +619,11 @@ def test_every_name_the_page_edits_is_a_field_of_its_file() -> None:
 
 def test_the_pending_line_names_each_setting_once() -> None:
     assert ui_settings.pending_line([]) == ""
-    assert (
-        ui_settings.pending_line(["dictation_key"])
-        == "The dictation key applies after a relaunch (it reloads the model)."
-    )
+    assert ui_settings.pending_line(["dictation_key"]) == "The dictation key applies after a relaunch."
     assert ui_settings.pending_line(["dictation_key", "pill", "precision"]) == (
         "The dictation key, the pill and the precision apply after a relaunch (it reloads the model)."
     )
+    assert ui_settings.pending_line(["pill", "pause_media"]) == "The pill and pausing media apply after a relaunch."
 
 
 def test_with_the_real_writer_a_change_is_written_off_the_main_thread_and_answers_on_it(tmp_path: Path) -> None:
@@ -659,6 +692,38 @@ def test_the_page_builds_offscreen_with_five_visible_controls_and_advanced_folde
         assert "restore_delay_s" not in page.controls
         assert "restore_delay_s" not in page.numbers
         assert page.pending_row.isHidden()
+    finally:
+        shell.close()
+
+
+def test_the_page_shows_both_pause_media_popups_and_the_second_is_disabled_while_the_first_is_off(
+    tmp_path: Path,
+) -> None:
+    page, s, shell, _ = built(tmp_path)
+    try:
+        first, second = page.controls["pause_media"], page.controls["pause_media_when"]
+        assert not first.isHiddenOrHasHiddenAncestor()
+        assert not second.isHiddenOrHasHiddenAncestor()
+        assert [str(item.title()) for item in first.itemArray()] == ["Off", "Pause"]
+        assert [str(item.title()) for item in second.itemArray()] == [
+            "Only through the Mac's speakers",
+            "On any output",
+        ]
+        assert str(first.titleOfSelectedItem()) == "Off"
+        assert first.isEnabled()
+        assert not second.isEnabled()
+        page.target.pauseMediaChosen_(first)  # The selection is still Off, so nothing is written.
+        first.selectItemAtIndex_(1)
+        page.target.pauseMediaChosen_(first)
+        s.settle()
+        assert second.isEnabled()
+        assert str(first.titleOfSelectedItem()) == "Pause"
+        assert page.lines["pause_media_pending"].stringValue() == ui_settings.AFTER_RELAUNCH
+        second.selectItemAtIndex_(1)
+        page.target.pauseWhenChosen_(second)
+        s.settle()
+        assert settings.parse(s.text()).pause_media_when == "always"
+        assert str(second.titleOfSelectedItem()) == "On any output"
     finally:
         shell.close()
 
@@ -906,3 +971,33 @@ def test_the_settings_page_shows_on_screen_and_closes(tmp_path: Path) -> None:
         shell.close()
     assert s.page_shown.get() is False
     assert s.keys.handler is None
+
+
+def test_turning_pausing_on_asks_for_system_audio_recording_once_it_is_saved_and_off_or_other_settings_do_not(
+    tmp_path: Path,
+) -> None:
+    s = shown(tmp_path)
+    s.model.set_setting("pause_media", "pause")
+    assert s.asked == []  # Only once it is saved.
+    s.settle()
+    assert s.asked == ["system audio"]
+    s.model.set_setting("pause_media", "off")
+    s.model.set_setting("pause_media_when", "always")
+    s.model.set_setting("pill", False)
+    s.settle()
+    assert s.asked == ["system audio"]
+    s.model.set_setting("pause_media", "pause")
+    s.settle()
+    assert s.asked == ["system audio", "system audio"]
+
+
+def test_a_request_for_system_audio_recording_that_raises_is_logged_and_the_setting_stays(tmp_path: Path) -> None:
+    s = shown(tmp_path)
+
+    def refuse() -> None:
+        raise OSError("no")
+
+    object.__setattr__(s.model.parts, "ask_system_audio", refuse)
+    s.model.set_setting("pause_media", "pause")
+    s.settle()
+    assert settings.parse(s.text()).pause_media == "pause"

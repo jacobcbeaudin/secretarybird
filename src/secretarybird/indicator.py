@@ -31,6 +31,7 @@ class NoticeKind(StrEnum):
     GRANT = "grant"  # A permission or privacy setting is in the way.
     COPIED = "copied"
     INFO = "info"  # This is not a problem, for example the recording limit or a quiet microphone.
+    WAITING = "waiting"  # The microphone is waiting for paused media to go quiet. It goes when the microphone opens.
 
 
 class Indicator(Protocol):

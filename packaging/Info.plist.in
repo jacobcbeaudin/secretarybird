@@ -31,6 +31,8 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Secretarybird listens only while you hold the dictation key, and transcribes on this Mac.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Secretarybird listens to your Mac's sound for a moment to tell whether music or video is playing, so that it pauses only what is playing. It never records or keeps the sound.</string>
 	<key>SBRepoPath</key>
 	<string>@REPO_PATH@</string>
 	<key>SBLogPath</key>

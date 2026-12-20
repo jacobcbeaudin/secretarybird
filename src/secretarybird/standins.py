@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
@@ -13,11 +13,12 @@ from secretarybird.dictation import Entry, KeyPoll, Outside, clock_ns, dictate
 from secretarybird.keys import KeyEvent, KeyKind
 from secretarybird.microphone import BLOCK_FRAMES, NS_PER_S, Recording
 from secretarybird.paste import App, Desktop
+from secretarybird.pause_media import Media, PauseWhen
 from secretarybird.saving import SAMPLE_RATE
 from secretarybird.stamp import Mode, ModelStamp, Stamp, Version
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from secretarybird.indicator import Indicator
     from secretarybird.settings import Settings
@@ -158,6 +159,94 @@ class MemoryClipboard:
             restore=self.restore,
             post=lambda: self.pasted.append(self.held),
             own_bundle_id=self.own_bundle_id,
+        )
+
+
+@dataclass
+class FakeMedia:
+    """Act as the Mac's output: its device, what is playing and the play/pause key.
+
+    Every change is appended to `events`, so a test can check its order against other steps. Pressing the key
+    toggles `playing`, as a real press does, so a press that should not happen shows.
+    """
+
+    speakers: bool = True  # False when the output is headphones, a Bluetooth device or the like.
+    playing: bool = True
+    can_press: bool = True
+    events: list[str] = field(default_factory=list)
+    broken: set[str] = field(default_factory=set)  # Names of the methods that raise OSError.
+    presses: int = 0
+    script: list[bool | float | tuple[bool, bool]] = field(
+        default_factory=list
+    )  # The first listens, then the last repeats.
+    lag: int = 0  # Listens after a key press that still hear sound.
+    stays_open: bool = False  # True for an app that keeps its output open, silent, after it pauses.
+    deaf: bool = False  # True when the sound cannot be heard at all, as without System Audio Recording.
+    wrong: str | None = None  # The bundle ID of another app that the key reaches instead of the player.
+    other: bool = False  # Whether that other app is playing.
+    bundle: str = "com.google.Chrome.helper"
+    sleep: Callable[[float], None] = lambda _seconds: None  # A listen takes the time it listens for.
+    listens: int = 0
+    pressed: bool = False
+
+    def _check(self, name: str) -> None:
+        if name in self.broken:
+            raise OSError(name)
+
+    def qualifies(self, when: PauseWhen) -> bool:
+        self._check("qualifies")
+        return when == "always" or self.speakers
+
+    def heard(self) -> bool | float | tuple[bool, bool]:
+        self.listens += 1
+        if self.script:
+            return self.script.pop(0) if len(self.script) > 1 else self.script[0]
+        if self.pressed:
+            self.events.append("poll")
+            if self.lag > 0:
+                self.lag -= 1
+                return True
+        return self.playing or self.other
+
+    @contextmanager
+    def hear(self) -> Generator[Callable[[float], list[float]] | None]:
+        self._check("hear")
+        yield None if self.deaf else self.listen
+
+    def listen(self, seconds: float) -> list[float]:
+        self._check("listen")
+        self.sleep(seconds)
+        heard = self.heard()
+        count = max(2, round(seconds / 0.02))
+        if isinstance(heard, float):
+            return [heard] * count  # A level, in the same units as the tap's samples.
+        first, second = heard if isinstance(heard, tuple) else (heard, heard)
+        return [0.1 if first else 0.0] * (count // 2) + [0.1 if second else 0.0] * (count - count // 2)
+
+    def players(self) -> frozenset[str]:
+        self._check("players")
+        return frozenset(
+            ([self.bundle] if self.playing or self.stays_open else [])
+            + ([self.wrong] if self.other and self.wrong is not None else [])
+        )
+
+    def play_pause(self) -> None:
+        self._check("play_pause")
+        self.presses += 1
+        self.pressed = True
+        if self.wrong is not None:
+            self.other = not self.other
+        else:
+            self.playing = not self.playing
+        self.events.append("key")
+
+    def media(self) -> Media:
+        return Media(
+            can_press=lambda: self.can_press,
+            qualifies=self.qualifies,
+            hear=self.hear,
+            players=self.players,
+            play_pause=self.play_pause,
         )
 
 

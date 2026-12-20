@@ -26,6 +26,7 @@ from secretarybird.keys import KeyEvent, KeyKind
 from secretarybird.logs import WRITER, log, scrub
 from secretarybird.microphone import NS_PER_S, Levels, MicrophoneError, Recording, levels
 from secretarybird.paste import App, Clipboard, Desktop, Outcome, for_the_clipboard
+from secretarybird.pause_media import NO_MEDIA, Media, Pausing
 from secretarybird.saving import SAMPLE_RATE, flac_in_memory, to_16k
 from secretarybird.stamp import Mode
 
@@ -71,6 +72,8 @@ TIMINGS_OF_SPANS = {
     "warm_wait": "warm_wait",
     "transcription": "transcription",
     "dictionary": "dictionary",
+    "pause": "pause_media",
+    "resume": "resume_media",
     "mic_close": "mic_close",
     "text": "release_to_text",
     "paste": "release_to_paste",
@@ -87,6 +90,8 @@ NOT_SAVED = ("The audio could not be kept", "Hold the key and speak again.")
 NOT_COPIED = ("The text could not be copied", "The terminal shows it.")
 UNEXPECTED = ("Something went wrong", "The terminal says what.")
 NOTHING_HEARD = ("Nothing was heard", "Check the microphone.")
+WAITED_WHY = "the key was let go while the media was pausing, before the microphone opened"
+WAITING_FOR_AUDIO = ("Waiting for audio to stop…", "Recording starts when it is quiet.")
 MIC_TOO_LATE = ("The microphone started too late", "Hold the key until the pill shows Recording.")
 # The app has no terminal, so its cards point somewhere else.
 APP_CARDS = {
@@ -211,11 +216,15 @@ class Outside:
     drawn: DrawSlot = field(default_factory=DrawSlot)
     refresh_mic: Callable[[], float | None] = lambda: None
     dictionary: Callable[[], tuple[Dictionary, str | None]] = lambda: (EMPTY, None)
+    media: Media = NO_MEDIA
     clipboard: Clipboard = field(init=False, repr=False, compare=False)  # The only owner of the clipboard.
+    pausing: Pausing = field(init=False, repr=False, compare=False)  # The only owner of the paused media.
 
     def __post_init__(self) -> None:
-        # The dataclass is frozen, so the field is set through object.__setattr__.
+        # The dataclass is frozen, so the fields are set through object.__setattr__.
         object.__setattr__(self, "clipboard", Clipboard(self.desktop, self.now, self.shield))
+        waiting = lambda: self.indicator.notice(*WAITING_FOR_AUDIO, NoticeKind.WAITING)
+        object.__setattr__(self, "pausing", Pausing(self.media, self.now, waiting))
 
 
 @dataclass
@@ -348,6 +357,8 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         # Open the microphone, warm the model up in the background, and note the frontmost app.
         out.drawn.arm(Mark.DOWN)
         out.indicator.show(State.STARTING)
+        if pause_media(entry, out, settings):
+            return
         with out.shield(), watchdog(MIC_OPEN_LIMIT_S, hung(out, "opening the microphone", MIC_OPEN_LIMIT_S)):
             recording = out.open_mic(out.indicator)  # This never leaves a half-open stream.
         out.indicator.microphone(recording.device)
@@ -389,6 +400,7 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         entry.span("text", ended_at, ready)
         # Paste into the app that was frontmost at the key-down, or copy the text.
         paste_text(entry, out, settings, ended_at, ready, tail_end=tail_end, why=why, join=join)
+        out.pausing.resume()  # The paste is posted or the text copied, so the outcome is known.
     except KeyboardInterrupt:
         entry.stopped = True
         entry.fail("stopped by Ctrl-C, the terminal closing or the app quitting")
@@ -400,6 +412,23 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         entry.fail(f"unexpected error: {described(error)}")
     finally:
         finish(entry, recording, closing, settings, out, warming=warming)
+
+
+def pause_media(entry: Entry, out: Outside, settings: Settings) -> bool:
+    """Pause the media before the microphone opens, so that the microphone never records it.
+
+    Return True when the key was let go, or another key pressed, while it waited: the microphone then never opens, and
+    the dictation is ignored like any press that ends before the microphone is live.
+    """
+    out.pausing.begin(settings.pause_media, settings.pause_media_when)
+    if out.pausing.pause_span is None:
+        return False
+    entry.span("pause", *out.pausing.pause_span)
+    event = out.next_key(0.0)
+    if event is None or event.kind is KeyKind.DOWN:
+        return False
+    entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, WAITED_WHY
+    return True
 
 
 def paste_text(
@@ -705,6 +734,7 @@ def finish(
 
     Wait for the warm-up, close the stream, keep the audio, save the entry and log the dictation.
     """
+    out.pausing.resume()  # Every other ending resumes here, before the waits below.
     if warming is not None:
         ensure_warmed(entry, warming, out)
         with suppress(Exception):
@@ -715,6 +745,9 @@ def finish(
                 ensure_closed(entry, recording, closing, out)
                 if entry.is_dictation and entry.flac is None and recording.blocks:
                     encode_audio(entry, recording, out)
+            out.pausing.wait()
+            if out.pausing.resume_span is not None:
+                entry.span("resume", *out.pausing.resume_span)
             if entry.is_dictation:
                 kept = record(entry)
                 if (error := out.save(kept, entry.flac)) is not None:
@@ -801,6 +834,8 @@ def tell(entry: Entry, settings: Settings) -> None:
     if not entry.is_dictation:
         return
     first = entry.timings_ms.get("down_to_first_frame")
+    if first is not None:  # The wait for the media to pause is not the microphone's.
+        first = round(first - entry.timings_ms.get("pause_media", 0.0), SPAN_DIGITS)
     warning_ms = 1000 * settings.mic_start_warning_s
     if first is not None and first > warning_ms:
         log.warning("microphone.slow_start", down_to_first_frame_ms=first, warning_ms=warning_ms)

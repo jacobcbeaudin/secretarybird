@@ -93,7 +93,7 @@ For older dictations, use Copy in History or Paste Recent in the menu bar.
 Each dictation's line in the log has an `outcome` (`pasted`, `copied`, `empty`, `failed` or `ignored`) and a
 `reason`. A tap or a key chord is `ignored`: it shows no card and doesn't appear in History. A hold of 0.3 s or
 longer that you release before the microphone delivers any audio is also `ignored` and isn't in History, but
-it shows a card saying the microphone started too late. A hold shorter than 1 s with nothing heard is `empty`
+it shows a card saying the microphone started too late, or that the media was still pausing. A hold shorter than 1 s with nothing heard is `empty`
 and shows no card.
 
 ## Known limits

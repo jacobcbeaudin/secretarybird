@@ -40,7 +40,7 @@ loads the repository's pixi environment (`SBRepoPath`). A release build loads it
    while dictation is paused, while a first run's recovery key window is showing, or while Secretarybird's
    Settings page is in front.
 2. If `pause_media` is on and another process is heard playing sound, the play/pause key is posted and the pill
-   shows Starting until the sound stops (at most 3 s), then the microphone opens. The wait is shown in the pill
+   shows Starting until the sound stops (at most 3.5 s), then the microphone opens. The wait is shown in the pill
    after 1 s. The microphone opens at once when nothing is playing. The model warm-up starts and the frontmost app
    is recorded.
 3. Recording continues until the key is released, another key is pressed, the stream breaks, the Mac sleeps or
@@ -57,7 +57,7 @@ loads the repository's pixi environment (`SBRepoPath`). A release build loads it
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-states-dark.png">
-  <img src="docs/images/architecture-states.png" alt="Pill states: Rest, then Starting and Recording while the key is held, then Transcribing. From there it returns to Rest when the text is pasted, shows Copied when it is not pasted, or shows Trouble when the dictation failed, the microphone started too late, or a hold of at least 1 s heard nothing. A tap or another key returns to Rest." width="576">
+  <img src="docs/images/architecture-states.png" alt="Pill states: Rest, then Starting and Recording while the key is held, then Transcribing. From there it returns to Rest when the text is pasted, shows Copied when it is not pasted, or shows Trouble when the dictation failed, the microphone started too late, a hold ended while the media was still pausing, or a hold of at least 1 s heard nothing. A tap or another key returns to Rest." width="576">
 </picture>
 
 The pill's states during one dictation. Copied and Trouble go back to Rest on their own.
@@ -136,8 +136,8 @@ Each rule is enforced in the code listed next to it and covered by tests.
 | On quit, the app waits up to 10 s for a dictation in progress and saves it. Every cleanup step has its own time limit. | `Session.should_terminate`, `macos.runloop.quit_later` |
 | After a hang, the app relaunches itself at most 3 times in 10 minutes. | `Session.hang_exit`, `macos.runloop.relaunch` |
 | A dictation made while Secretarybird is in front is copied, never pasted into Secretarybird itself. While Secretarybird's Settings page is in front, the dictation key starts nothing. Nothing is recorded, copied or shown, and only `press.ignored_settings` is logged. Pausing and a first run's recovery window are checked first, and they show their own card. | `paste.why_not_paste`, `loop.ignored` |
-| Pausing media never stops or delays a dictation for more than 3.5 s. Any Core Audio or key error is logged as `media.failed` and the dictation goes on. After the limit the microphone opens anyway (`media.slow`), and a pause that unblocks later presses nothing. After a watchdog hang the app exits without resuming, so the media stays paused. | `pause_media.Pausing.begin`, `pause_media.Pausing._pause` |
-| The media key is posted only when sound from another process is heard through the audio tap, because the key toggles and would start playback. Without Accessibility, without System Audio Recording, or before macOS 14.2, it is never posted (`media.unavailable`, once). | `pause_media.may_pause`, `pause_media.heard`, `macos.media.Output.hear` |
+| Pausing media never stops or delays a dictation for more than 3.5 s. Any Core Audio or key error is logged as `media.failed` and the dictation goes on. After the limit the microphone opens anyway (`media.slow`), and a pause that has not pressed the key by then never does. One that has may still press it again to undo a press that reached another app. After a watchdog hang the app exits without resuming, so the media stays paused. | `pause_media.Pausing.begin`, `pause_media.Pausing._pause` |
+| The media key is posted only when sound from another process is heard through the audio tap, because the key toggles and would start playback. Without Accessibility, without System Audio Recording, or before macOS 14.2, it is never posted (`media.decided` gives the reason, and `media.unavailable` says once that the sound cannot be heard). | `pause_media.Pausing._pause`, `pause_media.heard`, `macos.media.Output.hear` |
 | Sound that goes on after the key means the key reached another app, so it is pressed again and nothing is resumed (`media.wrong_target`). Only the media that this dictation paused is resumed, once. | `pause_media.Pausing._verify`, `pause_media.Pausing.resume` |
 | Turning `pause_media` on in Settings asks for System Audio Recording with the private `TCCAccessRequest`, because a tap never makes macOS prompt. The Permissions page shows its row only while the setting is on. | `macos.grants.request_system_audio`, `ui.permissions.WITH_PAUSE_MEDIA` |
 | librosa, numba and llvmlite are never imported. | `tests/test_imports.py` |

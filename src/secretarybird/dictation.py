@@ -92,6 +92,7 @@ UNEXPECTED = ("Something went wrong", "The terminal says what.")
 NOTHING_HEARD = ("Nothing was heard", "Check the microphone.")
 WAITED_WHY = "the key was let go while the media was pausing, before the microphone opened"
 WAITING_FOR_AUDIO = ("Waiting for audio to stop…", "Recording starts when it is quiet.")
+MEDIA_TOO_LATE = ("The media was still pausing", "Hold the key until the pill shows Recording.")
 MIC_TOO_LATE = ("The microphone started too late", "Hold the key until the pill shows Recording.")
 # The app has no terminal, so its cards point somewhere else.
 APP_CARDS = {
@@ -261,7 +262,7 @@ class Entry:
     posted_ns: int | None = None
     flac: bytes | None = field(default=None, repr=False)  # The audio the model heard.
     not_saved: str = ""  # The name of the store error when saving failed.
-    unheard: bool = False  # The key was held, but the mic produced no audio before the release.
+    unheard: Unheard | None = None  # The key was held, but no audio was recorded before the release, and why.
     stopped: bool = False  # Quit or Ctrl-C interrupted it. It is logged but not counted.
 
     def fail(self, reason: str, notice: tuple[str, str] = UNEXPECTED) -> None:
@@ -276,6 +277,16 @@ class Entry:
         self.spans_ms[name] = [began, ended]
         if name in TIMINGS_OF_SPANS:
             self.timings_ms[TIMINGS_OF_SPANS[name]] = round(ended - began, SPAN_DIGITS)
+
+
+class Unheard(StrEnum):
+    """Why a real hold recorded nothing. Each has its card in TOO_LATE."""
+
+    MIC = "mic"  # The microphone produced no audio before the release.
+    MEDIA = "media"  # The key was let go while the media was still pausing.
+
+
+TOO_LATE = {Unheard.MIC: MIC_TOO_LATE, Unheard.MEDIA: MEDIA_TOO_LATE}
 
 
 class End(StrEnum):
@@ -357,7 +368,7 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         # Open the microphone, warm the model up in the background, and note the frontmost app.
         out.drawn.arm(Mark.DOWN)
         out.indicator.show(State.STARTING)
-        if pause_media(entry, out, settings):
+        if pause_media(entry, down, out, settings):
             return
         with out.shield(), watchdog(MIC_OPEN_LIMIT_S, hung(out, "opening the microphone", MIC_OPEN_LIMIT_S)):
             recording = out.open_mic(out.indicator)  # This never leaves a half-open stream.
@@ -379,7 +390,7 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         if end is End.IGNORED or (end is End.RELEASED and not captured):
             entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, why
             if end is End.RELEASED:  # The hold was real, but the mic was slow to start.
-                entry.unheard, entry.reason = True, "; ".join(note for note in (UNHEARD_WHY, why) if note)
+                entry.unheard, entry.reason = Unheard.MIC, "; ".join(note for note in (UNHEARD_WHY, why) if note)
             return
         # Keep the audio before doing anything else with it.
         audio = None
@@ -414,7 +425,7 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         finish(entry, recording, closing, settings, out, warming=warming)
 
 
-def pause_media(entry: Entry, out: Outside, settings: Settings) -> bool:
+def pause_media(entry: Entry, down: KeyEvent, out: Outside, settings: Settings) -> bool:
     """Pause the media before the microphone opens, so that the microphone never records it.
 
     Return True when the key was let go, or another key pressed, while it waited: the microphone then never opens, and
@@ -428,6 +439,9 @@ def pause_media(entry: Entry, out: Outside, settings: Settings) -> bool:
     if event is None or event.kind is KeyKind.DOWN:
         return False
     entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, WAITED_WHY
+    # A hold, not a tap or a chord, gets a card, like a hold that ends before the microphone's first frame.
+    if event.kind is KeyKind.UP and (event.t - down.t) / NS_PER_S >= SHORTEST_PRESS_S:
+        entry.unheard = Unheard.MEDIA
     return True
 
 
@@ -808,9 +822,9 @@ def report(entry: Entry, out: Outside, settings: Settings) -> None:
     elif entry.outcome == Outcome.FAILED:
         settle(State.TROUBLE)
         indicator.notice(*for_mode(entry.notice, entry.mode), NoticeKind.TROUBLE)
-    elif entry.unheard:
+    elif entry.unheard is not None:
         settle(State.TROUBLE)
-        indicator.notice(*MIC_TOO_LATE, NoticeKind.TROUBLE)
+        indicator.notice(*TOO_LATE[entry.unheard], NoticeKind.TROUBLE)
     elif entry.outcome == Outcome.EMPTY and entry.held_ns / NS_PER_S >= QUIET_EMPTY_S:
         settle(State.TROUBLE)
         indicator.notice(*nothing_heard_card(entry.device, entry.mode), NoticeKind.NOTHING_HEARD)
@@ -822,7 +836,8 @@ def report(entry: Entry, out: Outside, settings: Settings) -> None:
 
 def tell(entry: Entry, settings: Settings) -> None:
     """Log one dictation's outcome and timings. The text never goes in an event."""
-    level = logging.ERROR if entry.outcome == Outcome.FAILED else logging.WARNING if entry.unheard else logging.INFO
+    unheard = entry.unheard is not None
+    level = logging.ERROR if entry.outcome == Outcome.FAILED else logging.WARNING if unheard else logging.INFO
     log.log(
         level,
         "dictation",

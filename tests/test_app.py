@@ -254,6 +254,7 @@ class Rig:
     keychain: FakeKeychain = field(default_factory=lambda: FakeKeychain(items={KEY_ACCOUNT: support.TEST_KEY.hex()}))
     model_present: bool = True
     download_started: bool = False
+    system_audio_reads: int = 0
     downloads: list[tuple[Callable[[int, int], None], Callable[[object], None]]] = field(default_factory=list)
     # Each requested download's progress and end callbacks, for the test to call.
 
@@ -297,13 +298,18 @@ class Rig:
 
         return replace(clipboard.desktop(), own_bundle_id=self.own_bundle_id, clear=clear)
 
+    def read_system_audio(self) -> Read:
+        self.system_audio_reads += 1
+        return self.reads.get(Grant.SYSTEM_AUDIO, Read.UNKNOWN)
+
     def parts(self) -> app.Parts:
         screen = self.screen
         if not (self.folder / "settings.toml").exists():
             (self.folder / "settings.toml").write_text("pill = false\n")
         return app.Parts(
             responsible_app=lambda: "Stand-in",
-            read_grants=lambda: dict(self.reads),
+            read_grants=lambda: {g: r for g, r in self.reads.items() if g is not Grant.SYSTEM_AUDIO},
+            read_system_audio=self.read_system_audio,
             microphone=lambda: self.microphone,
             take_lock=lambda: startup.take_lock(self.folder, Mode.APP),
             open_history=lambda: dbkey.start(self.folder, self.keychain, app=True),
@@ -2147,8 +2153,22 @@ def test_a_missing_system_audio_grant_is_noted_only_while_pausing_media_is_on(ri
     session = rig.start()
     try:
         assert Grant.SYSTEM_AUDIO not in session.off_at_start
+        assert rig.system_audio_reads == 0  # The read loads a private framework, so it is skipped.
     finally:
         stop(session)
+
+
+def test_the_grants_read_at_every_start_leave_system_audio_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[dict[str, object]] = []
+    monkeypatch.setattr(app.permissions, "read_all", lambda _reads, **how: asked.append(how) or {})
+    app.read_grants()
+    assert asked == [{"microphone": True}]  # Reading System Audio Recording loads a private framework.
+
+
+def test_parts_built_without_a_system_audio_read_count_the_grant_as_unknown() -> None:
+    default = app.Parts.__dataclass_fields__["read_system_audio"].default
+    assert callable(default)
+    assert default() is Read.UNKNOWN
 
 
 def test_a_missing_system_audio_grant_is_noted_when_pausing_media_is_on(rig: Rig) -> None:

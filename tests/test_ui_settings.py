@@ -591,7 +591,9 @@ def test_the_pause_media_popups_offer_their_words_and_the_second_is_off_while_th
     ]
 
 
-def test_pause_media_is_written_and_waits_for_a_relaunch_and_its_second_choice_needs_the_first(tmp_path: Path) -> None:
+def test_pause_media_is_written_without_waiting_for_a_relaunch_and_its_second_choice_needs_the_first(
+    tmp_path: Path,
+) -> None:
     s = shown(tmp_path)
     assert not s.model.enabled("pause_media_when")
     s.model.set_setting("pause_media_when", "always")  # Refused: the page keeps it off while pausing is off.
@@ -604,10 +606,7 @@ def test_pause_media_is_written_and_waits_for_a_relaunch_and_its_second_choice_n
     s.settle()
     loaded = settings.parse(s.text())
     assert (loaded.pause_media, loaded.pause_media_when) == ("pause", "always")
-    assert s.model.pending() == ["pause_media", "pause_media_when"]
-    assert ui_settings.pending_line(s.model.pending()) == (
-        "Pausing media and where media is paused apply after a relaunch."
-    )
+    assert s.model.pending() == []  # The next dictation uses them.
     with pytest.raises(ValueError, match="pause_media"):
         s.model.set_setting("pause_media", "loud")
 
@@ -623,7 +622,6 @@ def test_the_pending_line_names_each_setting_once() -> None:
     assert ui_settings.pending_line(["dictation_key", "pill", "precision"]) == (
         "The dictation key, the pill and the precision apply after a relaunch (it reloads the model)."
     )
-    assert ui_settings.pending_line(["pill", "pause_media"]) == "The pill and pausing media apply after a relaunch."
 
 
 def test_with_the_real_writer_a_change_is_written_off_the_main_thread_and_answers_on_it(tmp_path: Path) -> None:
@@ -718,7 +716,7 @@ def test_the_page_shows_both_pause_media_popups_and_the_second_is_disabled_while
         s.settle()
         assert second.isEnabled()
         assert str(first.titleOfSelectedItem()) == "Pause"
-        assert page.lines["pause_media_pending"].stringValue() == ui_settings.AFTER_RELAUNCH
+        assert page.lines["pause_media_pending"].stringValue() == ""  # The next dictation uses it.
         second.selectItemAtIndex_(1)
         page.target.pauseWhenChosen_(second)
         s.settle()
@@ -989,6 +987,21 @@ def test_turning_pausing_on_asks_for_system_audio_recording_once_it_is_saved_and
     s.model.set_setting("pause_media", "pause")
     s.settle()
     assert s.asked == ["system audio", "system audio"]
+
+
+def test_turning_pause_media_on_or_off_reports_the_change_once_it_is_saved(tmp_path: Path) -> None:
+    s = shown(tmp_path)
+    saved: list[str] = []
+    report = lambda: saved.append(s.model.parts.settings.live.get().pause_media)
+    object.__setattr__(s.model.parts, "pause_media_changed", report)
+    s.model.set_setting("pause_media", "pause")
+    assert saved == []
+    s.settle()
+    s.model.set_setting("pause_media", "off")
+    s.settle()
+    s.model.set_setting("pill", False)
+    s.settle()
+    assert saved == ["pause", "off"]
 
 
 def test_a_request_for_system_audio_recording_that_raises_is_logged_and_the_setting_stays(tmp_path: Path) -> None:

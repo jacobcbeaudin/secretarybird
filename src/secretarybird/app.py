@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from secretarybird.indicator import Indicator
+    from secretarybird.pause_media import PauseMedia, PauseWhen
     from secretarybird.stamp import Stamp
     from secretarybird.ui.permissions import Read
 
@@ -984,7 +985,13 @@ def real_begin(
     pill, close_indicator = startup.make_indicator(settings, accessory=False)
     indicator = with_cues(pill, session.parts.settings.live, player)
     out = startup.outside(model, keys, session.interrupts, indicator, microphone=microphone)
-    out = replace(out, dictionary=dictionary.Current().read)
+    live = session.parts.settings.live
+
+    def pause_choice() -> tuple[PauseMedia, PauseWhen]:
+        saved = live.get()  # Read once, so that both come from the same save.
+        return saved.pause_media, saved.pause_media_when
+
+    out = replace(out, dictionary=dictionary.Current().read, pause_choice=pause_choice)
 
     def close() -> None:
         tap.stop()
@@ -1144,6 +1151,7 @@ def main_window(session: Session, files: Files) -> shell.Shell:
             microphone_name=lambda: session.microphone_name,
             name_microphone=session.name_microphone,
             ask_system_audio=grants.request_system_audio,
+            pause_media_changed=lambda: session.window.remake(PERMISSIONS.name),  # Its System Audio Recording row.
         )
         return settings_page.page_factory(parts)(made)
 
@@ -1155,7 +1163,7 @@ def main_window(session: Session, files: Files) -> shell.Shell:
             app_path=session.parts.app_path,
             bundle_id=session.parts.bundle_id,
             key=name_of(session.parts.settings.launched.dictation_key).symbol,
-            system_audio=session.parts.settings.launched.pause_media != "off",
+            system_audio=session.parts.settings.live.get().pause_media != "off",
         )(made)
 
     factories = {HOME.name: numbers, HISTORY.name: dictations, DICTIONARY.name: terms, SETTINGS.name: preferences}

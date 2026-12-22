@@ -19,7 +19,7 @@ The setup screens take you through these steps in order.
 | Microphone | Recording while the key is held, plus a moment after release. |
 | Input Monitoring | Detecting when the key goes down and up. It only listens. It takes effect after a relaunch. |
 | Accessibility | Sending ⌘V to paste. Without it, the text is copied instead. |
-| System Audio Recording | Only with `pause_media` on: measuring whether something is playing. It takes effect after a relaunch. |
+| System Audio Recording | Only with `pause_media` on: measuring whether something is playing. The grant takes effect after a relaunch. |
 
 The app only asks for a permission when you click a button on a setup screen or the Permissions page, or, for System Audio Recording, when you turn on Pause media in Settings. The Permissions page shows the System Audio Recording row only while `pause_media` is on.
 
@@ -51,8 +51,8 @@ in Applications with the new one. Your history and the model stay.
 ## Pause media
 
 With `pause_media` set to `"pause"` (Pause in Settings), pressing the dictation key pauses the music or video that
-is playing, and it resumes after the text is pasted or copied. It is off by default, and the setting applies after a
-relaunch.
+is playing, and it resumes after the text is pasted or copied. It is off by default. A change to the setting
+applies to the next dictation.
 
 - It posts the Play/Pause media key, so Accessibility must be on.
 - It pauses only what is audible: a paused browser tab, or a short alert, is left alone. It needs the System Audio

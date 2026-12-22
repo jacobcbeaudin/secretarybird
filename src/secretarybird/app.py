@@ -157,6 +157,7 @@ class Parts:
     desktop: paste.Desktop
     settings: SettingsFile
     exit_now: Callable[[int], object] = os._exit
+    read_system_audio: Callable[[], Read] = lambda: permissions.Read.UNKNOWN  # Read only while pausing media is on.
     folder: Path = store.DATA_FOLDER
     state_file: Path = state.DEFAULT_FILE
     recovery_window: Callable[[recovery.RecoveryModel, Callable[[], None]], Any] = lambda _model, _closed: None
@@ -289,6 +290,8 @@ class Session:
         self.app_name = self.parts.responsible_app()
         self.reads = reads = self.parts.read_grants()
         self.parts.settings.load()
+        if self.parts.settings.launched.pause_media != "off":
+            reads[Grant.SYSTEM_AUDIO] = self.parts.read_system_audio()
         if self.interrupts.stopping.is_set():
             return
         self.lock = self.parts.take_lock()
@@ -1205,7 +1208,12 @@ def read_grants() -> dict[Grant, Read]:
 
     Never call it on the main thread, because the microphone read starts a process.
     """
-    return permissions.read_all(permissions.Reads(), microphone=True, system_audio=True)
+    return permissions.read_all(permissions.Reads(), microphone=True)
+
+
+def read_system_audio() -> Read:
+    """Read System Audio Recording without asking. The read loads the private TCC framework."""
+    return permissions.from_system_audio(grants.system_audio_access())
 
 
 def open_history() -> Started:
@@ -1280,6 +1288,7 @@ def main(settings_file: Path) -> int:
     parts = Parts(
         responsible_app=grants.responsible_app,
         read_grants=read_grants,
+        read_system_audio=read_system_audio,
         microphone=grants.microphone_granted,
         take_lock=lambda: startup.take_lock(store.DATA_FOLDER, Mode.APP),
         open_history=open_history,

@@ -7,6 +7,7 @@ import math
 import threading
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, get_args
 
 from secretarybird.logs import log
@@ -135,6 +136,23 @@ class Laps:
         return round((now - last) / 1e6, 1)
 
 
+class Stage(StrEnum):
+    """Where one key-down's pause stands. The key is pressed only on the two moves named here."""
+
+    LISTENING = "listening"  # The helper is deciding whether anything plays. It may press the key: then PAUSED.
+    PAUSED = "paused"  # This key-down pressed the key, so one more press is owed: an undo or the resume. Then ENDED.
+    ENDED = "ended"  # Nothing more is pressed. It never pressed, gave up before pressing, was undone or was resumed.
+
+
+@dataclass
+class Attempt:
+    """One key-down's pause. The helper threads keep their own, so a late one cannot touch a newer key-down's."""
+
+    stage: Stage = Stage.ENDED
+    pause_span: tuple[int, int] | None = None
+    resume_span: tuple[int, int] | None = None
+
+
 class Pausing:
     """Pause the media at a key-down and resume what was paused once the dictation's outcome is known.
 
@@ -150,22 +168,35 @@ class Pausing:
         waiting: Callable[[], object] = lambda: None,
     ) -> None:
         self._media, self._now, self._waiting = media, now, waiting  # `waiting`: tell the user
-        self._state = threading.Lock()  # Held to decide whether a pause is still wanted, and to press the key.
-        self._epoch = 0  # Each `begin` and each `resume` starts a new one, which makes an older pause helper stale.
-        self._paused = False  # True while this dictation has paused the media and not yet resumed it.
+        self._state = threading.Lock()  # Held for every change of an attempt's stage, and to press the key with it.
+        self._attempt = Attempt()  # The latest key-down's.
         self._unavailable_said = False
-        self._pausing: threading.Thread | None = None
         self._resuming: threading.Thread | None = None
-        self.pause_span: tuple[int, int] | None = None
-        self.resume_span: tuple[int, int] | None = None
+
+    @property
+    def pause_span(self) -> tuple[int, int] | None:
+        return self._attempt.pause_span
+
+    @property
+    def resume_span(self) -> tuple[int, int] | None:
+        return self._attempt.resume_span
+
+    def _move(self, attempt: Attempt, at: Stage, to: Stage, *, press: bool = False) -> bool:
+        """Move `attempt` from `at` to `to`, pressing the key with the move if asked. Return False if it is not `at`."""
+        with self._state:
+            if attempt.stage is not at:
+                return False
+            if press:
+                self._media.play_pause()
+            attempt.stage = to
+            return True
 
     def begin(self, mode: PauseMedia, when: PauseWhen) -> None:
         """Pause the media if it is playing. Return once it is silent or the limit has passed."""
+        attempt = Attempt(Stage.ENDED if mode == "off" else Stage.LISTENING)
         with self._state:
-            self._epoch += 1
-            epoch = self._epoch
-        self._paused = False
-        self.pause_span = self.resume_span = None
+            self._attempt.stage = Stage.ENDED  # A helper of an older key-down presses nothing from here on.
+            self._attempt = attempt
         if mode == "off":
             return
         started = self._now()
@@ -173,11 +204,10 @@ class Pausing:
             silent = threading.Event()
             thread = threading.Thread(
                 target=contextvars.copy_context().run,
-                args=(self._pause, when, epoch, silent),
+                args=(self._pause, when, attempt, silent),
                 name=PAUSE_THREAD,
                 daemon=True,
             )
-            self._pausing = thread
             thread.start()
             heard = silent.wait(WAITING_NOTICE_S)
             if not heard:
@@ -187,21 +217,20 @@ class Pausing:
             log.warning("media.failed", what="pause", error_type=type(error).__name__)
             return
         if not heard:
+            self._move(attempt, Stage.LISTENING, Stage.ENDED)  # A helper that has not pressed yet never will.
             log.warning("media.slow", what="pause", limit_s=PAUSE_LIMIT_S)
-        self.pause_span = (started, self._now())
+        attempt.pause_span = (started, self._now())
 
     def resume(self) -> None:
         """Resume what `begin` paused, if anything, and return at once. Calling it again does nothing."""
-        if self._pausing is not None:
-            self._pausing.join(PAUSE_LIMIT_S)
-        with self._state:  # A pause helper that is still blocked finds its epoch gone and presses nothing.
-            paused, self._paused = self._paused, False
-            self._epoch += 1
-        if not paused:
+        attempt = self._attempt
+        with self._state:  # A pause helper that is still listening finds its attempt ended and presses nothing.
+            owed, attempt.stage = attempt.stage is Stage.PAUSED, Stage.ENDED
+        if not owed:
             return
         try:
             thread = threading.Thread(
-                target=contextvars.copy_context().run, args=(self._resume,), name=RESUME_THREAD, daemon=True
+                target=contextvars.copy_context().run, args=(self._resume, attempt), name=RESUME_THREAD, daemon=True
             )
             self._resuming = thread
             thread.start()
@@ -217,7 +246,7 @@ class Pausing:
         if thread.is_alive():
             log.warning("media.slow", what="resume", limit_s=RESUME_LIMIT_S)
 
-    def _pause(self, when: PauseWhen, epoch: int, silent: threading.Event) -> None:
+    def _pause(self, when: PauseWhen, attempt: Attempt, silent: threading.Event) -> None:
         laps = Laps(self._now)
         decision = Decision()
         try:
@@ -239,7 +268,7 @@ class Pausing:
                     decision.outcome = found if decision.bundles or found == "blip" else "nothing_outputting"
                     return
                 decision.steps_ms["check"] = laps.lap()
-                self._press_and_verify(epoch, silent, measure, laps, decision)
+                self._press_and_verify(attempt, silent, measure, laps, decision)
         except Exception as error:
             log.warning("media.failed", what="pause", error_type=type(error).__name__)
         finally:
@@ -256,30 +285,25 @@ class Pausing:
 
     def _press_and_verify(
         self,
-        epoch: int,
+        attempt: Attempt,
         silent: threading.Event,
         listen: Listen,
         laps: Laps,
         decision: Decision,
     ) -> None:
         before = decision.bundles
-        with self._state:
-            if epoch != self._epoch:  # The dictation moved on while this helper was blocked.
-                decision.outcome = "cancelled"
-                return
-            self._media.play_pause()
-            self._paused = True
+        if not self._move(attempt, Stage.LISTENING, Stage.PAUSED, press=True):
+            decision.outcome = "cancelled"  # The dictation moved on while this helper was blocked.
+            return
         decision.steps_ms["key"] = laps.lap()
         decision.key_pressed()
         verdict = self._verify(listen, before, silent.set, self._now() + round(VERIFY_S * NS_PER_S))
         silent.set()  # Whatever the verdict, the microphone can open now.
         decision.capped = verdict in {"continues", "falling"}
         decision.steps_ms["settle"] = laps.lap()
-        if verdict in {"wrong_target", "continues"}:
-            self._undo(before, epoch)
-            decision.outcome = "wrong_target"
-        else:
-            decision.outcome = "paused"
+        # If the dictation ended during the check, the sound heard since is the resumed media, not another app.
+        undone = verdict in {"wrong_target", "continues"} and self._undo(before, attempt)
+        decision.outcome = "wrong_target" if undone else "paused"
 
     def _players(self) -> frozenset[str]:
         try:
@@ -293,7 +317,7 @@ class Pausing:
             self._unavailable_said = True
             log.warning("media.unavailable")
 
-    def _resume(self) -> None:
+    def _resume(self, attempt: Attempt) -> None:
         began = self._now()
         try:
             self._media.play_pause()
@@ -301,7 +325,7 @@ class Pausing:
         except Exception as error:
             log.warning("media.failed", what="resume", error_type=type(error).__name__)
         finally:
-            self.resume_span = (began, self._now())
+            attempt.resume_span = (began, self._now())
 
     def _verify(
         self, listen: Listen, before: frozenset[str], open_microphone: Callable[[], object], deadline: int
@@ -337,11 +361,13 @@ class Pausing:
             return None
         return "falling" if latest <= loudest - FALLING_DB else "continues"
 
-    def _undo(self, before: frozenset[str], epoch: int) -> None:
-        """Press the key again, because the sound goes on: the first press reached some other app, or none."""
+    def _undo(self, before: frozenset[str], attempt: Attempt) -> bool:
+        """Press the key again, because the sound goes on: the first press reached some other app, or none.
+
+        Return False, and press nothing, if the dictation has ended meanwhile: the resume has made that press.
+        """
         after = self._players()
-        with self._state:
-            if epoch == self._epoch:  # Otherwise the resume has taken over this key.
-                self._media.play_pause()
-                self._paused = False
+        if not self._move(attempt, Stage.PAUSED, Stage.ENDED, press=True):
+            return False
         log.warning("media.wrong_target", bundles=",".join(sorted(after - before or after)))
+        return True

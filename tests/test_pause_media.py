@@ -116,7 +116,9 @@ def test_the_pill_shows_starting_while_the_media_pauses() -> None:
     assert r.events.index("pill starting") < r.events.index("key") < r.events.index("mic")
 
 
-def test_a_resume_that_comes_while_the_pause_is_still_settling_waits_for_it_and_presses_once_each() -> None:
+def test_a_resume_that_comes_while_the_pause_is_still_settling_takes_over_the_key_and_presses_once(
+    said: Callable[[], list[str]],
+) -> None:
     release, reached = threading.Event(), threading.Event()
     events: list[str] = []
     fake = FakeMedia(events=events)
@@ -132,10 +134,14 @@ def test_a_resume_that_comes_while_the_pause_is_still_settling_waits_for_it_and_
     assert reached.wait(2.0)
     assert fake.presses == 1
     threading.Timer(0.05, release.set).start()
-    pausing.resume()  # Joins the helper, and only then resumes.
+    pausing.resume()  # Does not wait for the helper, whose check then hears the resumed media.
     pausing.wait()
+    for thread in threading.enumerate():
+        if thread.name == pause_media.PAUSE_THREAD:
+            thread.join(2.0)
     assert fake.presses == 2
     assert fake.playing
+    assert not [line for line in said() if "another app" in line]
 
 
 def test_a_tap_that_ends_before_the_helper_has_pressed_the_key_resumes_once_after_it() -> None:
@@ -279,7 +285,26 @@ def test_a_key_let_go_while_the_media_is_pausing_never_opens_the_microphone_and_
     entry = r.once(0.1)
     assert entry.outcome == dictation.End.IGNORED
     assert "mic" not in r.events
-    assert not entry.unheard
+    assert entry.unheard is None
+    assert (r.fake.presses, r.fake.playing) == (2, True)
+
+
+def test_a_hold_let_go_while_the_media_is_pausing_says_why_nothing_was_pasted() -> None:
+    cards: list[tuple[str, str]] = []
+
+    class Cards(Shown):
+        @override
+        def notice(self, title: str, detail: str, kind: object = None) -> None:
+            cards.append((title, detail))
+
+    r = rig(lag=20)  # The sound takes 0.8 s to stop, and the key goes up after 0.5 s.
+    r.out = replace(r.out, indicator=Cards(r.events))
+    entry = r.once(0.5)
+    dictation.report(entry, r.out, r.settings)
+    assert entry.outcome == dictation.End.IGNORED
+    assert "mic" not in r.events
+    assert entry.unheard is dictation.Unheard.MEDIA
+    assert cards == [dictation.MEDIA_TOO_LATE]
     assert (r.fake.presses, r.fake.playing) == (2, True)
 
 
@@ -325,7 +350,7 @@ def test_an_app_that_is_audible_for_one_window_only_after_the_key_is_not_undone(
     assert r.fake.presses == 2  # The key and the resume: no undo.
 
 
-def test_a_resume_that_comes_while_the_sound_is_still_being_checked_waits_for_the_verdict() -> None:
+def test_a_resume_that_comes_while_the_sound_is_still_being_checked_presses_once_each() -> None:
     r = rig(script=[*CHROME_DECAY])
     r.once(0.1)  # A tap: it ends while the helper is still listening.
     assert r.fake.presses == 2
@@ -494,6 +519,65 @@ def test_a_pause_helper_that_unblocks_after_the_dictation_gave_up_on_it_presses_
     pausing.wait()
     assert fake.presses == 0
     assert fake.playing
+
+
+def test_a_pause_helper_that_unblocks_while_the_dictation_is_still_recording_presses_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pause_media, "PAUSE_LIMIT_S", 0.05)
+    release = threading.Event()
+    fake = FakeMedia()
+    media = replace(fake.media(), hear=listening(lambda _seconds: [0.1] * 4 if release.wait(5.0) else []))
+    pausing = Pausing(media, lambda: 0)
+    pausing.begin("pause", "speakers")  # Returns after the limit, and the microphone opens.
+    release.set()  # The helper unblocks and hears sound before the dictation ends.
+    for thread in threading.enumerate():
+        if thread.name == pause_media.PAUSE_THREAD:
+            thread.join(2.0)
+    assert fake.presses == 0
+    pausing.resume()
+    pausing.wait()
+    assert fake.presses == 0
+    assert fake.playing
+
+
+def test_a_press_that_reached_another_app_is_still_undone_after_the_dictation_stopped_waiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pause_media, "PAUSE_LIMIT_S", 0.05)
+    release = threading.Event()
+    fake = FakeMedia(wrong="com.spotify.client")  # The key starts another app, which goes on playing.
+
+    def listen(seconds: float) -> list[float]:
+        if fake.pressed:
+            release.wait(5.0)  # The check after the key outlasts the limit.
+        return fake.listen(seconds)
+
+    pausing = Pausing(replace(fake.media(), hear=listening(listen)), lambda: 0)
+    pausing.begin("pause", "speakers")  # Returns after the limit with the key already pressed.
+    assert (fake.presses, fake.other) == (1, True)
+    release.set()
+    for thread in threading.enumerate():
+        if thread.name == pause_media.PAUSE_THREAD:
+            thread.join(2.0)
+    assert (fake.presses, fake.other) == (2, False)  # Undone during the recording, not left playing.
+    pausing.resume()
+    pausing.wait()
+    assert fake.presses == 2
+
+
+def test_resume_does_not_wait_for_a_pause_helper_that_is_still_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pause_media, "PAUSE_LIMIT_S", 0.05)
+    release = threading.Event()
+    fake = FakeMedia()
+    media = replace(fake.media(), hear=listening(lambda _seconds: [0.1] * 4 if release.wait(5.0) else []))
+    pausing = Pausing(media, lambda: 0)
+    pausing.begin("pause", "speakers")
+    monkeypatch.setattr(pause_media, "PAUSE_LIMIT_S", 3.5)
+    started = time.monotonic()
+    pausing.resume()
+    assert time.monotonic() - started < 1.0
+    release.set()
 
 
 def test_a_pause_helper_that_unblocks_after_a_new_dictation_began_presses_nothing(

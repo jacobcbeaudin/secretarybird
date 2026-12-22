@@ -26,7 +26,7 @@ from secretarybird.keys import KeyEvent, KeyKind
 from secretarybird.logs import WRITER, log, scrub
 from secretarybird.microphone import NS_PER_S, Levels, MicrophoneError, Recording, levels
 from secretarybird.paste import App, Clipboard, Desktop, Outcome, for_the_clipboard
-from secretarybird.pause_media import NO_MEDIA, Media, Pausing
+from secretarybird.pause_media import NO_MEDIA, Media, PauseMedia, PauseWhen, Pausing
 from secretarybird.saving import SAMPLE_RATE, flac_in_memory, to_16k
 from secretarybird.stamp import Mode
 
@@ -218,6 +218,8 @@ class Outside:
     refresh_mic: Callable[[], float | None] = lambda: None
     dictionary: Callable[[], tuple[Dictionary, str | None]] = lambda: (EMPTY, None)
     media: Media = NO_MEDIA
+    # The saved pause settings, read at each key-down. Without it the settings this run started with are used.
+    pause_choice: Callable[[], tuple[PauseMedia, PauseWhen]] | None = None
     clipboard: Clipboard = field(init=False, repr=False, compare=False)  # The only owner of the clipboard.
     pausing: Pausing = field(init=False, repr=False, compare=False)  # The only owner of the paused media.
 
@@ -431,7 +433,8 @@ def pause_media(entry: Entry, down: KeyEvent, out: Outside, settings: Settings) 
     Return True when the key was let go, or another key pressed, while it waited: the microphone then never opens, and
     the dictation is ignored like any press that ends before the microphone is live.
     """
-    out.pausing.begin(settings.pause_media, settings.pause_media_when)
+    mode, when = out.pause_choice() if out.pause_choice else (settings.pause_media, settings.pause_media_when)
+    out.pausing.begin(mode, when)
     if out.pausing.pause_span is None:
         return False
     entry.span("pause", *out.pausing.pause_span)

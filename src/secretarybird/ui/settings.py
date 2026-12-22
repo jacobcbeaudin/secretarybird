@@ -142,10 +142,10 @@ AFTER_START = {
     "max_recording_s": "the longest recording",
     "mic_start_warning_s": "the slow-microphone warning",
     "pill": "the pill",
-    "pause_media": "pausing media",
-    "pause_media_when": "where media is paused",
     "restore_delay_s": "the clipboard restore delay",
 }
+
+PAUSE_SETTINGS = ("pause_media", "pause_media_when")  # Written like the settings above, but read at each key-down.
 
 
 def precision_title(precision: Precision) -> str:
@@ -416,13 +416,14 @@ class SettingsModel:
     def set_setting(self, name: str, value: object) -> None:
         """Write a settings.toml value from an Advanced control."""
         stepper = next((s for s in STEPPERS if s.name == name), None)
-        if name not in SETTINGS_EDITED or name == "dictation_key" or (name not in AFTER_START and stepper is None):
+        written = (*AFTER_START, *PAUSE_SETTINGS)  # Through the settings file, not as an app toggle.
+        if name not in SETTINGS_EDITED or name == "dictation_key" or (name not in written and stepper is None):
             raise ValueError(f"the page does not edit {name}")
         if not self.enabled(name):
             return
         if stepper is not None and isinstance(value, int | float):
             value = round(min(max(float(value), stepper.minimum), stepper.file_max), stepper.decimals)
-        if name not in AFTER_START:
+        if name not in written:
             self._write_app(name, {name: value}, value)
             return
         if name == "precision" and value not in PRECISIONS:

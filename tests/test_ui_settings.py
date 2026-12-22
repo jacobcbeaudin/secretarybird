@@ -591,7 +591,9 @@ def test_the_pause_media_popups_offer_their_words_and_the_second_is_off_while_th
     ]
 
 
-def test_pause_media_is_written_and_waits_for_a_relaunch_and_its_second_choice_needs_the_first(tmp_path: Path) -> None:
+def test_pause_media_is_written_without_waiting_for_a_relaunch_and_its_second_choice_needs_the_first(
+    tmp_path: Path,
+) -> None:
     s = shown(tmp_path)
     assert not s.model.enabled("pause_media_when")
     s.model.set_setting("pause_media_when", "always")  # Refused: the page keeps it off while pausing is off.
@@ -604,12 +606,7 @@ def test_pause_media_is_written_and_waits_for_a_relaunch_and_its_second_choice_n
     s.settle()
     loaded = settings.parse(s.text())
     assert (loaded.pause_media, loaded.pause_media_when) == ("pause", "always")
-    assert s.model.pending() == ["pause_media", "pause_media_when"]
-    assert ui_settings.pending_line(s.model.pending()) == (
-        "Pausing media and where media is paused apply after a relaunch."
-    )
-    with pytest.raises(ValueError, match="pause_media"):
-        s.model.set_setting("pause_media", "loud")
+    assert s.model.pending() == []  # The next dictation uses them.
 
 
 def test_every_name_the_page_edits_is_a_field_of_its_file() -> None:
@@ -623,7 +620,6 @@ def test_the_pending_line_names_each_setting_once() -> None:
     assert ui_settings.pending_line(["dictation_key", "pill", "precision"]) == (
         "The dictation key, the pill and the precision apply after a relaunch (it reloads the model)."
     )
-    assert ui_settings.pending_line(["pill", "pause_media"]) == "The pill and pausing media apply after a relaunch."
 
 
 def test_with_the_real_writer_a_change_is_written_off_the_main_thread_and_answers_on_it(tmp_path: Path) -> None:
@@ -718,7 +714,7 @@ def test_the_page_shows_both_pause_media_popups_and_the_second_is_disabled_while
         s.settle()
         assert second.isEnabled()
         assert str(first.titleOfSelectedItem()) == "Pause"
-        assert page.lines["pause_media_pending"].stringValue() == ui_settings.AFTER_RELAUNCH
+        assert page.lines["pause_media_pending"].stringValue() == ""  # The next dictation uses it.
         second.selectItemAtIndex_(1)
         page.target.pauseWhenChosen_(second)
         s.settle()

@@ -984,7 +984,9 @@ def real_begin(
     pill, close_indicator = startup.make_indicator(settings, accessory=False)
     indicator = with_cues(pill, session.parts.settings.live, player)
     out = startup.outside(model, keys, session.interrupts, indicator, microphone=microphone)
-    out = replace(out, dictionary=dictionary.Current().read)
+    live = session.parts.settings.live
+    paused = lambda: (live.get().pause_media, live.get().pause_media_when)
+    out = replace(out, dictionary=dictionary.Current().read, pause_choice=paused)
 
     def close() -> None:
         tap.stop()
@@ -1143,9 +1145,13 @@ def main_window(session: Session, files: Files) -> shell.Shell:
             unavailable=files.unavailable,
             microphone_name=lambda: session.microphone_name,
             name_microphone=session.name_microphone,
-            ask_system_audio=grants.request_system_audio,
+            ask_system_audio=ask_system_audio,
         )
         return settings_page.page_factory(parts)(made)
+
+    def ask_system_audio() -> None:
+        session.window.remake(PERMISSIONS.name)  # Its System Audio Recording row shows from now on.
+        grants.request_system_audio()
 
     def grant_page(made: shell.Shell) -> shell.Page:
         return permissions.page_factory(
@@ -1155,7 +1161,7 @@ def main_window(session: Session, files: Files) -> shell.Shell:
             app_path=session.parts.app_path,
             bundle_id=session.parts.bundle_id,
             key=name_of(session.parts.settings.launched.dictation_key).symbol,
-            system_audio=session.parts.settings.launched.pause_media != "off",
+            system_audio=session.parts.settings.live.get().pause_media != "off",
         )(made)
 
     factories = {HOME.name: numbers, HISTORY.name: dictations, DICTIONARY.name: terms, SETTINGS.name: preferences}

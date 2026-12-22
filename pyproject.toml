@@ -1,6 +1,6 @@
 [project]
 name = "secretarybird"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local dictation for one Mac: hold a key, speak, release, and the text is pasted."
 readme = "README.md"
 license = "Apache-2.0"

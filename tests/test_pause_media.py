@@ -110,6 +110,18 @@ def test_the_media_is_paused_before_the_microphone_opens_and_resumed_after_the_p
     assert r.fake.playing  # Paused once and resumed once: playing again.
 
 
+def test_a_pause_setting_saved_between_two_dictations_applies_to_the_next_one() -> None:
+    r = rig(settings=Settings())  # Off when the run started.
+    choice: list[tuple[str, str]] = [("off", "speakers")]
+    r.out = replace(r.out, pause_choice=lambda: choice[0])
+    r.once()
+    assert r.fake.presses == 0
+    choice[0] = ("pause", "speakers")  # Saved in Settings, with no relaunch.
+    r.once()
+    assert r.fake.presses == 2
+    assert r.fake.playing
+
+
 def test_the_pill_shows_starting_while_the_media_pauses() -> None:
     r = rig()
     r.once()

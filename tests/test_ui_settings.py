@@ -607,6 +607,8 @@ def test_pause_media_is_written_without_waiting_for_a_relaunch_and_its_second_ch
     loaded = settings.parse(s.text())
     assert (loaded.pause_media, loaded.pause_media_when) == ("pause", "always")
     assert s.model.pending() == []  # The next dictation uses them.
+    with pytest.raises(ValueError, match="pause_media"):
+        s.model.set_setting("pause_media", "loud")
 
 
 def test_every_name_the_page_edits_is_a_field_of_its_file() -> None:
@@ -985,6 +987,21 @@ def test_turning_pausing_on_asks_for_system_audio_recording_once_it_is_saved_and
     s.model.set_setting("pause_media", "pause")
     s.settle()
     assert s.asked == ["system audio", "system audio"]
+
+
+def test_turning_pause_media_on_or_off_reports_the_change_once_it_is_saved(tmp_path: Path) -> None:
+    s = shown(tmp_path)
+    saved: list[str] = []
+    report = lambda: saved.append(s.model.parts.settings.live.get().pause_media)
+    object.__setattr__(s.model.parts, "pause_media_changed", report)
+    s.model.set_setting("pause_media", "pause")
+    assert saved == []
+    s.settle()
+    s.model.set_setting("pause_media", "off")
+    s.settle()
+    s.model.set_setting("pill", False)
+    s.settle()
+    assert saved == ["pause", "off"]
 
 
 def test_a_request_for_system_audio_recording_that_raises_is_logged_and_the_setting_stays(tmp_path: Path) -> None:

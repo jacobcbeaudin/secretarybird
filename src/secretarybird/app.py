@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from secretarybird.indicator import Indicator
+    from secretarybird.pause_media import PauseMedia, PauseWhen
     from secretarybird.stamp import Stamp
     from secretarybird.ui.permissions import Read
 
@@ -985,8 +986,12 @@ def real_begin(
     indicator = with_cues(pill, session.parts.settings.live, player)
     out = startup.outside(model, keys, session.interrupts, indicator, microphone=microphone)
     live = session.parts.settings.live
-    paused = lambda: (live.get().pause_media, live.get().pause_media_when)
-    out = replace(out, dictionary=dictionary.Current().read, pause_choice=paused)
+
+    def pause_choice() -> tuple[PauseMedia, PauseWhen]:
+        saved = live.get()  # Read once, so that both come from the same save.
+        return saved.pause_media, saved.pause_media_when
+
+    out = replace(out, dictionary=dictionary.Current().read, pause_choice=pause_choice)
 
     def close() -> None:
         tap.stop()
@@ -1145,13 +1150,10 @@ def main_window(session: Session, files: Files) -> shell.Shell:
             unavailable=files.unavailable,
             microphone_name=lambda: session.microphone_name,
             name_microphone=session.name_microphone,
-            ask_system_audio=ask_system_audio,
+            ask_system_audio=grants.request_system_audio,
+            pause_media_changed=lambda: session.window.remake(PERMISSIONS.name),  # Its System Audio Recording row.
         )
         return settings_page.page_factory(parts)(made)
-
-    def ask_system_audio() -> None:
-        session.window.remake(PERMISSIONS.name)  # Its System Audio Recording row shows from now on.
-        grants.request_system_audio()
 
     def grant_page(made: shell.Shell) -> shell.Page:
         return permissions.page_factory(

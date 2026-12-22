@@ -226,6 +226,7 @@ class Parts:
     microphone_name: Callable[[], str] = str  # Returns the chosen input's name, kept in state.json.
     name_microphone: Callable[[str], None] = lambda _name: None
     ask_system_audio: Callable[[], object] = lambda: None  # Asks for System Audio Recording, which pausing media needs.
+    pause_media_changed: Callable[[], object] = lambda: None  # Runs after each saved change, before the ask.
 
 
 @dataclass(frozen=True)
@@ -522,6 +523,8 @@ class SettingsModel:
             log.info("ui.settings_changed", setting=name, value=_loggable(logged))
             if name == "sounds" and logged is True:
                 self._play_start()
+            if name == "pause_media":
+                self.parts.pause_media_changed()
             if name == "pause_media" and before == "off" and logged != "off":
                 self._ask_system_audio()
         else:

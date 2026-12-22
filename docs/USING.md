@@ -51,8 +51,8 @@ in Applications with the new one. Your history and the model stay.
 ## Pause media
 
 With `pause_media` set to `"pause"` (Pause in Settings), pressing the dictation key pauses the music or video that
-is playing, and it resumes after the text is pasted or copied. It is off by default, and the setting applies after a
-relaunch.
+is playing, and it resumes after the text is pasted or copied. It is off by default. A change to the setting
+applies to the next dictation.
 
 - It posts the Play/Pause media key, so Accessibility must be on.
 - It pauses only what is audible: a paused browser tab, or a short alert, is left alone. It needs the System Audio

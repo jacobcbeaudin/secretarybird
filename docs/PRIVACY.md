@@ -35,6 +35,9 @@ The only network request is the speech model download, which happens when you cl
   history. A set-aside history opens again only with its own recovery key.
 - Dictated text, audio, keys and your previous clipboard are never logged or stored in plain text. The one
   exception is the words of a fix you add to the Dictionary.
+- With `pause_media` on, a Core Audio tap measures the loudness of other apps' sound for about 0.1 to 3 s around
+  each key press, to tell whether something is playing. No samples are kept, stored or sent. The log records the
+  bundle IDs of the apps that had audio output open (for example `com.apple.Music`), and the loudness figures.
 - Microphone names are never logged. `state.json`, in `~/Library/Application Support/Secretarybird/`, stores the
   name of the microphone you chose, so the menu can still show it while it's unplugged. Window titles and screen content are never read.
 
@@ -59,4 +62,4 @@ Without Homebrew, quit Secretarybird and move these to the Trash:
 
 Either way, delete every "Secretarybird encryption key" item in Keychain Access. Homebrew does not remove them.
 In System Settings, remove Secretarybird from General > Login Items and from Privacy & Security > Microphone,
-Accessibility and Input Monitoring.
+Accessibility, Input Monitoring and System Audio Recording.

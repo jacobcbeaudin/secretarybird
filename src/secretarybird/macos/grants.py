@@ -34,6 +34,7 @@ class Grant(StrEnum):
     MICROPHONE = "Microphone"
     ACCESSIBILITY = "Accessibility"
     INPUT_MONITORING = "Input Monitoring"
+    SYSTEM_AUDIO = "System Audio Recording"  # Needed only while pausing media is on.
 
 
 SETTINGS_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
@@ -41,6 +42,7 @@ SETTINGS_ANCHOR = {
     Grant.MICROPHONE: "Microphone",
     Grant.ACCESSIBILITY: "Accessibility",
     Grant.INPUT_MONITORING: "ListenEvent",
+    Grant.SYSTEM_AUDIO: "AudioCapture",
 }
 
 
@@ -70,6 +72,98 @@ def request_input_monitoring(*, settings: Callable[[Grant], object] = open_setti
     if Quartz.CGRequestListenEventAccess():
         return True
     settings(Grant.INPUT_MONITORING)
+    return False
+
+
+TCC_BUNDLE = "/System/Library/PrivateFrameworks/TCC.framework"
+AUDIO_CAPTURE = "kTCCServiceAudioCapture"  # The System Audio Recording grant, which process taps need.
+REQUEST_SYSTEM_AUDIO = (
+    "TCCAccessRequest",
+    b"v@@@?",
+    "",
+    {"arguments": {2: {"callable": {"retval": {"type": b"v"}, "arguments": {0: {"type": b"^v"}, 1: {"type": b"Z"}}}}}},
+)  # void TCCAccessRequest(service, options, void (^completion)(BOOL granted)): private, but it is what prompts.
+
+
+class SystemAudioAccess(IntEnum):
+    """TCCAccessPreflight's answer for System Audio Recording."""
+
+    GRANTED = 0
+    DENIED = 1
+    NOT_ASKED = 2
+
+
+@functools.cache
+def _tcc() -> dict[str, Any]:
+    """Load the private TCC calls, or return none of them. Any failure leaves them out."""
+    found: dict[str, Any] = {}
+    try:
+        bundle = objc.loadBundle("TCC", {}, bundle_path=TCC_BUNDLE, scan_classes=False)
+        objc.loadBundleFunctions(bundle, found, [("TCCAccessPreflight", b"i@@"), REQUEST_SYSTEM_AUDIO])
+    except Exception:
+        found.clear()
+    return found
+
+
+def system_audio_access() -> SystemAudioAccess | None:
+    """Read the System Audio Recording grant without asking. None when it cannot be read."""
+    try:
+        read = _tcc().get("TCCAccessPreflight")
+        return None if read is None else SystemAudioAccess(int(read(AUDIO_CAPTURE, None)))
+    except Exception:
+        return None
+
+
+def tcc_request() -> Any:
+    """Return the private TCCAccessRequest, or None. Calling it is what makes macOS prompt."""
+    return _tcc().get("TCCAccessRequest")
+
+
+def system_audio_off() -> bool:
+    """Return whether System Audio Recording is denied, or was never asked for, so a tap would hear silence.
+
+    Unknown counts as on: the tap is made and a failure is logged as it happens.
+    """
+    return system_audio_access() in {SystemAudioAccess.DENIED, SystemAudioAccess.NOT_ASKED}
+
+
+def say_system_audio_answer(granted: bool) -> None:
+    (log.info if granted else log.warning)("system_audio.answered", granted=granted)
+
+
+def request_system_audio(
+    *,
+    access: Callable[[], SystemAudioAccess | None] = system_audio_access,
+    ask: Callable[[], Any] = lambda: tcc_request(),
+    on_main: Callable[[Callable[[], None]], None] = runloop.on_main_queue,
+    answered: Callable[[bool], None] = say_system_audio_answer,
+    settings: Callable[[Grant], object] = open_settings,
+) -> bool:
+    """Return True if System Audio Recording is granted already.
+
+    Otherwise ask for it with the private TCCAccessRequest, which is the only call that makes macOS prompt for it: a
+    tap does not. If it was denied, or the call is missing or fails, open the pane instead. A grant takes effect after
+    a relaunch.
+    """
+    now = access()
+    if now is SystemAudioAccess.GRANTED:
+        return True
+    if now is SystemAudioAccess.DENIED:
+        settings(Grant.SYSTEM_AUDIO)
+        return False
+
+    def handler(granted: bool) -> None:
+        on_main(lambda: answered(bool(granted)))
+
+    try:
+        request = ask()
+        if request is None:
+            settings(Grant.SYSTEM_AUDIO)
+        else:
+            request(AUDIO_CAPTURE, None, handler)
+    except Exception as error:
+        log.error("app.error", where="system_audio_request", error_type=type(error).__name__)
+        settings(Grant.SYSTEM_AUDIO)
     return False
 
 

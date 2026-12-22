@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from secretarybird import tomlfile
 from secretarybird.engine import Precision
 from secretarybird.keys import Modifier
+from secretarybird.pause_media import PauseMedia, PauseWhen
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -53,6 +54,15 @@ class Settings(BaseModel):
     )
     precision: Precision = Field("float32", description="Model weight precision. Smaller values use less memory.")
     pill: bool = Field(True, description="Show the pill at the bottom of the screen.")
+    pause_media: PauseMedia = Field(
+        "off",
+        description=(
+            "Pause what is playing while you dictate, and resume it after: off or pause. Needs System Audio Recording."
+        ),
+    )
+    pause_media_when: PauseWhen = Field(
+        "speakers", description="Pause only when the sound comes from the Mac's speakers, or on any output."
+    )
     sounds: bool = Field(False, description="Play start and stop sounds (app only).")
     menu_previews: bool = Field(False, description="Show dictation text in the Paste Recent menu (app only).")
     microphone: str = Field(

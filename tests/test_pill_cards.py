@@ -58,6 +58,7 @@ class StandIn:
         self.hover, self.holds, self.shown = False, set[str](), list[State]()
         self.on_state: Any = lambda _state: None
         self.on_notice: Any = lambda _title, _detail, _kind: None
+        self.on_microphone: Any = lambda: None
 
     def pill_rect(self) -> Rect:
         return PILL_RECT
@@ -486,3 +487,19 @@ def test_card_and_pill_words_read_over_a_white_backdrop_whatever_the_glass_shows
 def test_the_active_pills_edge_is_past_three_to_one_on_black() -> None:
     edge = hex_of(tuple(view_module.EDGE_ALPHA for _ in range(3)))  # ty: ignore[invalid-argument-type]
     assert ui_design.contrast(edge, "#000000") >= 3.0
+
+
+def test_the_waiting_card_goes_when_the_microphone_opens_or_the_press_ends_and_no_other_card_does(rig: Rig) -> None:
+    pill, overlay, _, _ = rig
+    pill.on_notice("Waiting for audio to stop…", DETAIL, NoticeKind.WAITING)
+    assert overlay.card_rect() is not None
+    pill.on_state(State.RECORDING)  # Starting counts as Recording, so this does not end the wait.
+    assert overlay.card_rect() is not None
+    pill.on_microphone()
+    assert overlay.card_rect() is None
+    pill.on_notice("Waiting for audio to stop…", DETAIL, NoticeKind.WAITING)
+    pill.on_state(State.REST)
+    assert overlay.card_rect() is None
+    pill.on_notice(TITLE, DETAIL, NoticeKind.TROUBLE)
+    pill.on_microphone()
+    assert overlay.card_rect() is not None  # A card that is not the wait stays.

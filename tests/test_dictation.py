@@ -2049,8 +2049,8 @@ def test_each_timing_is_its_spans_length_and_the_timings_keep_their_order(rig: R
     [line] = rig.records()
     s, t = spans(line), line["timings_ms"]
     assert isinstance(t, dict)
-    # A press that the loop started at once waited for nothing, and no pill drew anything.
-    assert set(dictation.TIMINGS_OF_SPANS) - set(s) == {"busy_wait", "down_drawn", "release_drawn"}
+    # A press that the loop started at once waited for nothing, no pill drew anything, and no media was paused.
+    assert set(dictation.TIMINGS_OF_SPANS) - set(s) == {"busy_wait", "down_drawn", "release_drawn", "pause", "resume"}
     for span, timing in dictation.TIMINGS_OF_SPANS.items():
         if span in s:
             assert t[timing] == round(s[span][1] - s[span][0], 1), span

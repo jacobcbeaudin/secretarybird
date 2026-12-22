@@ -19,8 +19,9 @@ The setup screens take you through these steps in order.
 | Microphone | Recording while the key is held, plus a moment after release. |
 | Input Monitoring | Detecting when the key goes down and up. It only listens. It takes effect after a relaunch. |
 | Accessibility | Sending ⌘V to paste. Without it, the text is copied instead. |
+| System Audio Recording | Only with `pause_media` on: measuring whether something is playing. It takes effect after a relaunch. |
 
-The app only asks for a permission when you click a button on a setup screen or the Permissions page.
+The app only asks for a permission when you click a button on a setup screen or the Permissions page, or, for System Audio Recording, when you turn on Pause media in Settings. The Permissions page shows the System Audio Recording row only while `pause_media` is on.
 
 ## App
 
@@ -46,6 +47,23 @@ The app only asks for a permission when you click a button on a setup screen or 
 
 With Homebrew, run `brew upgrade --cask secretarybird`. With the DMG, quit Secretarybird, then replace the app
 in Applications with the new one. Your history and the model stay.
+
+## Pause media
+
+With `pause_media` set to `"pause"` (Pause in Settings), pressing the dictation key pauses the music or video that
+is playing, and it resumes after the text is pasted or copied. It is off by default, and the setting applies after a
+relaunch.
+
+- It posts the Play/Pause media key, so Accessibility must be on.
+- It pauses only what is audible: a paused browser tab, or a short alert, is left alone. It needs the System Audio
+  Recording permission, which Secretarybird asks for when you turn Pause media on. If you declined, turn it on in
+  System Settings, Privacy & Security, Screen & System Audio Recording, then relaunch. Without it, or before
+  macOS 14.2, nothing is paused.
+- The microphone opens once the sound has stopped, usually 0.2 to 0.5 s after the key-down. After 1 s the pill shows
+  "Waiting for audio to stop…". If you let go of the key meanwhile, nothing is recorded.
+- If the key reached some other app and the sound goes on, it is pressed again to undo it.
+- `pause_media_when` is `"speakers"` by default: only when the sound comes out of the Mac's own speakers, not
+  headphones, Bluetooth, HDMI or a USB device. `"always"` allows any output.
 
 ## Hot keys
 

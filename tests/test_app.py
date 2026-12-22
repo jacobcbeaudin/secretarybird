@@ -43,7 +43,7 @@ from secretarybird.ui import menubar, onboarding, permissions, recovery, shell
 from secretarybird.ui import settings as settings_page
 from secretarybird.ui.menubar import Phase as Shows
 from secretarybird.ui.onboarding import Screen
-from secretarybird.ui.permissions import Read
+from secretarybird.ui.permissions import ROWS, Read
 from secretarybird.ui.shell import DICTIONARY, HISTORY, HOME, PERMISSIONS, SETTINGS, Banner, Status
 from tests import support
 from tests.support import FakeKeychain
@@ -1902,7 +1902,7 @@ def test_a_first_run_shows_the_recovery_key_then_each_missing_grant_and_stops_be
     assert window.banner.cause == "Input Monitoring is not granted to Stand-in, so the key cannot be heard."
     assert window.opened == []  # Onboarding shows that grant, so the main window stays shut.
     assert (session.loop, rig.screen.hidden) == (None, 0)
-    assert session.off_at_start == set(Grant)
+    assert session.off_at_start == set(ROWS)
     [key_window] = windows
     assert isinstance(key_window.model, recovery.RecoveryModel)
     assert key_window.model.progress == "1 of 6"
@@ -1919,7 +1919,7 @@ def test_a_first_run_shows_the_recovery_key_then_each_missing_grant_and_stops_be
         Screen.TRY_IT,
     )
     assert first.flow.screen is Screen.MICROPHONE
-    assert first.flow.grants.off_at_start == frozenset(Grant)
+    assert first.flow.grants.off_at_start == frozenset(ROWS)
     first.close()  # Later.
     session.reopen()  # A Dock click brings the screen back, not History.
     assert len(shown) == 2
@@ -1980,7 +1980,7 @@ def test_permissions_set_up_runs_that_grants_screen_then_the_relaunch_for_input_
 @pytest.mark.parametrize("onboarded", [True, False])
 @pytest.mark.parametrize(
     "reads",
-    [dict(zip(Grant, on, strict=True)) for on in itertools.product((Read.ON, Read.OFF), repeat=3)],
+    [dict(zip(ROWS, on, strict=True)) for on in itertools.product((Read.ON, Read.OFF), repeat=3)],
     ids=lambda reads: "-".join(f"{g.name.lower()}={r}" for g, r in reads.items()),
 )
 def test_the_session_opens_what_the_start_rule_says(rig: Rig, reads: dict[Grant, Read], *, onboarded: bool) -> None:
@@ -2140,3 +2140,22 @@ def test_the_real_app_puts_its_menu_bar_up_registers_its_hot_keys_and_winds_them
     assert lines[-1] == "exit 0"
     assert not [line for line in lines if line.startswith(("an error", "an uncaught"))]
     assert not (tmp_path / "settings.toml").exists()  # Nothing was chosen, so nothing was written.
+
+
+def test_a_missing_system_audio_grant_is_noted_only_while_pausing_media_is_on(rig: Rig) -> None:
+    rig.reads[Grant.SYSTEM_AUDIO] = Read.OFF
+    session = rig.start()
+    try:
+        assert Grant.SYSTEM_AUDIO not in session.off_at_start
+    finally:
+        stop(session)
+
+
+def test_a_missing_system_audio_grant_is_noted_when_pausing_media_is_on(rig: Rig) -> None:
+    (rig.folder / "settings.toml").write_text('pill = false\npause_media = "pause"\n')
+    rig.reads[Grant.SYSTEM_AUDIO] = Read.OFF
+    session = rig.start()
+    try:
+        assert session.off_at_start == {Grant.SYSTEM_AUDIO}
+    finally:
+        stop(session)

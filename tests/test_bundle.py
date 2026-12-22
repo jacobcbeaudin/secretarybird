@@ -60,7 +60,12 @@ EXPECTED_PLIST = {
     "LSMinimumSystemVersion": "14.0",
     "SBNoAlert": True,
 }
-PRESENT_KEYS = ("NSMicrophoneUsageDescription", "CFBundleShortVersionString", "CFBundleVersion")
+PRESENT_KEYS = (
+    "NSMicrophoneUsageDescription",
+    "NSAudioCaptureUsageDescription",
+    "CFBundleShortVersionString",
+    "CFBundleVersion",
+)
 
 
 def run(*argv: str | Path, check: bool = True) -> subprocess.CompletedProcess[str]:

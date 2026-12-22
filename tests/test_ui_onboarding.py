@@ -10,7 +10,7 @@ from secretarybird.macos import grants
 from secretarybird.macos.grants import Grant
 from secretarybird.ui import design, onboarding, recovery
 from secretarybird.ui.onboarding import OnboardingWindow, Screen
-from secretarybird.ui.permissions import Read, Reads
+from secretarybird.ui.permissions import ROWS, Read, Reads
 from tests import support
 from tests.test_onboarding import FIRST_RUN, Rig
 from tests.test_permissions import ALL_ON, APP
@@ -54,7 +54,7 @@ class Stand:
 
 
 def first_run(rig: Rig) -> Stand:
-    return Stand(rig.flow(FIRST_RUN, off_at_start=frozenset(Grant)))
+    return Stand(rig.flow(FIRST_RUN, off_at_start=frozenset(ROWS)))
 
 
 def test_the_window_is_set_up_secretarybird_and_never_restored() -> None:

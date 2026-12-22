@@ -13,7 +13,7 @@ import objc
 
 from secretarybird import keys, logs
 from secretarybird.macos import grants, runloop, timers
-from secretarybird.macos.grants import Grant, MicrophoneAccess
+from secretarybird.macos.grants import Grant, MicrophoneAccess, SystemAudioAccess
 from secretarybird.ui import design
 from secretarybird.ui.design import SPACE_L, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, Style, announce
 from secretarybird.ui.shell import PERMISSIONS, Page, PageFactory, Shell
@@ -29,36 +29,43 @@ MIC_ANSWER_WAIT_S = 5.0
 WORKER_NAME = "grant-read"
 
 ROWS = (Grant.MICROPHONE, Grant.ACCESSIBILITY, Grant.INPUT_MONITORING)  # In the order onboarding asks for them.
-RELAUNCH_GRANTS = frozenset({Grant.INPUT_MONITORING})  # These take effect only after a relaunch.
+# System Audio Recording has a row only while `pause_media` is on, and has no onboarding screen.
+WITH_PAUSE_MEDIA = (*ROWS, Grant.SYSTEM_AUDIO)
+RELAUNCH_GRANTS = frozenset({Grant.INPUT_MONITORING, Grant.SYSTEM_AUDIO})  # These take effect only after a relaunch.
 
 # The names used in state.json's onboarding.seen_on.
 SEEN_KEYS = {
     Grant.MICROPHONE: "microphone",
     Grant.ACCESSIBILITY: "accessibility",
     Grant.INPUT_MONITORING: "input_monitoring",
+    Grant.SYSTEM_AUDIO: "system_audio",
 }
 # tccutil adds the kTCCService prefix to these names. ListenEvent is Input Monitoring.
 TCC_SERVICE = {
     Grant.MICROPHONE: "Microphone",
     Grant.ACCESSIBILITY: "Accessibility",
     Grant.INPUT_MONITORING: "ListenEvent",
+    Grant.SYSTEM_AUDIO: "AudioCapture",
 }
 
 WHY = {
     Grant.MICROPHONE: "Hears you while you hold {key}, and a moment after.",
     Grant.ACCESSIBILITY: "Pastes your words where the cursor is.",
     Grant.INPUT_MONITORING: "Notices {key} in other apps. Never records your typing.",
+    Grant.SYSTEM_AUDIO: "Tells whether music or video is playing, so only that is paused. Never saved. Relaunch after.",
 }
 SYMBOL = {
     Grant.MICROPHONE: "mic.fill",
     Grant.ACCESSIBILITY: "accessibility",
     Grant.INPUT_MONITORING: "keyboard.fill",
+    Grant.SYSTEM_AUDIO: "waveform",
 }
 # These match the colours System Settings uses for each pane.
 BADGE_TINT = {
     Grant.MICROPHONE: "systemOrangeColor",
     Grant.ACCESSIBILITY: "systemBlueColor",
     Grant.INPUT_MONITORING: "systemGrayColor",
+    Grant.SYSTEM_AUDIO: "systemTealColor",
 }
 DEFAULT_KEY = keys.NAMES["right_option"].symbol
 WAIT_S = 30.0  # If a grant was asked this long ago and is still off, stop waiting and open the help.
@@ -106,12 +113,24 @@ class Reads:
 
     accessibility: Callable[[], bool | None] = grants.accessibility_granted
     input_monitoring: Callable[[], bool | None] = grants.input_monitoring_granted
+    system_audio: Callable[[], SystemAudioAccess | None] = grants.system_audio_access
     microphone: Callable[[], MicrophoneAccess | None] = grants.microphone_now
 
 
-def read_all(reads: Reads, *, microphone: bool) -> dict[Grant, Read]:
-    """Read each grant once. A read that raises counts as unknown."""
+def from_system_audio(access: SystemAudioAccess | None) -> Read:
+    if access is None:
+        return Read.UNKNOWN
+    return {SystemAudioAccess.GRANTED: Read.ON, SystemAudioAccess.DENIED: Read.DENIED}.get(access, Read.OFF)
+
+
+def read_all(reads: Reads, *, microphone: bool, system_audio: bool = False) -> dict[Grant, Read]:
+    """Read each grant once. A read that raises counts as unknown. System Audio Recording is read only when asked."""
     found: dict[Grant, Read] = {}
+    if system_audio:
+        try:
+            found[Grant.SYSTEM_AUDIO] = from_system_audio(reads.system_audio())
+        except Exception:
+            found[Grant.SYSTEM_AUDIO] = Read.UNKNOWN
     for grant, read in ((Grant.ACCESSIBILITY, reads.accessibility), (Grant.INPUT_MONITORING, reads.input_monitoring)):
         try:
             found[grant] = from_flag(read())
@@ -176,8 +195,10 @@ class Reader:
         *,
         clock: Callable[[], float] = time.monotonic,
         start: Callable[[Callable[[], None]], None] = start_thread,
+        system_audio: bool = False,
     ) -> None:
         self.reads, self.on_main, self.deliver, self.clock, self.start = reads, on_main, deliver, clock, start
+        self.system_audio = system_audio
         self.busy = False  # Only the main thread touches this, so it needs no lock.
         self._mic_at: float | None = None
         self._mic_wanted = False
@@ -200,7 +221,7 @@ class Reader:
         return True
 
     def _work(self, *, microphone: bool) -> None:
-        found = read_all(self.reads, microphone=microphone)
+        found = read_all(self.reads, microphone=microphone, system_audio=self.system_audio)
         self.on_main(lambda: self._done(found))
 
     def _done(self, found: dict[Grant, Read]) -> None:
@@ -314,6 +335,8 @@ def request(grant: Grant, answered: Callable[[bool], None]) -> None:
         grants.request_microphone(answered=said)
     elif grant is Grant.ACCESSIBILITY:
         grants.request_accessibility()
+    elif grant is Grant.SYSTEM_AUDIO:
+        grants.request_system_audio()
     else:
         grants.request_input_monitoring()
 
@@ -391,7 +414,7 @@ class GrantModel:
             self.focus = next((g for g in self.rows if g in self.asked_at and self._off(g)), None)
 
     def seen_keys(self) -> tuple[str, ...]:
-        return tuple(SEEN_KEYS[g] for g in ROWS if g in self.seen_on)
+        return tuple(SEEN_KEYS[g] for g in WITH_PAUSE_MEDIA if g in self.seen_on)
 
     def _off(self, grant: Grant) -> bool:
         return self.state(grant) in {GrantState.OFF, GrantState.ASKED, GrantState.DENIED}
@@ -454,7 +477,7 @@ class GrantModel:
     def _status(self, grant: Grant) -> tuple[str, RowTone, Do | None]:
         """Return the status word, its tone and the button, taken from the first rule that holds."""
         state = self.state(grant)
-        settings = Do.SET_UP if self.actions.set_up is not None else Do.OPEN_SETTINGS
+        settings = Do.SET_UP if self._has_screen(grant) else Do.OPEN_SETTINGS
         rules: tuple[tuple[bool, tuple[str, RowTone, Do | None]], ...] = (
             (self.needs_relaunch(grant), (RELAUNCH_TO_USE, RowTone.PENDING, Do.RELAUNCH)),
             (state is GrantState.ON, (ON, RowTone.OK, None)),
@@ -511,15 +534,20 @@ class GrantModel:
             self._ask(grant)
         elif do is Do.OPEN_SETTINGS:
             self.actions.open_settings(grant)
-        elif self.actions.set_up is not None:
-            self.actions.set_up(grant)
+        elif (set_up := self.actions.set_up) is not None and grant in ROWS:
+            set_up(grant)
         elif grant in self.asked_at:
             self.actions.open_settings(grant)
         else:
             self._ask(grant)
 
+    def _has_screen(self, grant: Grant) -> bool:
+        """Return whether Set Up opens an onboarding screen for the grant. System Audio Recording has none."""
+        return self.actions.set_up is not None and grant in ROWS
+
     def _set_up_or(self, grant: Grant, fallback: Callable[[Grant], object]) -> None:
-        (self.actions.set_up or fallback)(grant)
+        set_up = self.actions.set_up
+        (set_up if set_up is not None and grant in ROWS else fallback)(grant)
 
     def _ask(self, grant: Grant) -> None:
         self.asked_at[grant] = self.clock()
@@ -718,7 +746,14 @@ class PermissionsPage(Page):
         start: Callable[[Callable[[], None]], None] = start_thread,
     ) -> None:
         self.model, self.attention = model, attention
-        self.reader = Reader(reads, on_main, self.delivered, clock=model.clock, start=start)
+        self.reader = Reader(
+            reads,
+            on_main,
+            self.delivered,
+            clock=model.clock,
+            start=start,
+            system_audio=Grant.SYSTEM_AUDIO in model.rows,
+        )
         self.visible: Callable[[], bool] = self._window_visible  # The poll skips its reads while this is False.
         self.announced: list[str] = []
         self.target: Any = SBPermissionsTarget.alloc().init()
@@ -1040,6 +1075,7 @@ def page_factory(
     key: str = DEFAULT_KEY,
     reads: Reads | None = None,
     on_main: Callable[[Callable[[], None]], None] = runloop.on_main_queue,
+    system_audio: bool = False,
 ) -> PageFactory:
     """Return the page's factory for the shell."""
 
@@ -1052,6 +1088,7 @@ def page_factory(
             bundle_id=bundle_id,
             key=key,
             unbundled=app_path is None,
+            rows=WITH_PAUSE_MEDIA if system_audio else ROWS,
         )
         return PermissionsPage(
             model,

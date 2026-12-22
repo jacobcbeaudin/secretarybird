@@ -14,6 +14,7 @@ from secretarybird.keys import DICTATION_KEYS
 from secretarybird.logs import log
 from secretarybird.macos import login_item
 from secretarybird.macos.login_item import Result, Status, Switch
+from secretarybird.pause_media import PAUSE_MEDIA, PAUSE_WHEN
 from secretarybird.sounds import Cue, Player
 from secretarybird.ui import design
 from secretarybird.ui.design import SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, Style
@@ -51,6 +52,15 @@ LOGIN_FAILED_LINE = "Open at login could not be changed."
 LOGIN_FIRST_LINE = "If Secretarybird is in Login Items already, remove it there first."
 NOT_CONNECTED = "(not connected)"
 DEFAULT_DEVICE = "default"  # Value logged for the system default microphone.
+
+PAUSE_MEDIA_TITLE = "Pause media while dictating"
+PAUSE_MEDIA_CHOICES = [("Off", "off"), ("Pause", "pause")]
+PAUSE_MEDIA_LINE = (
+    "Presses Play/Pause when something is playing, and again once the text is pasted. "
+    "macOS sends the key to the app it counts as Now Playing."
+)
+PAUSE_WHEN_TITLE = "Pause media on"
+PAUSE_WHEN_CHOICES = [("Only through the Mac's speakers", "speakers"), ("On any output", "always")]
 
 SHOW_IN_FINDER = "Show in Finder"
 SHOW_SETTINGS_FILE = "Show Settings File"
@@ -115,6 +125,8 @@ SETTINGS_EDITED = (
     "precision",
     "max_recording_s",
     "mic_start_warning_s",
+    "pause_media",
+    "pause_media_when",
     "sounds",
     "menu_previews",
     "microphone",
@@ -130,6 +142,8 @@ AFTER_START = {
     "max_recording_s": "the longest recording",
     "mic_start_warning_s": "the slow-microphone warning",
     "pill": "the pill",
+    "pause_media": "pausing media",
+    "pause_media_when": "where media is paused",
     "restore_delay_s": "the clipboard restore delay",
 }
 
@@ -152,7 +166,8 @@ def pending_line(names: Sequence[str]) -> str:
         return ""
     text = joined([AFTER_START[name] for name in names])
     verb = "applies" if len(names) == 1 else "apply"
-    return f"{text[0].upper()}{text[1:]} {verb} after a relaunch (it reloads the model)."
+    reload = " (it reloads the model)" if "precision" in names else ""
+    return f"{text[0].upper()}{text[1:]} {verb} after a relaunch{reload}."
 
 
 def shown_path(path: Path) -> str:
@@ -210,6 +225,7 @@ class Parts:
     unavailable: Callable[[], frozenset[str]] = frozenset  # Returns the keys.CHORDS names that another app holds.
     microphone_name: Callable[[], str] = str  # Returns the chosen input's name, kept in state.json.
     name_microphone: Callable[[str], None] = lambda _name: None
+    ask_system_audio: Callable[[], object] = lambda: None  # Asks for System Audio Recording, which pausing media needs.
 
 
 @dataclass(frozen=True)
@@ -332,6 +348,8 @@ class SettingsModel:
         """Return whether a control can be used, meaning its file is usable and no write of it is waiting."""
         if name in self.busy or self.files is None:
             return False
+        if name == "pause_media_when" and self.current.pause_media == "off":
+            return False
         if name in SETTINGS_EDITED:
             return self.files.settings is not None
         if name == LOGIN:
@@ -409,6 +427,10 @@ class SettingsModel:
             return
         if name == "precision" and value not in PRECISIONS:
             raise ValueError(f"no precision named {value}")
+        if (name == "pause_media" and value not in PAUSE_MEDIA) or (
+            name == "pause_media_when" and value not in PAUSE_WHEN
+        ):
+            raise ValueError(f"no {name} named {value}")
         values = self.file_settings
         if values is not None and getattr(values, name) == value:
             return
@@ -485,11 +507,12 @@ class SettingsModel:
     def _write(self, name: str, changes: dict[str, object], logged: object) -> None:
         self.busy.add(name)
         self.message = ""
-        written = lambda result: self._written(name, logged, result)
+        before = getattr(self.current, name, None)
+        written = lambda result: self._written(name, logged, result, before)
         self.parts.settings.save(changes, written, DECIMALS)
         self.changed()
 
-    def _written(self, name: str, logged: object, result: object) -> None:
+    def _written(self, name: str, logged: object, result: object, before: object) -> None:
         self.busy.discard(name)
         if isinstance(result, tomlfile.Outcome):
             self.message = RELOADED_LINE if result is tomlfile.Outcome.RELOADED else ""
@@ -498,6 +521,8 @@ class SettingsModel:
             log.info("ui.settings_changed", setting=name, value=_loggable(logged))
             if name == "sounds" and logged is True:
                 self._play_start()
+            if name == "pause_media" and before == "off" and logged != "off":
+                self._ask_system_audio()
         else:
             if name == "dictation_key":
                 self.candidate = None
@@ -506,6 +531,13 @@ class SettingsModel:
                 self._failed(f"settings.write.{name}", result)
         self.reload()
         self.changed()
+
+    def _ask_system_audio(self) -> None:
+        """Ask for System Audio Recording as pausing media turns on, because a tap never makes macOS prompt for it."""
+        try:
+            self.parts.ask_system_audio()
+        except Exception as error:
+            self._failed("settings.system_audio", error)
 
     def _play_start(self) -> None:
         """Play the start cue as Sounds turns on."""
@@ -580,6 +612,14 @@ class SBSettingsTarget(AppKit.NSObject):
     def precisionChosen_(self, sender: Any) -> None:
         value = str(sender.selectedItem().representedObject())
         self.page.act("settings.precision", lambda: self.page.model.set_setting("precision", value))
+
+    def pauseMediaChosen_(self, sender: Any) -> None:
+        value = str(sender.selectedItem().representedObject())
+        self.page.act("settings.pause_media", lambda: self.page.model.set_setting("pause_media", value))
+
+    def pauseWhenChosen_(self, sender: Any) -> None:
+        value = str(sender.selectedItem().representedObject())
+        self.page.act("settings.pause_media_when", lambda: self.page.model.set_setting("pause_media_when", value))
 
     def advanced_(self, _sender: object) -> None:
         self.page.act("settings.advanced", self.page.toggle_advanced)
@@ -807,11 +847,33 @@ class SettingsPage(Page):
         key_row = _row("Dictation key", key_pending, key, lines=[test, fn])
         microphone = _popup(t, "microphoneChosen:", "Microphone")
         microphone_row = _row("Microphone", microphone)
+        pause = _popup(t, "pauseMediaChosen:", PAUSE_MEDIA_TITLE)
+        _fill(pause, PAUSE_MEDIA_CHOICES, "off")
+        pause_pending = _line()
+        pause_row = _row(PAUSE_MEDIA_TITLE, pause_pending, pause, description=PAUSE_MEDIA_LINE)
+        when = _popup(t, "pauseWhenChosen:", PAUSE_WHEN_TITLE)
+        _fill(when, PAUSE_WHEN_CHOICES, "speakers")
+        when_pending = _line()
+        when_row = _row(PAUSE_WHEN_TITLE, when_pending, when)
         sounds = _switch("sounds", "Sounds", t)
         sounds_row = _row("Sounds", sounds, description=SOUNDS_LINE)
-        self.controls |= {"dictation_key": key, "microphone": microphone, "sounds": sounds}
-        self.lines |= {"prompt": prompt, "held": held, "tick": tick, "dictation_key_pending": key_pending, "fn": fn}
-        return [key_row, microphone_row, sounds_row]
+        self.controls |= {
+            "dictation_key": key,
+            "microphone": microphone,
+            "pause_media": pause,
+            "pause_media_when": when,
+            "sounds": sounds,
+        }
+        self.lines |= {
+            "prompt": prompt,
+            "held": held,
+            "tick": tick,
+            "dictation_key_pending": key_pending,
+            "fn": fn,
+            "pause_media_pending": pause_pending,
+            "pause_media_when_pending": when_pending,
+        }
+        return [key_row, microphone_row, pause_row, when_row, sounds_row]
 
     def _app_rows(self) -> list[Any]:
         t = self.target
@@ -943,10 +1005,20 @@ class SettingsPage(Page):
         lines["tick"].setHidden_(not model.held)
         lines["fn"].setStringValue_(model.fn_line())
         lines["fn"].setHidden_(not model.fn_line())
-        for name in ("dictation_key", "pill", "precision", *(s.name for s in STEPPERS)):
+        for name in (
+            "dictation_key",
+            "pill",
+            "precision",
+            "pause_media",
+            "pause_media_when",
+            *(s.name for s in STEPPERS),
+        ):
             pending = lines[f"{name}_pending"]
             pending.setStringValue_(AFTER_RELAUNCH if model.after_relaunch(name) and model.candidate is None else "")
 
+        for name, choices in (("pause_media", PAUSE_MEDIA_CHOICES), ("pause_media_when", PAUSE_WHEN_CHOICES)):
+            c[name].selectItemAtIndex_([value for _, value in choices].index(getattr(values, name)))
+            c[name].setEnabled_(model.enabled(name))
         _fill(c["microphone"], model.microphone_choices(), values.microphone)
         c["microphone"].setEnabled_(model.enabled("microphone") and model.devices is not None)
         for name, on in (("sounds", values.sounds), ("menu_previews", values.menu_previews)):

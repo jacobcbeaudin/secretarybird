@@ -69,6 +69,26 @@
       "title": "pill",
       "type": "boolean"
     },
+    "pause_media": {
+      "default": "off",
+      "description": "Pause what is playing while you dictate, and resume it after: off or pause. Needs System Audio Recording.",
+      "enum": [
+        "off",
+        "pause"
+      ],
+      "title": "pause_media",
+      "type": "string"
+    },
+    "pause_media_when": {
+      "default": "speakers",
+      "description": "Pause only when the sound comes from the Mac's speakers, or on any output.",
+      "enum": [
+        "speakers",
+        "always"
+      ],
+      "title": "pause_media_when",
+      "type": "string"
+    },
     "sounds": {
       "default": false,
       "description": "Play start and stop sounds (app only).",

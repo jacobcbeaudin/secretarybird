@@ -98,6 +98,7 @@ WRITER = Lines()
 
 TIMINGS = (
     ("duration_ms", "rec"),
+    ("pause_media", "pause"),
     ("down_to_first_frame", "first frame"),
     ("release_to_captured", "captured"),
     ("encode", "encode"),
@@ -105,6 +106,7 @@ TIMINGS = (
     ("transcription", "model"),
     ("release_to_text", "text"),
     ("release_to_paste", "paste"),
+    ("resume_media", "resume"),
 )  # Each pair is (field, short name), in the order the dictation passes through them.
 
 
@@ -187,6 +189,16 @@ def request_line(what: str, event: MutableMapping[str, Any]) -> str:
     return f"{what}: {outcome}{why}"
 
 
+def decided_line(event: MutableMapping[str, Any]) -> str:
+    steps = ", ".join(f"{name} {ms:g}" for name, ms in event["steps_ms"].items())
+    cap = "; waited to the limit" if event["capped"] else ""
+    return (
+        f"media: {event['outcome']}; output running: {event['bundles'] or 'none'}; "
+        f"before the key {event['before_key']}, after {event['after_key']} dBFS"
+        f"{f'; {steps} ms' if steps else ''}{cap}"
+    )
+
+
 def crash_line(event: MutableMapping[str, Any]) -> str:
     return f"an uncaught error ended the {event['thread']} thread"
 
@@ -221,6 +233,14 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
     "microphone.refresh_failed": lambda e: (
         f"the input devices changed, but PortAudio did not restart ({e['error_type']}); it tries again"
     ),
+    "media.resumed": lambda _e: "resumed what was playing",
+    "media.decided": decided_line,
+    "media.unavailable": lambda e: "media cannot be paused: no sound can be heard (System Audio Recording is off)",
+    "media.wrong_target": lambda e: (
+        f"media key reached another app ({e['bundles'] or 'unknown'}) and was pressed again to undo it"
+    ),
+    "media.failed": lambda e: f"the media {e['what']} failed ({e['error_type']}); dictating goes on",
+    "media.slow": lambda e: f"the media {e['what']} took more than {e['limit_s']:g} s; dictating did not wait for it",
     "ui.paste_last": lambda e: request_line("paste last", e),
     "ui.copy_last": lambda e: request_line("copy last", e),
     "ui.recent_paste": lambda e: request_line("a recent dictation", e),
@@ -270,6 +290,11 @@ LINES: dict[str, Callable[[MutableMapping[str, Any]], str]] = {
         "microphone: allowed"
         if e["granted"]
         else "microphone: not allowed; System Settings > Privacy & Security > Microphone turns it on"
+    ),
+    "system_audio.answered": lambda e: (
+        "system audio recording: allowed; relaunch to use it"
+        if e["granted"]
+        else "system audio recording: not allowed; media is never paused until it is turned on in System Settings"
     ),
     "tap.refused": lambda e: (
         f"the key tap did not start again after a wake or a user switch; trying again in {e['retry_s']:.0f} s"

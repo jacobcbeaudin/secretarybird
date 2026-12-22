@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from secretarybird import audio_devices, logs
-from secretarybird.macos import desktop, keychain
+from secretarybird.macos import audio_tap, desktop, grants, keychain, media
 from secretarybird.stamp import Mode
 
 if TYPE_CHECKING:
@@ -61,6 +61,33 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
 
 
+# A test never posts a media key, because someone may be listening.
+@pytest.fixture(autouse=True)
+def _no_media_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("a test posted a media key")
+
+    monkeypatch.setattr(media, "post_play_pause", refuse)
+
+
+# A test never taps real sound, because that asks for a grant. One that needs a tap gives `audio_tap.Tap` its own.
+@pytest.fixture(autouse=True)
+def _no_audio_taps(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("a test created a real audio tap")
+
+    monkeypatch.setattr(audio_tap, "Tap", refuse)
+
+
+# A test never asks macOS for System Audio Recording, because that shows a prompt.
+@pytest.fixture(autouse=True)
+def _no_tcc_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse() -> object:
+        raise AssertionError("a test reached the TCC request")
+
+    monkeypatch.setattr(grants, "tcc_request", refuse)
+
+
 # A test that needs a Keychain gives dbkey a `support.FakeKeychain`.
 @pytest.fixture(autouse=True)
 def _no_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -68,6 +95,16 @@ def _no_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("a test reached the Keychain")
 
     monkeypatch.setattr(keychain, "security", refuse)
+
+
+# A test that reads the real output marks itself real_core_audio, and every other test gets no Core Audio at all.
+@pytest.fixture(autouse=True)
+def _no_core_audio_objects(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse() -> object:
+        raise AssertionError("a test reached Core Audio")
+
+    if request.node.get_closest_marker("real_core_audio") is None:
+        monkeypatch.setattr(media, "_library", refuse)
 
 
 # Act as a Mac with no audio devices, the same on every machine. A test that needs devices passes its own source.

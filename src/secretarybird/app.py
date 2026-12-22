@@ -666,7 +666,8 @@ class Session:
 
     def warn(self, reads: dict[Grant, Read]) -> None:
         """Note the grants the start found off. Log each one except Input Monitoring, which `fail` logs."""
-        for grant in permissions.ROWS:
+        wanted = permissions.WITH_PAUSE_MEDIA if self.parts.settings.launched.pause_media != "off" else permissions.ROWS
+        for grant in wanted:
             if reads.get(grant) in onboarding.MISSING:
                 self.off_at_start.add(grant)
                 if grant is not Grant.INPUT_MONITORING:
@@ -1139,6 +1140,7 @@ def main_window(session: Session, files: Files) -> shell.Shell:
             unavailable=files.unavailable,
             microphone_name=lambda: session.microphone_name,
             name_microphone=session.name_microphone,
+            ask_system_audio=grants.request_system_audio,
         )
         return settings_page.page_factory(parts)(made)
 
@@ -1150,6 +1152,7 @@ def main_window(session: Session, files: Files) -> shell.Shell:
             app_path=session.parts.app_path,
             bundle_id=session.parts.bundle_id,
             key=name_of(session.parts.settings.launched.dictation_key).symbol,
+            system_audio=session.parts.settings.launched.pause_media != "off",
         )(made)
 
     factories = {HOME.name: numbers, HISTORY.name: dictations, DICTIONARY.name: terms, SETTINGS.name: preferences}
@@ -1202,7 +1205,7 @@ def read_grants() -> dict[Grant, Read]:
 
     Never call it on the main thread, because the microphone read starts a process.
     """
-    return permissions.read_all(permissions.Reads(), microphone=True)
+    return permissions.read_all(permissions.Reads(), microphone=True, system_audio=True)
 
 
 def open_history() -> Started:

@@ -17,7 +17,7 @@ from secretarybird.interrupts import Interrupts, watchdog
 from secretarybird.keys import CONTROL, DICTATION_KEYS, OPTION, KeyEvent, KeyKind, Modifier, classify, name_of
 from secretarybird.logs import log
 from secretarybird.loop import run
-from secretarybird.macos import desktop, grants, runloop
+from secretarybird.macos import desktop, grants, media, runloop
 from secretarybird.microphone import Microphone
 from secretarybird.saving import LOCK_FILE, hold_lock
 from secretarybird.stamp import Mode, ModelStamp, Stamp, read_version
@@ -107,6 +107,12 @@ def missing_grant(grant: grants.Grant, app: str) -> list[str]:
         return [
             f"Accessibility is not granted to {app}: each text is left on the clipboard, not pasted.",
             f"System Settings > Privacy & Security > Accessibility: turn on {app}, then quit and reopen {app}.",
+        ]
+    if grant is grants.Grant.SYSTEM_AUDIO:
+        return [
+            f"System Audio Recording is not granted to {app}, so media is never paused.",
+            f"System Settings > Privacy & Security > Screen & System Audio Recording > System Audio Recording Only:"
+            f" turn on {app}, then quit and reopen {app}.",
         ]
     return [
         f"Microphone is not granted to {app}: each dictation would hear nothing.",
@@ -310,6 +316,7 @@ def outside(
         stamp=stamp,
         modifiers_down=lambda: desktop.key_is_down(CONTROL | OPTION),
         drawn=slot or DrawSlot(),
+        media=media.media(),
     )
 
 

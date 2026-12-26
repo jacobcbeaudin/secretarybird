@@ -2308,7 +2308,7 @@ def test_a_stray_keys_setting_saved_between_two_dictations_applies_to_the_next_o
 
 @pytest.mark.parametrize(
     ("stray_keys", "outcomes"),
-    [("paste", ["pasted", "pasted"]), ("copy", ["pasted", "pasted"]), ("cancel", ["pasted"])],
+    [("paste", ["pasted", "pasted"]), ("copy", ["pasted", "copied"]), ("cancel", ["pasted"])],
 )
 def test_a_late_key_with_a_press_made_while_busy_drops_it_only_with_cancel(
     rig: Rig, stray_keys: keys.StrayKeys, outcomes: list[str]
@@ -2323,3 +2323,28 @@ def test_a_late_key_with_a_press_made_while_busy_drops_it_only_with_cancel(
     rig.keys.press(3.3, 4.0)
     other_key(rig, 4.5)
     assert [e.outcome for e in run_until(rig, 16)] == outcomes
+
+
+@pytest.mark.parametrize(
+    ("stray_keys", "outcome", "reason"),
+    [
+        ("copy", "copied", dictation.STRAY_WHY),
+        ("paste", "pasted", "kept recording through other key-downs (2)"),
+    ],
+)
+def test_a_late_key_read_after_a_press_made_while_busy_counts_in_its_dictation(
+    rig: Rig, stray_keys: keys.StrayKeys, outcome: str, reason: str
+) -> None:
+    def slow(_samples: np.ndarray) -> str:
+        rig.clock.sleep(2.0)
+        return TEXT
+
+    model(rig, slow)
+    choose(rig, stray_keys)
+    rig.keys.press(0.5, 2.0)
+    rig.keys.press(2.8, 4.0)
+    other_key(rig, 3.5)  # Both are read while the first dictation is still finishing.
+    other_key(rig, 4.0)
+    first, second = run_until(rig, 16)
+    assert (first.outcome, first.strays) == ("pasted", 0)
+    assert (second.outcome, second.strays, second.reason) == (outcome, 2, reason)

@@ -348,18 +348,21 @@ def dictate(
     alone: bool = True,
     free_at: int | None = None,
     join: Join | None = None,
+    strays: int = 0,
     begun: Callable[[Entry], None] = lambda _entry: None,
 ) -> Entry:
     """Run one dictation from its key-down to its log line without losing its audio.
 
     When `alone` is true, the clipboard is restored at the end. `begun` receives the entry before anything else
-    runs, so the caller still has it if the shield holds off a stop and `finish` raises it.
+    runs, so the caller still has it if the shield holds off a stop and `finish` raises it. `strays` counts the other
+    key-downs of this hold that the caller already read.
     """
     out.presses.attach(out.indicator)
     entry = new_entry(out)
     begun(entry)
     entry.down_ns = down.t
     entry.stray_keys = stray_keys_now(out, settings)
+    entry.strays = strays
     entry.span("busy_wait", down.t if free_at is not None else None, free_at)
     with bound_contextvars(dictation=entry.id):
         steps(entry, down, out, settings, started=free_at or down.t, join=join)

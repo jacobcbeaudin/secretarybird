@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from secretarybird import dictation
 from secretarybird.indicator import Indicator, NoticeKind, State
 from secretarybird.interrupts import watchdog
-from secretarybird.keys import KeyEvent, KeyKind
+from secretarybird.keys import ANOTHER_KEY, KeyEvent, KeyKind, StrayKeys
 from secretarybird.logs import log, scrub
 from secretarybird.microphone import NS_PER_S
 from secretarybird.paste import Outcome
@@ -68,7 +68,7 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
                 out.presses.busy(on=True)
                 serve_request(request, out, settings, busy)
                 join = None
-                kept = waiting(out, join)
+                kept = waiting(out, dictation.stray_keys_now(out, settings), join)
             if kept is None:
                 refreshed = refresh(out)
                 down = out.next_key(min(IDLE_POLL_S, out.clipboard.due_in() or IDLE_POLL_S))
@@ -102,7 +102,7 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
             if entry.not_saved and not told_unsaved:
                 told_unsaved = True
                 out.indicator.notice(*dictation.not_saved_card(entry.not_saved), NoticeKind.INFO)
-            kept = waiting(out, join)
+            kept = waiting(out, dictation.stray_keys_now(out, settings), join)
     finally:
         out.presses.busy(on=False)
         # Give a slow app time to read the paste before the clipboard is restored.
@@ -144,10 +144,10 @@ def ignored(out: dictation.Outside) -> bool:
     return False
 
 
-def waiting(out: dictation.Outside, join: dictation.Join | None) -> KeyEvent | None:
+def waiting(out: dictation.Outside, stray_keys: StrayKeys, join: dictation.Join | None) -> KeyEvent | None:
     """Return the key-down that came during a dictation or a request, if its key is still down.
 
-    Other key-downs are refused, and chords are dropped quietly.
+    Other key-downs are refused. A chord, or a press that was cancelled, is dropped quietly.
     """
     candidate: KeyEvent | None = None
     while (event := out.next_key(0)) is not None:
@@ -158,7 +158,11 @@ def waiting(out: dictation.Outside, join: dictation.Join | None) -> KeyEvent | N
         elif event.kind is KeyKind.UP and candidate is not None:
             refuse(Why.BUSY, out.indicator)
             candidate = None
-        elif event.kind is KeyKind.OTHER and candidate is not None:
+        elif (
+            event.kind in ANOTHER_KEY
+            and candidate is not None
+            and (dictation.cancels(event.kind, stray_keys) or dictation.is_chord(candidate, event))
+        ):
             out.indicator.show(State.REST)
             candidate = None
     if candidate is not None and out.dictation_key.up():

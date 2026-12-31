@@ -82,7 +82,7 @@
     },
     "pause_media": {
       "default": "off",
-      "description": "Pause what is playing while you dictate: off, pause or fade (fade out, then pause). Needs System Audio Recording.",
+      "description": "Pause what is playing while you dictate, and resume it after: off, pause or fade (fade out, then pause, and fade back in). Needs System Audio Recording.",
       "enum": [
         "off",
         "pause",

@@ -2171,8 +2171,9 @@ def test_parts_built_without_a_system_audio_read_count_the_grant_as_unknown() ->
     assert default() is Read.UNKNOWN
 
 
-def test_a_missing_system_audio_grant_is_noted_when_pausing_media_is_on(rig: Rig) -> None:
-    (rig.folder / "settings.toml").write_text('pill = false\npause_media = "fade"\n')
+@pytest.mark.parametrize("mode", ["pause", "fade"])
+def test_a_missing_system_audio_grant_is_noted_when_pausing_media_is_on(rig: Rig, mode: str) -> None:
+    (rig.folder / "settings.toml").write_text(f'pill = false\npause_media = "{mode}"\n')
     rig.reads[Grant.SYSTEM_AUDIO] = Read.OFF
     session = rig.start()
     try:

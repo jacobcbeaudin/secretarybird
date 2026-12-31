@@ -14,7 +14,7 @@ keeps your comments.
 | `stray_keys` | `"paste"` | `"paste"`, `"copy"`, `"cancel"` | What another key does after the first 0.3 s of a hold: keep recording and paste, keep recording and copy, or cancel and save to History. Esc always cancels. |
 | `precision` | `"float32"` | `"float32"`, `"bfloat16"`, `"int8"`, `"int4"` | Model weight precision. Smaller values use less memory. |
 | `pill` | `true` | `true` or `false` | Show the pill at the bottom of the screen. |
-| `pause_media` | `"off"` | `"off"`, `"pause"`, `"fade"` | Pause what is playing while you dictate: off, pause or fade (fade out, then pause). Needs System Audio Recording. |
+| `pause_media` | `"off"` | `"off"`, `"pause"`, `"fade"` | Pause what is playing while you dictate, and resume it after: off, pause or fade (fade out, then pause, and fade back in). Needs System Audio Recording. |
 | `pause_media_when` | `"speakers"` | `"speakers"`, `"always"` | Pause only when the sound comes from the Mac's speakers, or on any output. |
 | `sounds` | `false` | `true` or `false` | Play start and stop sounds (app only). |
 | `menu_previews` | `false` | `true` or `false` | Show dictation text in the Paste Recent menu (app only). |

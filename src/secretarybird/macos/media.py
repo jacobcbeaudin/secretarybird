@@ -48,8 +48,8 @@ class _Address(ctypes.Structure):
     _fields_ = (("selector", ctypes.c_uint32), ("scope", ctypes.c_uint32), ("element", ctypes.c_uint32))
 
 
-def _address(selector: str, scope: str = GLOBAL, element: int = 0) -> _Address:
-    return _Address(four(selector), four(scope), element)
+def _address(selector: str, scope: str = GLOBAL) -> _Address:
+    return _Address(four(selector), four(scope), 0)
 
 
 @functools.cache
@@ -76,18 +76,18 @@ def _library() -> ctypes.CDLL:
 
 
 class AudioObjects:
-    """Read Core Audio properties. Each read returns None when Core Audio errs."""
+    """Read Core Audio properties, and set the main volume. A read that fails returns None, and a set raises."""
 
     def __init__(self) -> None:
         self._audio = _library()
         self._names: audio_devices.CoreAudio | None = None
 
-    def has(self, obj: int, selector: str, scope: str = GLOBAL, element: int = 0) -> bool:
-        return bool(self._audio.AudioObjectHasProperty(obj, ctypes.byref(_address(selector, scope, element))))
+    def has(self, obj: int, selector: str, scope: str = GLOBAL) -> bool:
+        return bool(self._audio.AudioObjectHasProperty(obj, ctypes.byref(_address(selector, scope))))
 
-    def settable(self, obj: int, selector: str, scope: str = GLOBAL, element: int = 0) -> bool:
+    def settable(self, obj: int, selector: str, scope: str = GLOBAL) -> bool:
         flag = ctypes.c_ubyte(0)
-        where = _address(selector, scope, element)
+        where = _address(selector, scope)
         status = self._audio.AudioObjectIsPropertySettable(obj, ctypes.byref(where), ctypes.byref(flag))
         return bool(status == 0 and flag.value)
 
@@ -261,6 +261,10 @@ class Output:
             self._volume_of = device
         return level
 
+    def volume_now(self) -> float | None:
+        """Return the volume of the device that `volume` last read, or None when it cannot be read."""
+        return None if self._volume_of is None else self._audio.main_volume(self._volume_of)
+
     def set_volume(self, level: float) -> None:
         if self._volume_of is None:
             raise OSError("no volume was read first")
@@ -298,6 +302,7 @@ def media() -> Media:
         hear=output.hear,
         players=output.bundles,
         volume=output.volume,
+        volume_now=output.volume_now,
         set_volume=output.set_volume,
         play_pause=post_play_pause,
     )

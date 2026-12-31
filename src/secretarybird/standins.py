@@ -192,6 +192,7 @@ class FakeMedia:
     sleep: Callable[[float], None] = lambda _seconds: None  # A listen takes the time it listens for.
     listens: int = 0
     pressed: bool = False
+    was_read: bool = False  # Whether `volume` found a level, which `set_volume` needs, as the real one does.
 
     def _check(self, name: str) -> None:
         if name in self.broken:
@@ -235,11 +236,19 @@ class FakeMedia:
         )
 
     def volume(self) -> float | None:
+        self.was_read = False
         self._check("volume")
+        self.was_read = self.level is not None
         return self.level
+
+    def volume_now(self) -> float | None:
+        self._check("volume_now")
+        return self.level if self.was_read else None
 
     def set_volume(self, level: float) -> None:
         self._check("set_volume")
+        if not self.was_read:
+            raise OSError("no volume was read first")
         self.level = level
         self.events.append(f"volume {level:.2f}")
 
@@ -260,6 +269,7 @@ class FakeMedia:
             hear=self.hear,
             players=self.players,
             volume=self.volume,
+            volume_now=self.volume_now,
             set_volume=self.set_volume,
             play_pause=self.play_pause,
         )

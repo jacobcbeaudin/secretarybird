@@ -267,13 +267,14 @@ class PreLoop:
     def restore_now(self, *, with_loop: bool = False) -> None:
         """Restore the clipboard now, and with `with_loop` also restore the loop's clipboard and volume.
 
-        This runs at quit, when the loop may be hung.
+        This runs at quit, when the loop may be hung. The volume goes first, so that a clipboard call
+        that blocks cannot leave it at zero.
         """
+        if with_loop and self.handed_pausing is not None:
+            self.handed_pausing.restore_now()
         self.clipboard.restore_now()
         if with_loop and self.handed is not None:
             self.handed.restore_now(shielded=False)  # Skip the loop's shield, because it would re-raise the quit here.
-        if with_loop and self.handed_pausing is not None:
-            self.handed_pausing.restore_now()
 
 
 def mac_desktop() -> paste.Desktop:

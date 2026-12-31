@@ -962,9 +962,10 @@ def hung(out: Outside, what: str, limit_s: float, entry: Entry | None = None) ->
 
     def act() -> None:
         try:
-            # Do this first, because the exit skips every finally block. The loop's shield is skipped, because
-            # after a stop it would raise KeyboardInterrupt on this thread and skip the save below.
-            out.pausing.restore_now()  # First, so that a clipboard error cannot leave the volume at zero.
+            # Restore here, because the exit skips every finally block. The volume goes first, so that a clipboard call
+            # that blocks cannot leave it at zero. The loop's shield is skipped, because after a stop it would raise
+            # KeyboardInterrupt on this thread and skip the save below.
+            out.pausing.restore_now()
             out.clipboard.restore_now(shielded=False)
             if entry is not None:
                 entry.fail(f"{what} did not return within {limit_s:.0f} s")

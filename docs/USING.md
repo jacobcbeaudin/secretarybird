@@ -64,8 +64,11 @@ to the setting applies to the next dictation.
 - If the key reached some other app and the sound goes on, it is pressed again to undo it.
 - `"fade"` lowers the volume to zero over about 0.12 s before pausing, so the microphone can open about 0.3 s after
   the key-down, and the volume comes back after the check. After the paste it resumes with a fade-in of about
-  0.12 s. If the output's main volume can't be set, it pauses without the fade. If you change the volume while a
-  fade is running, your change is lost.
+  0.12 s. If the output's main volume can't be set, it pauses without the fade.
+- The fade lowers the Mac's output volume, so everything on that output is quiet for that moment. If you change the
+  volume during the fade, it is put back to the earlier level. If that fails, Secretarybird
+  tries again later, unless you have changed the volume since. If it crashes or is force quit in that moment, the
+  volume stays at zero until you turn it up.
 - `pause_media_when` is `"speakers"` by default: only when the sound comes out of the Mac's own speakers, not
   headphones, Bluetooth, HDMI or a USB device. `"always"` allows any output.
 

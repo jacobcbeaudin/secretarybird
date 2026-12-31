@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 TEXT = "Hello there."
 FADE = Settings(pause_media="fade")
 PAUSING = Settings(pause_media="pause")
+BOTH = pytest.mark.parametrize("settings", [PAUSING, FADE], ids=["pause", "fade"])
 
 
 def tone(seconds: float) -> np.ndarray:
@@ -117,6 +118,17 @@ def listening(listen: Callable[[float], list[float]] | None) -> Callable[[], Abs
     return lambda: nullcontext(listen)
 
 
+def blocked_after_key(fake: FakeMedia, release: threading.Event) -> Callable[[], AbstractContextManager[object]]:
+    """Return a `Media.hear` whose listens after the key wait for `release`, so a fade is held at zero until then."""
+
+    def listen(seconds: float) -> list[float]:
+        if fake.pressed:
+            release.wait(5.0)
+        return fake.listen(seconds)
+
+    return listening(listen)
+
+
 def keys_of(events: list[str]) -> list[str]:
     return [e for e in events if not e.startswith(("volume", "pill", "poll"))]
 
@@ -176,9 +188,13 @@ def test_a_fade_pauses_at_zero_volume_waits_for_the_sound_and_only_then_restores
     assert helper.count("poll") == 3
 
 
+@BOTH
 def test_a_resume_that_comes_while_the_pause_is_still_settling_takes_over_the_key_and_presses_once(
-    said: Callable[[], list[str]],
+    said: Callable[[], list[str]], monkeypatch: pytest.MonkeyPatch, settings: Settings
 ) -> None:
+    fade = settings is FADE
+    if not fade:
+        monkeypatch.setattr(pause_media, "PAUSE_LIMIT_S", 0.05)
     release, reached = threading.Event(), threading.Event()
     events: list[str] = []
     fake = FakeMedia(events=events)
@@ -190,7 +206,7 @@ def test_a_resume_that_comes_while_the_pause_is_still_settling_takes_over_the_ke
         return fake.listen(seconds)
 
     pausing = Pausing(replace(fake.media(), hear=listening(listen)), lambda _s: None, lambda: 0)
-    pausing.begin("fade", "speakers")  # Returns at silence, with the helper still to settle.
+    pausing.begin(settings.pause_media, "speakers")  # Returns at zero or at the limit, with the helper to settle.
     assert reached.wait(2.0)
     assert fake.presses == 1
     assert "volume 0.80" not in events  # Not restored yet.
@@ -204,20 +220,60 @@ def test_a_resume_that_comes_while_the_pause_is_still_settling_takes_over_the_ke
     assert fake.playing
     assert not [line for line in said() if "another app" in line]
     volumes = [e for e in events if e.startswith("volume")]
+    if not fade:
+        assert volumes == []
+        return
     assert volumes[FADE_STEPS - 1 : FADE_STEPS + 1] == ["volume 0.00", "volume 0.00"]  # The resume takes over at zero.
     assert (volumes[-1], fake.level) == ("volume 0.80", 0.8)  # Back to the user's level, not the zero it found.
 
 
-def test_a_tap_that_ends_before_the_helper_has_pressed_the_key_resumes_once_after_it() -> None:
-    r = rig(FADE)
+@BOTH
+def test_a_tap_that_ends_after_the_helper_has_pressed_the_key_resumes_once(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    r = rig(settings)
+    pressed = threading.Event()
+
+    def play_pause() -> None:
+        r.fake.play_pause()
+        pressed.set()
+
+    r.out = replace(r.out, media=replace(r.fake.media(), play_pause=play_pause))
+    begin = r.out.pausing.begin
+
+    def begin_and_press(mode: pause_media.PauseMedia, when: pause_media.PauseWhen) -> None:
+        begin(mode, when)
+        assert pressed.wait(5.0)
+
+    monkeypatch.setattr(r.out.pausing, "begin", begin_and_press)
     r.once(0.1)
+    join_pause_helpers()
     assert r.fake.presses == 2
+    assert (r.fake.level, r.fake.playing) == (0.8, True)
+
+
+def test_a_tap_that_ends_before_the_helper_has_pressed_the_key_presses_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    r = rig(FADE)
+    ended = threading.Event()
+    move = r.out.pausing._move
+
+    def move_late(*args: object, press: bool = False) -> bool:
+        if press:
+            ended.wait(5.0)
+        return move(*args, press=press)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(r.out.pausing, "_move", move_late)
+    r.once(0.1)
+    ended.set()
+    join_pause_helpers()
+    assert r.fake.presses == 0
     assert (r.fake.level, r.fake.playing) == (0.8, True)
 
 
 def test_a_fade_resumes_from_zero_and_ends_at_the_original_volume_after_the_paste() -> None:
     r = rig(FADE)
-    r.once()
+    entry = r.once()
+    assert entry.timings_ms["resume_media"] >= pause_media.FADE_S * 1000
     after = [e for e in r.events[r.events.index("paste") + 1 :] if not e.startswith("pill")]
     assert after[:2] == ["volume 0.00", "key"]
     levels = [float(e.removeprefix("volume ")) for e in after if e.startswith("volume ")]
@@ -228,11 +284,24 @@ def test_a_fade_resumes_from_zero_and_ends_at_the_original_volume_after_the_past
 
 
 def test_a_fade_holds_the_microphone_for_the_listen_and_the_ramp_and_the_fade_in_is_as_long() -> None:
-    r = rig(FADE)
-    entry = r.once()
-    wait = (2 * pause_media.LISTEN_S + pause_media.FADE_S) * 1000
-    assert entry.timings_ms["pause_media"] == pytest.approx(wait, abs=50)
-    assert entry.timings_ms["resume_media"] == pytest.approx(pause_media.FADE_S * 1000, abs=50)
+    slept = [0.0]  # The only clock, so real time does not count.
+
+    def sleep(seconds: float) -> None:
+        slept[0] += seconds
+
+    fake, release = FakeMedia(sleep=sleep), threading.Event()
+    media = replace(fake.media(), hear=blocked_after_key(fake, release))
+    pausing = Pausing(media, sleep, lambda: round(slept[0] * 1e9))
+    pausing.begin("fade", "speakers")
+    release.set()
+    join_pause_helpers()
+    pausing.resume()
+    pausing.wait()
+    assert pausing.pause_span is not None
+    assert pausing.resume_span is not None
+    held, faded_in = (end - start for start, end in (pausing.pause_span, pausing.resume_span))
+    assert held / 1e9 == pytest.approx(2 * pause_media.LISTEN_S + pause_media.FADE_S)
+    assert faded_in / 1e9 == pytest.approx(pause_media.FADE_S)
 
 
 def test_a_fade_falls_back_to_one_press_when_the_volume_cannot_be_set() -> None:
@@ -600,11 +669,26 @@ def test_each_pause_is_resumed_only_once() -> None:
     assert r.fake.presses == 2
 
 
-@pytest.mark.parametrize("broken", ["qualifies", "hear", "listen", "players", "volume", "play_pause", "set_volume"])
-def test_a_core_audio_error_never_breaks_the_dictation_and_leaves_the_volume_alone(broken: str) -> None:
-    r = rig(FADE, broken={broken})
+@BOTH
+@pytest.mark.parametrize(
+    ("broken", "presses"),
+    [
+        ("qualifies", 0),
+        ("hear", 0),
+        ("listen", 0),
+        ("players", 2),
+        ("volume", 2),
+        ("play_pause", 0),
+        ("set_volume", 2),
+    ],
+)
+def test_a_core_audio_error_never_breaks_the_dictation_and_leaves_the_volume_alone(
+    broken: str, presses: int, settings: Settings
+) -> None:
+    r = rig(settings, broken={broken})
     entry = r.once()
     assert (entry.outcome, entry.text) == (Outcome.PASTED, TEXT)
+    assert r.fake.presses == presses  # A volume error costs the fade, not the pause.
     assert r.fake.level == 0.8
     assert r.fake.playing
 
@@ -620,14 +704,14 @@ class Dies(FakeMedia):
         super().set_volume(level)
 
 
-def test_a_volume_error_halfway_down_restores_the_volume_and_presses_nothing() -> None:
+def test_a_volume_error_halfway_down_restores_the_volume_and_pauses_without_a_fade() -> None:
     fake = Dies()
     r = rig(FADE)
     r.out = replace(r.out, media=replace(fake.media(), play_pause=fake.play_pause))
     entry = r.once()
     assert entry.outcome == Outcome.PASTED
-    assert fake.presses == 0
-    assert fake.level == 0.8
+    assert [e for e in fake.events if e != "poll"] == ["volume 0.70", "volume 0.60", "volume 0.80", "key", "key"]
+    assert fake.playing
 
 
 def test_a_pause_helper_that_unblocks_after_the_dictation_gave_up_on_it_presses_nothing(
@@ -843,8 +927,8 @@ def test_a_volume_that_cannot_be_put_back_is_logged_and_never_raised() -> None:
 def test_a_fade_has_its_steps_from_the_start_to_the_end_and_the_last_is_exact() -> None:
     levels = fade_levels(0.8, 0.0)
     assert len(levels) == FADE_STEPS
-    assert levels[:FADE_STEPS] == sorted(levels[:FADE_STEPS], reverse=True)  # Whatever the helper did after.
-    assert levels[FADE_STEPS - 1] == 0.0
+    assert levels == sorted(levels, reverse=True)
+    assert levels[-1] == 0.0
     assert fade_levels(0.0, 0.6)[-1] == 0.6
 
 
@@ -855,6 +939,213 @@ def test_the_wait_for_the_pause_is_not_counted_as_a_slow_microphone(said: Callab
     entry.timings_ms["pause_media"] = 0.0
     dictation.tell(entry, Settings())
     assert [line for line in said() if "took 400 ms" in line]
+
+
+def test_a_volume_error_at_the_resume_still_presses_the_key_once_and_the_next_dictation_puts_the_volume_back() -> None:
+    fake, release = FakeMedia(), threading.Event()
+    pausing = Pausing(replace(fake.media(), hear=blocked_after_key(fake, release)), lambda _s: None, lambda: 0)
+    pausing.begin("fade", "speakers")
+    fake.broken = {"set_volume"}
+    pausing.resume()
+    pausing.wait()
+    assert (fake.presses, fake.playing) == (2, True)
+    release.set()
+    join_pause_helpers()
+    assert (fake.presses, fake.level) == (2, 0.0)
+    fake.broken = set()
+    fake.pressed = False
+    pausing.begin("fade", "speakers")
+    join_pause_helpers()
+    pausing.resume()
+    pausing.wait()
+    assert (fake.presses, fake.level) == (4, 0.8)  # Not the zero that the output read.
+
+
+@pytest.mark.parametrize("again", ["pause", "quit"])
+@pytest.mark.parametrize(
+    ("now", "broken", "ends"),
+    [(0.0, set(), 0.8), (0.2, set(), 0.2), (0.0, {"volume_now"}, 0.0)],
+    ids=["untouched", "changed by the user", "unreadable"],
+)
+def test_a_level_that_could_not_be_put_back_is_written_later_only_if_the_output_is_as_the_fade_left_it(
+    now: float, broken: set[str], ends: float, again: str
+) -> None:
+    fake, release = FakeMedia(), threading.Event()
+    pausing = Pausing(replace(fake.media(), hear=blocked_after_key(fake, release)), lambda _s: None, lambda: 0)
+    pausing.begin("fade", "speakers")
+    fake.broken = {"set_volume"}
+    release.set()
+    join_pause_helpers()
+    assert fake.level == 0.0
+    fake.level, fake.broken = now, broken
+    if again == "quit":
+        pausing.restore_now()
+    else:
+        pausing.begin("pause", "speakers")  # Nothing plays now, so the key is not pressed again.
+        join_pause_helpers()
+    assert (fake.level, fake.presses) == (ends, 1)
+
+
+def test_a_restore_that_fails_again_keeps_the_level_and_skips_the_fade_until_the_output_takes_it() -> None:
+    fake, release = FakeMedia(), threading.Event()
+    pausing = Pausing(replace(fake.media(), hear=blocked_after_key(fake, release)), lambda _s: None, lambda: 0)
+    pausing.begin("fade", "speakers")
+    fake.broken = {"set_volume"}
+    release.set()
+    join_pause_helpers()
+    assert fake.level == 0.0
+    fake.playing, fake.pressed = True, False
+    pausing.begin("fade", "speakers")  # The write fails again, so this one pauses without a fade.
+    join_pause_helpers()
+    assert (fake.level, fake.presses) == (0.0, 2)
+    fake.broken = set()
+    pausing.restore_now()
+    assert fake.level == 0.8  # Not the zero that a new read would have saved.
+
+
+@dataclass
+class TwoOutputs:
+    """Stand in for `mac.AudioObjects` with two outputs, 7 and 8."""
+
+    default: int = 7
+    levels: dict[int, float] = field(default_factory=lambda: {7: 0.5, 8: 0.3})
+    refuses: bool = False  # Whether a write to output 7 fails.
+    writes: list[int] = field(default_factory=list)
+
+    def u32(self, obj: int, selector: str, scope: str = "glob") -> int | None:
+        return self.default
+
+    def has(self, obj: int, selector: str, scope: str = "glob") -> bool:
+        return True
+
+    settable = has
+
+    def main_volume(self, obj: int) -> float | None:
+        return self.levels.get(obj)
+
+    def set_main_volume(self, obj: int, level: float) -> None:
+        if obj == 7 and self.refuses:
+            raise OSError("refused")
+        self.writes.append(obj)
+        self.levels[obj] = level
+
+
+@pytest.mark.parametrize(
+    ("then", "levels"),
+    [("works", {7: 0.5, 8: 0.3}), ("is gone", {8: 0.3})],
+)
+def test_after_a_failed_restore_a_fade_works_on_another_output_once_the_first_is_settled(
+    then: str, levels: dict[int, float]
+) -> None:
+    fake, release, audio = FakeMedia(), threading.Event(), TwoOutputs()
+    output = mac.Output(audio)  # ty: ignore[invalid-argument-type]
+    media = replace(
+        fake.media(),
+        hear=blocked_after_key(fake, release),
+        volume=output.volume,
+        volume_now=output.volume_now,
+        set_volume=output.set_volume,
+    )
+    pausing = Pausing(media, lambda _s: None, lambda: 0)
+    pausing.begin("fade", "speakers")
+    audio.refuses = True
+    release.set()
+    join_pause_helpers()
+    assert audio.levels == {7: 0.0, 8: 0.3}
+    audio.default, fake.playing, fake.pressed = 8, True, False
+    audio.refuses = then != "works"
+    if then == "is gone":
+        del audio.levels[7]
+    audio.writes.clear()
+    pausing.begin("fade", "speakers")
+    join_pause_helpers()
+    assert audio.levels == levels
+    assert audio.writes == [7] * (then == "works") + [8] * (FADE_STEPS + 1)
+
+
+@pytest.mark.parametrize(("level", "lines"), [(None, 1), (0.8, 0)])
+def test_the_log_says_that_the_volume_cannot_be_set_only_when_that_is_why_there_is_no_fade(
+    said: Callable[[], list[str]], level: float | None, lines: int
+) -> None:
+    fake = FakeMedia(level=level)
+
+    def listen(seconds: float) -> list[float]:
+        if fake.listens == 1 and level is not None:
+            pausing.resume()  # The dictation ends just before the fade.
+        return fake.listen(seconds)
+
+    pausing = Pausing(replace(fake.media(), hear=listening(listen)), lambda _s: None, lambda: 0)
+    pausing.begin("fade", "speakers")
+    join_pause_helpers()
+    assert fake.presses == lines
+    assert len([line for line in said() if "volume cannot be set" in line]) == lines
+
+
+def test_a_late_pause_helper_cannot_take_the_volume_from_a_newer_dictation(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake, late, release, first_hears = FakeMedia(), threading.Event(), threading.Event(), threading.Event()
+
+    def listen_late(_seconds: float) -> list[float]:
+        first_hears.set()
+        return [0.1] * 4 if late.wait(5.0) else []
+
+    hears = iter([listening(listen_late), blocked_after_key(fake, release)])
+    pausing = Pausing(replace(fake.media(), hear=lambda: next(hears)()), lambda _s: None, lambda: 0)
+    with monkeypatch.context() as short:
+        short.setattr(pause_media, "WAITING_NOTICE_S", 0.05)
+        short.setattr(pause_media, "PAUSE_LIMIT_S", 0.1)
+        pausing.begin("fade", "speakers")  # Returns at the limit, with its helper still blocked.
+    assert first_hears.wait(5.0)
+    [first] = [t for t in threading.enumerate() if t.name == pause_media.PAUSE_THREAD]
+    pausing.begin("fade", "speakers")  # Returns with the volume held at zero.
+    volumes = [e for e in fake.events if e.startswith("volume")]
+    late.set()
+    first.join(5.0)
+    assert not first.is_alive()
+    assert [e for e in fake.events if e.startswith("volume")] == volumes
+    release.set()
+    join_pause_helpers()
+    pausing.resume()
+    pausing.wait()
+    assert (fake.level, fake.presses, fake.playing) == (0.8, 2, True)
+
+
+def test_a_fade_stops_and_puts_the_volume_back_when_its_dictation_ends() -> None:
+    fake = FakeMedia()
+    pausing = hooked(fake, lambda p, n: p.resume() if n == 3 else None)
+    pausing.begin("fade", "speakers")
+    join_pause_helpers()
+    assert fake.events == ["volume 0.70", "volume 0.60", "volume 0.50", "volume 0.80"]
+
+
+def test_a_quit_puts_the_volume_back_before_either_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    did: list[str] = []
+    out = stand_ins(tone(1.0), lambda _s: "")[0]
+    before_loop = startup.PreLoop.on(out.desktop)
+    before_loop.hand_over(out)
+    monkeypatch.setattr(before_loop.clipboard, "restore_now", lambda: did.append("clipboard"))
+    monkeypatch.setattr(out.clipboard, "restore_now", lambda **_how: did.append("the loop's clipboard"))
+    monkeypatch.setattr(out.pausing, "restore_now", lambda: did.append("volume"))
+    before_loop.restore_now(with_loop=True)
+    assert did == ["volume", "clipboard", "the loop's clipboard"]
+
+
+@BOTH
+def test_nothing_is_faded_or_paused_after_the_restore_of_an_exit(settings: Settings) -> None:
+    fake = FakeMedia()
+    pausing = Pausing(fake.media(), lambda _s: None, lambda: 0)
+    pausing.restore_now()
+    pausing.begin(settings.pause_media, "speakers")
+    join_pause_helpers()
+    assert fake.events == []
+
+
+def test_the_stand_in_refuses_a_volume_that_was_not_read_first() -> None:
+    fake = FakeMedia()
+    with pytest.raises(OSError, match="no volume was read"):
+        fake.set_volume(0.1)
+    fake.volume()
+    fake.set_volume(0.1)
+    assert fake.level == 0.1
 
 
 @dataclass
@@ -879,10 +1170,10 @@ class FakeAudio:
     def string(self, obj: int, selector: str) -> str | None:
         return "uid" if obj == DEVICE else self.processes[obj][1]
 
-    def has(self, obj: int, selector: str, scope: str = "glob", element: int = 0) -> bool:
+    def has(self, obj: int, selector: str, scope: str = "glob") -> bool:
         return self.main is not None and selector == mac.MAIN_VOLUME
 
-    def settable(self, obj: int, selector: str, scope: str = "glob", element: int = 0) -> bool:
+    def settable(self, obj: int, selector: str, scope: str = "glob") -> bool:
         return self.writable
 
     def main_volume(self, obj: int) -> float | None:
@@ -1069,6 +1360,9 @@ def test_the_real_output_cannot_be_written_to_by_a_test() -> None:
         pytest.skip("this output's volume cannot be set")
     with pytest.raises(AssertionError, match="changed the real volume"):
         output.set_volume(0.5)
+
+
+def test_a_test_cannot_post_a_real_media_key() -> None:
     with pytest.raises(AssertionError, match="media key"):
         mac.post_play_pause()
 
@@ -1132,6 +1426,30 @@ def test_the_first_buffers_of_a_new_tap_are_not_counted_as_silence() -> None:
 def press_during_the_pause(r: Rig, kind: KeyKind, at_s: float) -> None:
     r.keys.events.append(KeyEvent(kind, r.clock.now() + round(at_s * 1e9)))
     r.keys.events.sort(key=lambda e: e.t)
+
+
+def test_an_escape_while_a_fade_holds_the_volume_at_zero_resumes_once_and_puts_the_volume_back() -> None:
+    release = threading.Event()
+    at_transcribing: list[float | None] = []
+
+    def transcribe(_samples: np.ndarray) -> str:
+        at_transcribing.append(r.fake.level)
+        return TEXT
+
+    r = rig(transcribe=transcribe)  # Not FADE, whose rig waits here for the pause helper to finish.
+    r.out = replace(
+        r.out,
+        media=replace(r.fake.media(), hear=blocked_after_key(r.fake, release)),
+        pause_choice=lambda: ("fade", "speakers"),
+    )
+    press_during_the_pause(r, KeyKind.ESCAPE, 1.0)  # The microphone opened after about 0.2 s.
+    entry = r.once(3.0)
+    assert "mic" in r.events
+    assert (entry.outcome, r.clipboard.pasted) == (Outcome.CANCELLED, [])
+    assert at_transcribing == [0.0]
+    release.set()
+    join_pause_helpers()
+    assert (r.fake.presses, r.fake.playing, r.fake.level) == (2, True, 0.8)
 
 
 def test_another_key_while_the_media_is_pausing_keeps_the_hold_and_copies() -> None:

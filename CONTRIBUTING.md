@@ -71,6 +71,17 @@ Do these before a release with real key presses. On macOS 26, a simulated key ch
 key, so these can't be automated.
 
 - [ ] In TextEdit, hold Right Option, speak and release. The text is pasted.
+- [ ] With `stray_keys` at `"paste"`, hold Right Option in TextEdit, speak, press a letter after about a second and
+  keep speaking. The recording continues, and the text is pasted at the release.
+- [ ] Do the same with `"copy"`. The recording continues, and the text is copied, not pasted.
+- [ ] Do the same with `"cancel"`. The recording ends at the letter, the Cancelled card shows once, nothing is
+  pasted or copied, and the text is in History.
+- [ ] With `stray_keys` at `"paste"` and `pause_media` on, play media and hold Right Option. While the pill says it is
+  waiting for audio to stop, press Cmd-Tab to go to another app, then speak and release. The text is copied, not
+  pasted.
+- [ ] With each value, press Esc after about a second instead. The Cancelled card shows once, nothing is pasted or
+  copied, and the text is in History.
+- [ ] With each value, press a letter within 0.3 s of Right Option. No card shows and nothing is saved in History.
 - [ ] From another app, press Ctrl-Opt-V, then Ctrl-Opt-X. The last dictation is pasted, then copied.
 - [ ] With the menu bar menu open, press Ctrl-Opt-V. It's fine if nothing happens, as long as the menu shows
   Paste Last Dictation.

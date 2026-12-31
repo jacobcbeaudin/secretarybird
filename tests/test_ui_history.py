@@ -9,6 +9,7 @@ import AppKit
 import pytest
 
 from secretarybird import dictionary, history, keys, logs, store
+from secretarybird.dictation import EARLY_KEY_WHY, KEPT_ON_WHY, STRAY_WHY
 from secretarybird.dictionary import Term
 from secretarybird.history import Dictation, Reader
 from secretarybird.macos import runloop
@@ -253,6 +254,20 @@ def test_a_cancelled_dictation_is_named_in_its_row_and_detail() -> None:
     cancelled = ui_history.make_item(dictation("d-9", "hello", outcome="cancelled", reason=reason), (), "Today")
     assert ui_history.badge(cancelled) == "Cancelled"
     assert ui_history.meta_line(cancelled) == "Cancelled: Esc was pressed during the hold."
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reason", "line"),
+    [
+        ("copied", STRAY_WHY, "Copied: another key was pressed during the hold."),
+        ("copied", EARLY_KEY_WHY, "Copied: another key was pressed before the front app was read."),
+        ("pasted", KEPT_ON_WHY, "Pasted: the recording continued after another key was pressed."),
+        ("cancelled", STRAY_WHY, "Cancelled: another key was pressed during the hold."),
+    ],
+)
+def test_a_dictation_with_another_key_in_its_hold_says_so(outcome: str, reason: str, line: str) -> None:
+    made = ui_history.make_item(dictation("d-9", "hello", outcome=outcome, reason=reason), (), "Today")
+    assert ui_history.meta_line(made) == line
 
 
 def test_the_fix_hint_shows_with_no_words_selected_and_hides_with_some(tmp_path: Path) -> None:

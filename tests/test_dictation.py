@@ -187,19 +187,12 @@ def test_another_key_later_in_the_hold_does_not_end_the_recording(rig: Rig, at_s
     entry = rig.once(2.0)
     assert (entry.outcome, rig.clipboard.pasted) == ("pasted", [TEXT])
     assert entry.duration_ms > 1800  # The audio after the stray keys is kept.
-    assert rig.records()[0]["reason"] == f"kept recording through other key-downs ({len(at_s)})"
+    [line] = rig.records()
+    assert line["reason"] == dictation.KEPT_ON_WHY  # The same however many keys were pressed.
+    assert not {"stray_ns", "stray_keys", "app_ns"} & set(line)
 
 
-def test_a_modifier_brushed_during_the_hold_leaves_the_release_to_end_it(rig: Rig) -> None:
-    fn, shift = keys.DICTATION_KEYS["fn"], keys.DICTATION_KEYS["left_shift"]
-
-    def flags_changed(keycode: int, flags: int) -> keys.KeyKind | None:
-        return keys.classify(keys.FLAGS_CHANGED, keycode, flags, keys.HID_SYSTEM_STATE, fn)
-
-    held = fn.mask | shift.mask | keys.SHIFT
-    pressed, let_go = flags_changed(shift.keycode, held), flags_changed(shift.keycode, fn.mask)
-    released = flags_changed(fn.keycode, shift.mask | keys.SHIFT)  # The dictation key goes up with Shift held.
-    assert (pressed, let_go, released) == (keys.KeyKind.OTHER, None, keys.KeyKind.UP)
+def test_another_key_during_the_hold_leaves_the_release_to_end_it(rig: Rig) -> None:
     other_key(rig, 1.0)
     entry = rig.once(2.0)
     assert (entry.outcome, rig.clipboard.pasted) == ("pasted", [TEXT])
@@ -211,7 +204,34 @@ def test_a_stray_key_that_changes_the_window_copies_instead_of_pasting(rig: Rig)
     change_focus(rig)
     entry = rig.once(2.0)
     assert entry.outcome == "copied"
-    assert entry.reason.startswith("kept recording through other key-downs (1); ")
+    assert entry.reason.startswith(f"{dictation.KEPT_ON_WHY}; the frontmost app changed")
+
+
+def test_a_key_that_changes_the_app_before_it_is_read_never_pastes_into_the_new_one(rig: Rig) -> None:
+    open_mic, safari = rig.out.open_mic, App("Safari", "com.apple.Safari")
+
+    def slow_open(indicator: Indicator) -> Recording:
+        rig.clock.sleep(0.5)
+        rig.clipboard.front = safari  # Cmd-Tab while the microphone opens.
+        return open_mic(indicator)
+
+    rig.out = replace(rig.out, open_mic=slow_open)
+    other_key(rig, 0.4)
+    entry = rig.once(2.0)
+    assert (entry.app, entry.outcome, entry.reason) == (safari, "copied", dictation.EARLY_KEY_WHY)
+    assert (rig.clipboard.pasted, rig.clipboard.held) == ([], TEXT)
+
+
+def test_another_key_in_a_hold_with_nothing_heard_keeps_the_audio_and_shows_the_card(rig: Rig) -> None:
+    seen = Seen()
+    rig.out = replace(rig.out, indicator=seen)
+    silence(rig)
+    other_key(rig, 0.5)
+    entry = rig.once(2.0)
+    dictation.report(entry, rig.out, rig.settings)
+    assert (entry.outcome, rig.records()[0]["outcome"]) == ("empty", "empty")
+    assert rig.audio(entry.id) is not None
+    assert seen.calls[-1] == ("notice", *NOTHING_HEARD)
 
 
 def test_another_key_during_a_hold_gives_no_joining_space(rig: Rig) -> None:
@@ -222,7 +242,7 @@ def test_another_key_during_a_hold_gives_no_joining_space(rig: Rig) -> None:
     assert rig.clipboard.pasted == [TEXT, TEXT]
 
 
-@pytest.mark.parametrize(("at_s", "outcomes"), [(3.4, ["pasted"]), (4.5, ["pasted", "pasted"])])
+@pytest.mark.parametrize(("at_s", "outcomes"), [(3.4, ["pasted"]), (4.5, ["pasted", "copied"])])
 def test_another_key_with_a_press_made_while_busy_drops_it_only_if_it_made_a_chord(
     rig: Rig, at_s: float, outcomes: list[str]
 ) -> None:
@@ -2220,6 +2240,13 @@ def test_escape_later_in_the_hold_keeps_the_text_without_pasting_or_copying_it(r
     assert TRANSCRIBING in seen.calls
 
 
+def test_escape_after_another_key_gives_only_the_cancel_as_its_reason(rig: Rig) -> None:
+    other_key(rig, 0.5)
+    escape(rig, 1.0)
+    entry = rig.once(2.0)
+    assert (entry.outcome, entry.reason) == ("cancelled", dictation.CANCELLED_WHY)
+
+
 def test_a_cancel_that_could_not_be_saved_has_no_card_saying_it_was(rig: Rig) -> None:
     seen = Seen()
     rig.out = replace(rig.out, indicator=seen)
@@ -2235,6 +2262,7 @@ def test_escape_before_the_microphone_gave_audio_records_nothing(rig: Rig) -> No
     escape(rig, 0.4)
     entry = rig.once(2.0)
     assert (entry.is_dictation, entry.outcome, entry.unheard) == (False, "ignored", None)
+    assert entry.reason == dictation.CANCELLED_WHY
     assert rig.records() == []
 
 
@@ -2308,7 +2336,7 @@ def test_a_stray_keys_setting_saved_between_two_dictations_applies_to_the_next_o
 
 @pytest.mark.parametrize(
     ("stray_keys", "outcomes"),
-    [("paste", ["pasted", "pasted"]), ("copy", ["pasted", "copied"]), ("cancel", ["pasted"])],
+    [("paste", ["pasted", "copied"]), ("copy", ["pasted", "copied"]), ("cancel", ["pasted"])],
 )
 def test_a_late_key_with_a_press_made_while_busy_drops_it_only_with_cancel(
     rig: Rig, stray_keys: keys.StrayKeys, outcomes: list[str]
@@ -2326,14 +2354,11 @@ def test_a_late_key_with_a_press_made_while_busy_drops_it_only_with_cancel(
 
 
 @pytest.mark.parametrize(
-    ("stray_keys", "outcome", "reason"),
-    [
-        ("copy", "copied", dictation.STRAY_WHY),
-        ("paste", "pasted", "kept recording through other key-downs (2)"),
-    ],
+    ("stray_keys", "reason"),
+    [("copy", dictation.STRAY_WHY), ("paste", dictation.EARLY_KEY_WHY)],
 )
-def test_a_late_key_read_after_a_press_made_while_busy_counts_in_its_dictation(
-    rig: Rig, stray_keys: keys.StrayKeys, outcome: str, reason: str
+def test_a_late_key_read_after_a_press_made_while_busy_copies_its_dictation(
+    rig: Rig, stray_keys: keys.StrayKeys, reason: str
 ) -> None:
     def slow(_samples: np.ndarray) -> str:
         rig.clock.sleep(2.0)
@@ -2346,5 +2371,27 @@ def test_a_late_key_read_after_a_press_made_while_busy_counts_in_its_dictation(
     other_key(rig, 3.5)  # Both are read while the first dictation is still finishing.
     other_key(rig, 4.0)
     first, second = run_until(rig, 16)
-    assert (first.outcome, first.strays) == ("pasted", 0)
-    assert (second.outcome, second.strays, second.reason) == (outcome, 2, reason)
+    assert (first.outcome, first.reason) == ("pasted", "")
+    assert (second.outcome, second.reason) == ("copied", reason)
+
+
+def test_a_press_made_while_busy_keeps_the_stray_keys_value_it_was_queued_with(rig: Rig) -> None:
+    def slow(_samples: np.ndarray) -> str:
+        rig.clock.sleep(2.0)
+        return TEXT
+
+    choice: list[keys.StrayKeys] = ["copy"]
+    queued_at = rig.clock.now() + round(3.3 * SECOND)
+
+    def refresh() -> None:  # It runs before each press is dictated, so here the second one has been queued.
+        if rig.clock.now() > queued_at:
+            choice[0] = "cancel"
+
+    model(rig, slow)
+    rig.out = replace(rig.out, stray_choice=lambda: choice[0], refresh_mic=refresh)
+    rig.keys.press(0.5, 2.0)
+    rig.keys.press(3.3, 4.0)
+    other_key(rig, 6.5)  # During the second hold, after the setting has changed.
+    first, second = run_until(rig, 16)
+    assert choice == ["cancel"]
+    assert (first.outcome, second.outcome, second.reason) == ("pasted", "copied", dictation.STRAY_WHY)

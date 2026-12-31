@@ -20,6 +20,7 @@ The only network request is the speech model download, which happens when you cl
 - To delete one dictation, select it in History and press Delete. Its text, audio and corrections are removed
   and the freed space in the database is overwritten with zeros. A term you added to the Dictionary from it
   stays there. Backups such as Time Machine keep their own copies.
+- A dictation you cancel keeps its text and audio in History until you delete it, like any other.
 - To delete the whole history, quit the app and move `secretarybird.db`, `secretarybird.db-wal` and
   `secretarybird.db-shm` out of the folder. Any folders there named "set aside" followed by a time were left by
   Start Over (see below). They hold older histories, so move them out as well.

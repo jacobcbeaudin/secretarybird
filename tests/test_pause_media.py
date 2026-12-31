@@ -1134,13 +1134,13 @@ def press_during_the_pause(r: Rig, kind: KeyKind, at_s: float) -> None:
     r.keys.events.sort(key=lambda e: e.t)
 
 
-def test_another_key_brushed_while_the_media_is_pausing_does_not_drop_the_hold() -> None:
+def test_another_key_while_the_media_is_pausing_keeps_the_hold_and_copies() -> None:
     r = rig(lag=20)  # The sound takes 0.8 s to stop.
     press_during_the_pause(r, KeyKind.OTHER, 0.4)
     press_during_the_pause(r, KeyKind.OTHER, 0.6)
     entry = r.once(3.0)
-    assert (entry.outcome, r.clipboard.pasted) == ("pasted", [TEXT])
-    assert entry.strays == 2
+    assert (entry.outcome, entry.reason) == ("copied", dictation.EARLY_KEY_WHY)
+    assert (r.clipboard.pasted, r.clipboard.held) == ([], TEXT)
 
 
 def test_a_release_after_a_brushed_key_still_says_the_media_was_pausing() -> None:
@@ -1148,23 +1148,38 @@ def test_a_release_after_a_brushed_key_still_says_the_media_was_pausing() -> Non
     press_during_the_pause(r, KeyKind.OTHER, 0.4)
     entry = r.once(0.5)
     assert (entry.outcome, entry.unheard) == ("ignored", dictation.Unheard.MEDIA)
+    assert entry.reason == dictation.WAITED_WHY
     assert "mic" not in r.events
 
 
-@pytest.mark.parametrize(("kind", "at_s"), [(KeyKind.OTHER, 0.1), (KeyKind.ESCAPE, 0.1), (KeyKind.ESCAPE, 0.5)])
-def test_a_chord_or_escape_while_the_media_is_pausing_drops_the_press(kind: KeyKind, at_s: float) -> None:
+@pytest.mark.parametrize(
+    ("kind", "at_s", "reason"),
+    [
+        (KeyKind.OTHER, 0.1, dictation.CHORD_WHY),
+        (KeyKind.ESCAPE, 0.1, dictation.CHORD_WHY),
+        (KeyKind.ESCAPE, 0.5, dictation.WAITED_ESC_WHY),
+    ],
+)
+def test_a_chord_or_escape_while_the_media_is_pausing_drops_the_press(kind: KeyKind, at_s: float, reason: str) -> None:
     r = rig(lag=20)
     press_during_the_pause(r, kind, at_s)
     entry = r.once(3.0)
-    assert (entry.outcome, entry.unheard) == ("ignored", None)
+    assert (entry.outcome, entry.reason, entry.unheard) == ("ignored", reason, None)
     assert "mic" not in r.events
     assert (r.fake.presses, r.fake.playing) == (2, True)
 
 
-@pytest.mark.parametrize(("stray_keys", "outcome"), [("paste", "pasted"), ("copy", "copied"), ("cancel", "ignored")])
-def test_a_late_key_while_the_media_is_pausing_follows_stray_keys(stray_keys: str, outcome: str) -> None:
+@pytest.mark.parametrize(
+    ("stray_keys", "outcome", "reason"),
+    [
+        ("paste", "copied", dictation.EARLY_KEY_WHY),
+        ("copy", "copied", dictation.STRAY_WHY),
+        ("cancel", "ignored", dictation.WAITED_KEY_WHY),
+    ],
+)
+def test_a_late_key_while_the_media_is_pausing_follows_stray_keys(stray_keys: str, outcome: str, reason: str) -> None:
     r = rig(Settings.model_validate({"pause_media": "pause", "stray_keys": stray_keys}), lag=20)
     press_during_the_pause(r, KeyKind.OTHER, 0.4)
     entry = r.once(3.0)
-    assert entry.outcome == outcome
+    assert (entry.outcome, entry.reason) == (outcome, reason)
     assert ("mic" in r.events) is (stray_keys != "cancel")

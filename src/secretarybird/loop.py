@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -48,6 +49,15 @@ REFUSED: dict[Why, tuple[str, str]] = {  # Each value is (what happened, what to
 }
 
 
+@dataclass(frozen=True)
+class Held:
+    """A key-down that came while the loop was busy, and what `waiting` read for its hold."""
+
+    down: KeyEvent
+    stray_keys: StrayKeys  # The hold keeps this value even if the setting changes before it is dictated.
+    stray_ns: int | None = None  # When another key was first pressed in the hold, after the chord time.
+
+
 def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entry]) -> None:
     """Wait for a key-down and dictate, repeating until a stop raises KeyboardInterrupt.
 
@@ -56,7 +66,7 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
     out.indicator.show(State.REST)
     out.presses.attach(out.indicator)  # A key-down during a request can come before the first dictation.
     told_unread = told_unsaved = False
-    kept: tuple[KeyEvent, int] | None = None  # A key-down and the other key-downs that came after it.
+    kept: Held | None = None
     join: dictation.Join | None = None
     busy: tuple[int, int] | None = None  # From the last key-down to its paste. A request in that span is dropped.
     try:
@@ -69,7 +79,7 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
                 serve_request(request, out, settings, busy)
                 join = None
                 kept = waiting(out, dictation.stray_keys_now(out, settings), join)
-            strays = 0
+            held = None
             if kept is None:
                 refreshed = refresh(out)
                 down = out.next_key(min(IDLE_POLL_S, out.clipboard.due_in() or IDLE_POLL_S))
@@ -80,7 +90,8 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
                 # A key-down before the refresh ended had to wait for it.
                 free_at = refreshed if refreshed is not None and down.t < refreshed else None
             else:
-                (down, strays), kept = kept, None
+                held, kept = kept, None
+                down = held.down
                 if ignored(out):
                     continue
                 refresh(out)  # A device change while the loop was busy leaves PortAudio's device list stale.
@@ -89,7 +100,15 @@ def run(out: dictation.Outside, settings: Settings, entries: list[dictation.Entr
             begun: list[dictation.Entry] = []
             try:
                 dictation.dictate(
-                    down, out, settings, alone=False, free_at=free_at, join=join, strays=strays, begun=begun.append
+                    down,
+                    out,
+                    settings,
+                    alone=False,
+                    free_at=free_at,
+                    join=join,
+                    stray_keys=held.stray_keys if held else None,
+                    stray_ns=held.stray_ns if held else None,
+                    begun=begun.append,
                 )
             finally:  # Count the dictation unless a stop interrupted it.
                 for entry in begun:
@@ -148,19 +167,18 @@ def ignored(out: dictation.Outside) -> bool:
     return False
 
 
-def waiting(out: dictation.Outside, stray_keys: StrayKeys, join: dictation.Join | None) -> tuple[KeyEvent, int] | None:
+def waiting(out: dictation.Outside, stray_keys: StrayKeys, join: dictation.Join | None) -> Held | None:
     """Return the key-down that came during a dictation or a request, if its key is still down.
 
-    With it comes the number of other key-downs that its hold has already recorded through. Other presses of the
-    dictation key are refused. A chord, or a press that was cancelled, is dropped quietly.
+    Other presses of the dictation key are refused. A chord, or a press that was cancelled, is dropped quietly.
     """
     candidate: KeyEvent | None = None
-    strays = 0
+    stray_ns: int | None = None
     while (event := out.next_key(0)) is not None:
         if join is not None:
             join.saw(event)
         if event.kind is KeyKind.DOWN:
-            candidate, strays = event, 0
+            candidate, stray_ns = event, None
         elif event.kind is KeyKind.UP and candidate is not None:
             refuse(Why.BUSY, out.indicator)
             candidate = None
@@ -169,12 +187,12 @@ def waiting(out: dictation.Outside, stray_keys: StrayKeys, join: dictation.Join 
                 out.indicator.show(State.REST)
                 candidate = None
             else:
-                strays += 1
+                stray_ns = stray_ns or event.t
     if candidate is not None and out.dictation_key.up():
         refuse(Why.BUSY, out.indicator)
         candidate = None
     out.presses.busy(on=False)
-    return None if candidate is None else (candidate, strays)
+    return None if candidate is None else Held(candidate, stray_keys, stray_ns)
 
 
 class CopiedWhy(StrEnum):

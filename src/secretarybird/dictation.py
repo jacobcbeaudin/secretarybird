@@ -92,8 +92,14 @@ UNEXPECTED = ("Something went wrong", "The terminal says what.")
 NOTHING_HEARD = ("Nothing was heard", "Check the microphone.")
 CANCELLED_WHY = "Esc was pressed during the hold"
 STRAY_WHY = "another key was pressed during the hold"
+KEPT_ON_WHY = "the recording continued after another key was pressed"
+EARLY_KEY_WHY = "another key was pressed before the front app was read"
+CHORD_WHY = "another key was pressed with it: a chord, not a dictation"
 CANCELLED_CARD = ("Cancelled", "Saved in History.")
 WAITED_WHY = "the key was let go while the media was pausing, before the microphone opened"
+WAITED_ESC_WHY = "Esc was pressed while the media was pausing, before the microphone opened"
+WAITED_KEY_WHY = "another key was pressed while the media was pausing, before the microphone opened"
+WAITED_WHYS = {KeyKind.UP: WAITED_WHY, KeyKind.ESCAPE: WAITED_ESC_WHY, KeyKind.OTHER: WAITED_KEY_WHY}
 WAITING_FOR_AUDIO = ("Waiting for audio to stop…", "Recording starts when it is quiet.")
 MEDIA_TOO_LATE = ("The media was still pausing", "Hold the key until the pill shows Recording.")
 MIC_TOO_LATE = ("The microphone started too late", "Hold the key until the pill shows Recording.")
@@ -265,7 +271,8 @@ class Entry:
     down_ns: int = 0
     held_ns: int = 0
     limited: bool = False  # True when max_recording_s ended the recording.
-    strays: int = 0  # Other key-downs that the hold recorded through.
+    stray_ns: int | None = None  # When another key was first pressed after the chord time. How many is never kept.
+    app_ns: int = 0  # When `app` was read.
     stray_keys: StrayKeys = "paste"  # The setting as it was at the key-down.
     unread: bool = False  # The paste left the clipboard unread, so it is not restored.
     posted_ns: int | None = None
@@ -348,21 +355,22 @@ def dictate(
     alone: bool = True,
     free_at: int | None = None,
     join: Join | None = None,
-    strays: int = 0,
+    stray_keys: StrayKeys | None = None,
+    stray_ns: int | None = None,
     begun: Callable[[Entry], None] = lambda _entry: None,
 ) -> Entry:
     """Run one dictation from its key-down to its log line without losing its audio.
 
     When `alone` is true, the clipboard is restored at the end. `begun` receives the entry before anything else
-    runs, so the caller still has it if the shield holds off a stop and `finish` raises it. `strays` counts the other
-    key-downs of this hold that the caller already read.
+    runs, so the caller still has it if the shield holds off a stop and `finish` raises it. `stray_keys` and
+    `stray_ns` are what the caller already read for this hold.
     """
     out.presses.attach(out.indicator)
     entry = new_entry(out)
     begun(entry)
     entry.down_ns = down.t
-    entry.stray_keys = stray_keys_now(out, settings)
-    entry.strays = strays
+    entry.stray_keys = stray_keys or stray_keys_now(out, settings)
+    entry.stray_ns = stray_ns
     entry.span("busy_wait", down.t if free_at is not None else None, free_at)
     with bound_contextvars(dictation=entry.id):
         steps(entry, down, out, settings, started=free_at or down.t, join=join)
@@ -389,14 +397,15 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         out.indicator.microphone(recording.device)
         warming = warm_behind(out)
         entry.app = out.desktop.frontmost()
+        entry.app_ns = out.now()
         terms = look_up(out)
         # Record until the release, then record the tail, then close the stream in the background.
         end, ended_at, why = hold(entry, down, recording, out, settings, awake_at_down)
         entry.held_ns, entry.limited = max(0, ended_at - started), why.startswith(LIMIT_WHY)
-        if entry.strays:
-            if entry.stray_keys == "paste":  # A copy gives its own reason at the paste.
-                stray = f"kept recording through other key-downs ({entry.strays})"
-                why = "; ".join(note for note in (why, stray) if note)
+        if entry.stray_ns is not None:
+            # A cancel has its own reason, and a copy gives one at the paste.
+            if end is not End.CANCELLED and entry.stray_keys == "paste" and not stray_copy(entry):
+                why = "; ".join(note for note in (why, KEPT_ON_WHY) if note)
             join = None  # The stray key may have typed or moved the cursor, so the text is not joined.
         # Warm up once more during the tail, because a call a second or more after the last is 15-25 ms slower.
         warming.stop(last=True)
@@ -428,7 +437,7 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
         why = "; ".join(note for note in (why, apply_dictionary(entry, terms, out)) if note)
         ready = out.now()
         entry.span("text", ended_at, ready)
-        if end is End.CANCELLED:  # The text is kept, and neither pasted nor copied.
+        if end is End.CANCELLED:  # The text is saved, and neither pasted nor copied.
             entry.outcome, entry.reason = Outcome.CANCELLED, why
             out.pausing.resume()
             return
@@ -451,8 +460,8 @@ def steps(entry: Entry, down: KeyEvent, out: Outside, settings: Settings, *, sta
 def pause_media(entry: Entry, down: KeyEvent, out: Outside, settings: Settings) -> bool:
     """Pause the media before the microphone opens, so that the microphone never records it.
 
-    Return True when the key was let go, or a chord or Esc pressed, while it waited: the microphone then never opens,
-    and the dictation is ignored like any press that ends before the microphone is live.
+    Return True when the key was let go, or a chord or a cancelling key pressed, while it waited: the microphone then
+    never opens, and the dictation is ignored like any press that ends before the microphone is live.
     """
     mode, when = out.pause_choice() if out.pause_choice else (settings.pause_media, settings.pause_media_when)
     out.pausing.begin(mode, when)
@@ -460,15 +469,27 @@ def pause_media(entry: Entry, down: KeyEvent, out: Outside, settings: Settings) 
         return False
     entry.span("pause", *out.pausing.pause_span)
     while (event := out.next_key(0.0)) is not None and event.kind is not KeyKind.DOWN:
-        if event.kind in ANOTHER_KEY and not is_chord(down, event) and not cancels(event.kind, entry.stray_keys):
-            entry.strays += 1  # A key brushed during the wait must not drop the hold.
+        chord = event.kind in ANOTHER_KEY and is_chord(down, event)
+        if event.kind in ANOTHER_KEY and not chord and not cancels(event.kind, entry.stray_keys):
+            entry.stray_ns = entry.stray_ns or event.t  # A key brushed during the wait must not drop the hold.
             continue
-        entry.is_dictation, entry.outcome, entry.reason = False, End.IGNORED, WAITED_WHY
+        entry.is_dictation, entry.outcome = False, End.IGNORED
+        entry.reason = CHORD_WHY if chord else WAITED_WHYS[event.kind]
         # A hold, not a tap or a chord, gets a card, like a hold that ends before the microphone's first frame.
         if event.kind is KeyKind.UP and (event.t - down.t) / NS_PER_S >= SHORTEST_PRESS_S:
             entry.unheard = Unheard.MEDIA
         return True
     return False
+
+
+def stray_copy(entry: Entry) -> str:
+    """Return why another key in the hold makes the text a copy, or an empty string."""
+    if entry.stray_ns is None:
+        return ""
+    if entry.stray_keys == "copy":
+        return STRAY_WHY
+    # The key may have changed the app, so `entry.app` may not be the one the user pressed the dictation key in.
+    return EARLY_KEY_WHY if entry.stray_ns <= entry.app_ns else ""
 
 
 def paste_text(
@@ -482,12 +503,12 @@ def paste_text(
     why: str,
     join: Join | None,
 ) -> None:
-    """Paste the text, or copy it if it is late, then read the pill's draw stamps."""
+    """Paste the text, or copy it if it is late or another key asks for it, then read the pill's draw stamps."""
     # The tail is a wait the user chose, so it does not count as lateness.
     late = (ready - tail_end) / NS_PER_S > LATE_TEXT_S
     copies = (
         f"the text was ready more than {LATE_TEXT_S:g} s after the release" if late else "",
-        STRAY_WHY if entry.strays and entry.stray_keys == "copy" else "",
+        stray_copy(entry),
     )
     pasted = out.clipboard.paste(
         entry.pasted,
@@ -555,10 +576,10 @@ def hold(
             return (End.IGNORED, event.t, "too short to be a dictation") if short else (End.RELEASED, event.t, "")
         if event is not None and event.kind in ANOTHER_KEY:
             if is_chord(down, event):
-                return End.IGNORED, event.t, "another key was pressed with it: a chord, not a dictation"
+                return End.IGNORED, event.t, CHORD_WHY
             if cancels(event.kind, entry.stray_keys):
                 return End.CANCELLED, event.t, CANCELLED_WHY if event.kind is KeyKind.ESCAPE else STRAY_WHY
-            entry.strays += 1  # A key brushed mid-sentence must not throw the recording away.
+            entry.stray_ns = entry.stray_ns or event.t  # A key brushed mid-sentence must not throw the recording away.
         out.clipboard.poll()
         if problem := recording.problem(now):
             return End.FAILED, now, problem
@@ -843,7 +864,8 @@ NOT_KEPT = frozenset(
         "down_ns",
         "held_ns",
         "limited",
-        "strays",
+        "stray_ns",
+        "app_ns",
         "stray_keys",
         "unread",
         "posted_ns",

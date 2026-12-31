@@ -196,9 +196,8 @@ def test_weekly_counts_taps_chords_dropped_and_long_holds(tmp_path: Path, capsys
 
 
 def test_ignored_reasons_are_the_loops_own() -> None:
-    source = inspect.getsource(dictation.hold)
-    assert report.TAP_REASON in source
-    assert report.CHORD_REASON in source
+    assert report.TAP_REASON in inspect.getsource(dictation.hold)
+    assert dictation.CHORD_WHY.startswith(report.CHORD_REASON)
     assert report.DROPPED_EVENT in inspect.getsource(loop)
 
 

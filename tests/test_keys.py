@@ -54,6 +54,17 @@ def test_pressing_the_key_while_another_modifier_is_held_is_a_chord_from_the_sta
     assert event(FLAGS_CHANGED, RIGHT_OPTION.keycode, HELD | shift.mask) is KeyKind.OTHER
 
 
+def test_shift_pressed_while_fn_is_held_is_another_key_and_fn_still_goes_up_with_shift_down() -> None:
+    fn, shift = DICTATION_KEYS["fn"], DICTATION_KEYS["left_shift"]
+
+    def flags_changed(keycode: int, flags: int) -> KeyKind | None:
+        return classify(FLAGS_CHANGED, keycode, flags, HID_SYSTEM_STATE, fn)
+
+    assert flags_changed(shift.keycode, fn.mask | shift.mask | keys.SHIFT) is KeyKind.OTHER
+    assert flags_changed(shift.keycode, fn.mask) is None
+    assert flags_changed(fn.keycode, shift.mask | keys.SHIFT) is KeyKind.UP
+
+
 def test_an_unknown_modifier_counts_as_another_key() -> None:
     assert event(FLAGS_CHANGED, 0x39, 0) is KeyKind.OTHER  # Caps Lock
 

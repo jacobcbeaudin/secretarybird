@@ -54,8 +54,8 @@ def modifier(name: str) -> Modifier | None:
 class KeyKind(StrEnum):
     DOWN = "down"
     UP = "up"
-    OTHER = "other key"  # Early in a hold, it makes a chord, not a dictation.
-    ESCAPE = "escape"  # Another key too, but later in a hold it cancels the paste.
+    OTHER = "other key"  # Early in a hold it makes a chord. Later, `stray_keys` says what it does.
+    ESCAPE = "escape"  # Early in a hold it makes a chord too. Later, it cancels the dictation.
 
 
 ANOTHER_KEY = frozenset({KeyKind.OTHER, KeyKind.ESCAPE})  # A key that is not the dictation key went down.
